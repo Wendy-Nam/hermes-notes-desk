@@ -20,7 +20,7 @@ Open `http://127.0.0.1:8767/notes`. An empty library opens **자료 요약실**,
 
 Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. The **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates.
 
-Use the history icon beside the collapse button in the tutor header to reopen a conversation and its sources. The magnifying glass opens note search. Conversations follow the signed-in account across devices. **새 대화** starts a separate conversation. Use **노트에 Q&A 저장** to share a particular answer with the note. Include `private-tutor/` under the state directory in server backups. Stop the service before copying the SQLite files.
+Use the **대화** (chat) and **검색** (search) tabs at the top of the tutor. The history icon at the top right reopens earlier conversations and their sources. Click the floating tutor button again to close the panel. Conversations follow the signed-in account across devices. **새 대화** starts a separate conversation. Use **노트에 Q&A 저장** to share a particular answer with the note. Include `private-tutor/` under the state directory in server backups. Stop the service before copying the SQLite files.
 
 ### Choose a tutor backend
 

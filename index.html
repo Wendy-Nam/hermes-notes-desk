@@ -539,9 +539,11 @@
     to { opacity: 1; transform: translateY(0); }
   }
   .chat-head {
-    min-height: 67px; padding: 10px 16px 10px 14px; border-bottom: 1px solid var(--rule);
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+    padding: 10px 12px 0; border-bottom: 1px solid var(--rule);
+    display: grid; gap: 6px;
   }
+  .chat-head-profile { display: flex; align-items: center; gap: 10px; }
+  .chat-head-profile > div:last-child { min-width: 0; }
   .chat-avatar {
     display: grid; place-items: center; width: 39px; height: 39px; flex: 0 0 auto;
     border-radius: 13px; background: var(--ink-strong); color: #fff;
@@ -549,9 +551,17 @@
   .chat-avatar .ico { width: 23px; height: 23px; }
   .chat-head h2 { margin: 0; font-size: 15px; color: var(--ink-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-context { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-head-actions { display: flex; align-items: center; gap: 2px; }
-  .chat-head-actions .icon-btn { width: 34px; height: 36px; }
-  .chat-head-actions .icon-btn[aria-pressed="true"] { color: var(--ink-strong); background: var(--stone); }
+  .chat-head-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chat-tabs { display: flex; align-items: center; gap: 4px; }
+  .chat-tab {
+    min-height: 38px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent;
+    background: transparent; color: var(--muted); font-size: var(--text-sm); font-weight: 650;
+  }
+  .chat-tab[aria-selected="true"] { color: var(--ink-strong); border-bottom-color: var(--accent); }
+  .chat-tab:focus-visible { outline: 2px solid var(--link); outline-offset: -3px; }
+  .chat-head-nav .icon-btn { width: 38px; height: 38px; }
+  .chat-head-nav .icon-btn[aria-pressed="true"] { color: var(--ink-strong); background: var(--stone); }
+  .chat-tabpanel, .chat-content { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .chat-history-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .chat-history-actions .btn { min-height: 34px; }
   .chat-messages {
@@ -638,14 +648,18 @@
   .chat-fab[aria-expanded="true"] .chat-close-icon { opacity: 1; transform: rotate(0); }
   @media (max-width: 480px) {
     .chat-pane { right: 10px; bottom: max(84px, calc(env(safe-area-inset-bottom) + 74px)); width: calc(100vw - 20px); height: min(620px, calc(100dvh - 96px)); border-radius: 19px; }
-    .chat-head { min-height: 62px; padding: 8px 10px 8px 12px; gap: 8px; }
-    .chat-head-actions { gap: 0; }
-    .chat-head-actions .icon-btn { width: 38px; height: 44px; }
+    .chat-head { padding: 8px 10px 0 12px; }
+    .chat-tab, .chat-head-nav .icon-btn { min-height: 44px; }
+    .chat-head-nav .icon-btn { width: 44px; }
     .chat-fab { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
   }
   .chat-pane[data-keyboard] {
-    bottom: calc(var(--chat-keyboard-inset) + 10px);
-    height: min(620px, calc(var(--chat-visible-height) - 20px));
+    bottom: calc(var(--chat-keyboard-inset) + 64px);
+    height: min(620px, max(0px, calc(var(--chat-visible-height) - 74px)));
+  }
+  .chat-fab[data-keyboard] {
+    bottom: calc(var(--chat-keyboard-inset) + 8px);
+    width: 48px; height: 48px;
   }
   @media (prefers-reduced-motion: reduce) {
     .chat-pane { animation: none; }
@@ -1198,22 +1212,23 @@
 
 <aside class="chat-pane" id="chatPane" aria-labelledby="chatTitle" hidden>
   <header class="chat-head">
-    <div class="chat-avatar" aria-hidden="true">
-      <svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2v12a3 3 0 0 0-2.4-1.1H4zm8.5 2a2 2 0 0 1 2-2H20v12.9h-5.1a3 3 0 0 0-2.4 1.1zM7 9h2.5m6 0H17"/></svg>
+    <div class="chat-head-profile">
+      <div class="chat-avatar" aria-hidden="true">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2v12a3 3 0 0 0-2.4-1.1H4zm8.5 2a2 2 0 0 1 2-2H20v12.9h-5.1a3 3 0 0 0-2.4 1.1zM7 9h2.5m6 0H17"/></svg>
+      </div>
+      <div>
+        <h2 id="chatTitle">AI 튜터</h2>
+        <p class="chat-context" id="chatContext">전체 노트</p>
+      </div>
     </div>
-    <div>
-      <h2 id="chatTitle">AI 튜터</h2>
-      <p class="chat-context" id="chatContext">전체 노트</p>
-    </div>
-    <div class="chat-head-actions" role="group" aria-label="튜터 작업">
-      <button type="button" class="icon-btn" id="chatSearchBtn" data-chat-action="search" onclick="toggleChatAction('search')"
-              aria-label="노트 검색" title="노트 검색" aria-controls="chatMessages" aria-pressed="false">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.7"/><path d="m15 15 4.5 4.5"/></svg>
-      </button>
-      <button type="button" class="icon-btn" id="chatCloseBtn" onclick="toggleChat(false)" aria-label="튜터 접기" title="튜터 접기">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
-      <button type="button" class="icon-btn" id="chatHistoryBtn" data-chat-action="history" onclick="toggleChatAction('history')"
+    <div class="chat-head-nav">
+      <div class="chat-tabs" id="chatTabs" role="tablist" aria-label="튜터 보기">
+        <button type="button" class="chat-tab" id="chatConversationTab" role="tab" data-chat-action="question"
+                aria-selected="true" aria-controls="chatConversationPanel">대화</button>
+        <button type="button" class="chat-tab" id="chatSearchTab" role="tab" data-chat-action="search"
+                aria-selected="false" aria-controls="chatSearchPanel" tabindex="-1">검색</button>
+      </div>
+      <button type="button" class="icon-btn" id="chatHistoryBtn" onclick="toggleTutorHistory()"
               aria-label="대화 기록" title="대화 기록" aria-controls="chatHistory" aria-pressed="false">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 8.5a8 8 0 1 1-.4 7M4 4.5v4.8h4.8M12 8.5V12l2.2 1.4"/></svg>
       </button>
@@ -1221,9 +1236,9 @@
   </header>
   <section class="chat-history" id="chatHistory" aria-label="대화 기록" hidden>
     <div class="chat-history-actions">
-      <button type="button" class="btn btn-ghost btn-sm" id="chatBackBtn" onclick="returnToTutor()" aria-label="대화로 돌아가기">
+      <button type="button" class="btn btn-ghost btn-sm" id="chatBackBtn" onclick="returnFromTutorHistory()" aria-label="대화로 돌아가기">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 6-6 6 6 6m-6-6h12"/></svg>
-        대화로
+        <span>대화로</span>
       </button>
       <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
     </div>
@@ -1231,8 +1246,10 @@
     <button type="button" class="btn btn-sm" id="chatHistoryRetry" onclick="loadChatHistory()" hidden>기록 다시 불러오기</button>
     <ul class="chat-session-list" id="chatSessionList"></ul>
   </section>
-  <div class="chat-messages" id="chatMessages" role="log" aria-label="AI 튜터 대화" aria-live="polite" aria-atomic="false" tabindex="0"></div>
-  <form class="chat-composer" id="chatComposer">
+  <section class="chat-tabpanel" id="chatConversationPanel" role="tabpanel" aria-labelledby="chatConversationTab">
+    <div class="chat-content" id="chatContent">
+      <div class="chat-messages" id="chatMessages" role="log" aria-label="AI 튜터 대화" aria-live="polite" aria-atomic="false" tabindex="0"></div>
+      <form class="chat-composer" id="chatComposer">
     <div id="pendingQuoteBox" class="chat-quote-preview" hidden>
       <div><strong>선택한 문장</strong><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기">지우기</button></div>
       <p id="pendingQuoteText"></p>
@@ -1266,7 +1283,10 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5 5 5-5 5 5"/></svg>
       </button>
     </div>
-  </form>
+      </form>
+    </div>
+  </section>
+  <section class="chat-tabpanel" id="chatSearchPanel" role="tabpanel" aria-labelledby="chatSearchTab" hidden></section>
 </aside>
 
 <button type="button" class="chat-fab" id="chatToggleBtn" onclick="toggleChat()" aria-label="AI 튜터 열기" title="AI 튜터 열기" aria-controls="chatPane" aria-expanded="false">
@@ -2817,10 +2837,10 @@ function toggleChat(forceOpen = null, action = "question") {
     refreshTutorIdentity();
     setChatAction(action);
     if (action === "search" || !mobileLayout.matches) focusTutorInput();
-    else document.getElementById("chatCloseBtn").focus();
+    else document.getElementById("chatConversationTab").focus({preventScroll: true});
   } else {
     ++tutorHistoryRequest;
-    trigger.focus();
+    trigger.focus({preventScroll: true});
   }
   updateChatViewport();
 }
@@ -2828,12 +2848,15 @@ function toggleChat(forceOpen = null, action = "question") {
 function updateChatViewport() {
   const viewport = window.visualViewport;
   const panel = document.getElementById("chatPane");
+  const trigger = document.getElementById("chatToggleBtn");
   const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
   const keyboard = state.chatOpen && mobileLayout.matches && inset > 100 && viewport.scale < 1.05;
   panel.toggleAttribute("data-keyboard", keyboard);
+  trigger.toggleAttribute("data-keyboard", keyboard);
   if (keyboard) {
     panel.style.setProperty("--chat-keyboard-inset", `${inset}px`);
     panel.style.setProperty("--chat-visible-height", `${viewport.height}px`);
+    trigger.style.setProperty("--chat-keyboard-inset", `${inset}px`);
   }
 }
 
@@ -2841,18 +2864,54 @@ window.visualViewport?.addEventListener("resize", updateChatViewport);
 window.visualViewport?.addEventListener("scroll", updateChatViewport);
 
 let tutorHistoryRequest = 0;
+let lastTutorMode = "question";
+const chatTabs = document.getElementById("chatTabs");
+const tutorTabs = [...chatTabs.querySelectorAll('[role="tab"]')];
+const chatContent = document.getElementById("chatContent");
+const chatHistoryButton = document.getElementById("chatHistoryBtn");
+
+function tutorTab(action) {
+  return tutorTabs.find(tab => tab.dataset.chatAction === action);
+}
 
 function setChatAction(action) {
   ++tutorHistoryRequest;
   state.chatAction = action;
-  document.querySelectorAll("[data-chat-action]").forEach(button => {
-    const active = button.dataset.chatAction === action;
-    button.setAttribute("aria-pressed", active);
-    button.title = active ? "대화로 돌아가기" : button.getAttribute("aria-label");
-  });
+  const isHistory = action === "history";
+  if (!isHistory) lastTutorMode = action;
+  for (const tab of tutorTabs) {
+    const selected = tab.dataset.chatAction === action;
+    tab.setAttribute("aria-selected", selected);
+    tab.tabIndex = tab.dataset.chatAction === lastTutorMode ? 0 : -1;
+    const panel = document.getElementById(tab.getAttribute("aria-controls"));
+    panel.hidden = !selected;
+    if (selected && chatContent.parentElement !== panel) panel.append(chatContent);
+  }
+  const backTo = lastTutorMode === "search" ? "검색으로" : "대화로";
+  chatHistoryButton.setAttribute("aria-pressed", isHistory);
+  chatHistoryButton.title = isHistory ? `${backTo} 돌아가기` : "대화 기록";
+  const back = document.getElementById("chatBackBtn");
+  back.querySelector("span").textContent = backTo;
+  back.setAttribute("aria-label", `${backTo} 돌아가기`);
   updateChatScope();
-  if (action === "history") loadChatHistory();
+  if (isHistory) loadChatHistory();
 }
+
+chatTabs.addEventListener("click", event => {
+  const action = event.target.closest('[role="tab"]')?.dataset.chatAction;
+  if (action && action !== state.chatAction) setChatAction(action);
+});
+
+chatTabs.addEventListener("keydown", event => {
+  const index = tutorTabs.indexOf(event.target);
+  if (index < 0 || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tutorTabs.length - 1
+    : (index + (event.key === "ArrowRight" ? 1 : tutorTabs.length - 1)) % tutorTabs.length;
+  const tab = tutorTabs[next];
+  setChatAction(tab.dataset.chatAction);
+  tab.focus({preventScroll: true});
+});
 
 function focusTutorInput() {
   const input = document.getElementById("chatInput");
@@ -2865,12 +2924,14 @@ function returnToTutor() {
   focusTutorInput();
 }
 
-function toggleChatAction(action) {
-  if (state.chatAction === action) returnToTutor();
-  else {
-    setChatAction(action);
-    if (action === "search") focusTutorInput();
-  }
+function returnFromTutorHistory() {
+  setChatAction(lastTutorMode);
+  tutorTab(lastTutorMode).focus({preventScroll: true});
+}
+
+function toggleTutorHistory() {
+  if (state.chatAction === "history") returnFromTutorHistory();
+  else setChatAction("history");
 }
 
 function openChatSearch(query = "") {
@@ -2923,7 +2984,9 @@ function updateChatScope(remember = false) {
   context.textContent = isHistory ? "대화 기록" : isSearch ? "노트 검색" : isNote ? target.note_title || "연결된 노트" : "전체 노트";
   context.title = context.textContent;
   document.getElementById("chatHistory").hidden = !isHistory;
-  document.getElementById("chatMessages").hidden = isHistory;
+  const messages = document.getElementById("chatMessages");
+  messages.hidden = isHistory;
+  messages.setAttribute("aria-label", isSearch ? "노트 검색 결과" : "AI 튜터 대화");
   document.getElementById("chatComposer").hidden = isHistory || Boolean(unavailable);
   if (isHistory) return;
   scope.options[0].disabled = !state.currentId && !thread.target;
