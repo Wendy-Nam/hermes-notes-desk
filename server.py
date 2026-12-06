@@ -320,7 +320,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             if not SAFE_ID_RE.match(item_id):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
             meta_path = ne.ITEMS_DIR / item_id / "meta.json"
-            ap = _audio_path(ne.load_meta(item_id)) if meta_path.is_file() else None
+            ap = _audio_path(ne.load_meta(item_id)) if meta_path.is_file() and ne.item_available(item_id) else None
             if ap is None or not ap.is_file():
                 return self.send_json(404, {"ok": False, "error": "Audio file not found"})
             ctype = mimetypes.guess_type(ap.name)[0] or "audio/mpeg"
@@ -341,7 +341,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                     return self.send_json(400, {"ok": False, "error": "Invalid asset path"})
                 expected_dir = (ne.ITEMS_DIR / item_id / sub).resolve()
                 target = (expected_dir / fname).resolve()
-                if target.parent != expected_dir or not target.is_file():
+                if target.parent != expected_dir or not target.is_file() or not ne.item_available(item_id):
                     return self.send_json(404, {"ok": False, "error": "Asset not found"})
                 return self.send_bytes(200, target.read_bytes(), default_ctype)
 
@@ -349,7 +349,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             item_id = unquote(path[len("/api/items/"):])
             if not SAFE_ID_RE.match(item_id):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
-            if not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
+            if not ne.item_available(item_id) or not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
                 return self.send_json(404, {"ok": False, "error": "Item not found"})
             detail = ne.get_item_detail(item_id)
             _add_audio_availability(detail["meta"], detail)
@@ -398,7 +398,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             item_id = unquote(m_view.group(1))
             if not SAFE_ID_RE.match(item_id):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
-            if not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
+            if not ne.item_available(item_id) or not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
                 return self.send_json(404, {"ok": False, "error": "Item not found"})
             res = _call_engine(ne.save_view_edit, item_id, str(body.get("view_key") or ""), str(body.get("content") or ""))
             return self.send_json(200, res)
@@ -473,18 +473,20 @@ class NotesHandler(BaseHTTPRequestHandler):
             )
             return self.send_json(200, {"ok": True, "template": res})
 
-        if path == "/api/actions/toggle":
+        if path in ("/api/actions/toggle", "/api/actions/save"):
             item_id = str(body.get("item_id") or "")
             view_key = str(body.get("view_key") or "")
-            if not SAFE_ID_RE.match(item_id) or not SAFE_NAME_RE.match(view_key):
-                return self.send_json(400, {"ok": False, "error": "Invalid item or view"})
-            ok = ne.toggle_action(
-                item_id,
-                view_key,
-                str(body.get("text") or ""),
-                bool(body.get("done")),
-            )
-            return self.send_json(200, {"ok": ok})
+            save = path.endswith("/save")
+            value = body.get("saved" if save else "done")
+            if not SAFE_ID_RE.fullmatch(item_id) or not SAFE_NAME_RE.fullmatch(view_key) or not isinstance(value, bool):
+                return self.send_json(400, {"ok": False, "error": "할 일 요청을 확인하세요."})
+            try:
+                ok = _call_engine(ne.save_action if save else ne.toggle_action, item_id, view_key, str(body.get("text") or ""), value)
+            except (OSError, RuntimeError, sqlite3.Error):
+                return self.send_json(503, {"ok": False, "error": "변경 사항을 저장하지 못했습니다."})
+            if not ok:
+                return self.send_json(404, {"ok": False, "error": "노트에서 이 할 일을 찾을 수 없습니다."})
+            return self.send_json(200, {"ok": True})
 
         if path == "/api/series/rollup":
             title = str(body.get("title") or "").strip() or "통합 노트"
@@ -539,13 +541,22 @@ class NotesHandler(BaseHTTPRequestHandler):
             jid = start_job("ingest_file", _ingest_upload)
             return self.send_json(202, {"ok": True, "job_id": jid})
 
-        m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|chat|pin-qa|diagram|image|export-pdf)$", path)
+        m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|chat|pin-qa|diagram|image|export-pdf|delete)$", path)
         if m_item:
             item_id = unquote(m_item.group(1))
             action = m_item.group(2)
             if not SAFE_ID_RE.match(item_id):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
 
+            if action == "delete":
+                try:
+                    removed = ne.delete_item(item_id)
+                except sqlite3.Error:
+                    return self.send_json(503, {"ok": False, "error": "노트를 삭제하지 못했습니다. 다시 시도해 주세요."})
+                return self.send_json(200, {"ok": True}) if removed else self.send_json(404, {"ok": False, "error": "노트를 찾을 수 없습니다."})
+
+            if not ne.item_available(item_id):
+                return self.send_json(404, {"ok": False, "error": "노트를 찾을 수 없습니다."})
             if action == "meta":
                 meta = ne.load_meta(item_id)
                 for k in ("title", "category", "series"):

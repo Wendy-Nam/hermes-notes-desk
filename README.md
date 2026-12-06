@@ -16,7 +16,7 @@ export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
 NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 ```
 
-Open `http://127.0.0.1:8767/notes`. Select **+ 추가** and upload a Markdown or TXT file. Click **가져오기** and open the document in **자료**. Recordings appear in **전사**. Both lists share a title and content search field. Select **전체** to filter recordings by category or materials by source format. These filters work without API credentials. Open **액션** to view tasks. The round **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates. Select **AI 교재도 생성** when you want generated study notes. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
+Open `http://127.0.0.1:8767/notes`. Select **+ 추가** and upload a Markdown or TXT file. Click **가져오기** and open the document in **자료**. Recordings appear in **전사**. Both lists share a title and content search field. Select **전체** to filter recordings by category or materials by source format. These filters work without API credentials. Open **액션** to browse checklists, save selected tasks to **내 할 일**, and complete or reopen them. The round **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates. Select **AI 교재도 생성** when you want generated study notes. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
 
 For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
 
@@ -101,3 +101,5 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
 ## Private data
 
 Keep vaults, audio, SQLite indexes, credentials, and app overlays in the private data root. Git ignores `.env`, `*.local.yaml`, `*.learned.yaml`, `templates.custom.yaml`, and the example local workspace `.notes-data/`.
+
+To remove a note, open its list menu (or right-click it), select **삭제**, and confirm the note title with **예**. Notes Desk removes the note from its index and skips it during future syncs. Source documents and audio stay in the private vault. Glossary entries have a delete control in both the list and editor.

@@ -309,7 +309,7 @@ def load_glossary() -> dict[str, Any]:
     learned_rows = [row for row in active["terms"] if row["source"] != "base" or row.get("customized")]
     learned_terms = [row["name"] for row in active["people"] + active["organizations"]] + [row["term"] for row in learned_rows]
     merged_corr = {row["wrong"]: row["right"] for row in active["corrections"] if row.get("right")}
-    learned_corr = dict(learned["corrections"])
+    learned_corr = {row["wrong"]: row["right"] for row in active["corrections"] if row["source"] == "learned"}
     return {
         "terms": list(dict.fromkeys(base_terms + local_terms + learned_terms)),
         "base_terms": base_terms,
@@ -347,7 +347,7 @@ def save_local_glossary(terms: list[str] | None, corrections: dict[str, str] | N
 
 def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> dict[str, Any]:
     fields = GLOSSARY_FIELDS.get(section)
-    if not fields or action not in ("save", "hide", "restore", "reset"):
+    if not fields or action not in ("save", "hide", "restore", "reset", "delete"):
         raise ValueError("사전 편집 항목을 확인하세요.")
     if not isinstance(values, dict) or values.keys() - set(fields):
         raise ValueError("사전 입력 필드를 확인하세요.")
@@ -390,10 +390,10 @@ def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> di
             if any(row["key"] != key and _glossary_key(section, row[key_field]) == _glossary_key(section, name) for row in existing.values()):
                 raise ValueError("같은 이름의 항목이 있습니다.")
             entries[key] = {**changes, **cleaned, "hidden": False}
-        elif action == "reset":
+        elif action == "reset" or (action == "delete" and current.get("source") == "custom"):
             entries.pop(key, None)
         else:
-            entries[key] = {**changes, "hidden": action == "hide"}
+            entries[key] = {**changes, "hidden": action in ("hide", "delete")}
         _write_local_glossary(data)
         return {"key": key, "glossary": load_glossary()}
 
@@ -982,6 +982,15 @@ def get_db() -> sqlite3.Connection:
             updated_at TEXT DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS idx_rag_item ON rag_chunks(item_id);
+        CREATE TABLE IF NOT EXISTS deleted_items (
+            id TEXT PRIMARY KEY,
+            deleted_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS saved_actions (
+            item_id TEXT NOT NULL,
+            task_text TEXT NOT NULL,
+            PRIMARY KEY (item_id, task_text)
+        );
         CREATE TABLE IF NOT EXISTS rag_retry_schedule (
             scope TEXT PRIMARY KEY,
             retry_after REAL NOT NULL,
@@ -1017,6 +1026,32 @@ def save_meta(item_id: str, meta: dict[str, Any]) -> None:
     tmp.replace(p)
 
 
+def _item_deleted(conn: sqlite3.Connection, item_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM deleted_items WHERE id = ?", (item_id,)).fetchone() is not None
+
+
+def item_available(item_id: str) -> bool:
+    with closing(get_db()) as conn:
+        return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone() is not None
+
+
+def delete_item(item_id: str) -> bool:
+    """Remove a note from the desk and suppress future imports of the same source ID."""
+    with closing(get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _item_deleted(conn, item_id):
+            return True
+        removed = conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+        if not removed.rowcount:
+            return False
+        conn.execute("INSERT INTO deleted_items VALUES (?, ?)", (item_id, datetime.now(KST).isoformat()))
+        conn.execute("DELETE FROM items_fts WHERE id = ?", (item_id,))
+        conn.execute("DELETE FROM rag_chunks WHERE item_id = ?", (item_id,))
+        conn.execute("DELETE FROM rag_retry_schedule WHERE scope = ?", ("item:" + item_id,))
+        conn.execute("DELETE FROM saved_actions WHERE item_id = ?", (item_id,))
+        return True
+
+
 def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     own = conn is None
     if conn is None:
@@ -1046,6 +1081,10 @@ def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str
         meta["images"] = images
         meta["exports"] = exports
         meta["qa_count"] = len(qas)
+        conn.execute("BEGIN IMMEDIATE")
+        if _item_deleted(conn, item_id):
+            conn.commit()
+            return meta
         save_meta(item_id, meta)
 
         conn.execute(
@@ -1236,6 +1275,9 @@ def sync_index() -> dict[str, int]:
             raw_md = md_path.read_text(encoding="utf-8", errors="ignore")
             fm, body = _parse_frontmatter(raw_md)
             item_id = _make_plaud_item_id(fm, md_path)
+            if _item_deleted(conn, item_id):
+                skipped += 1
+                continue
             d = item_dir(item_id)
             meta = load_meta(item_id)
             existing_path = meta.get("md_path")
@@ -1295,6 +1337,9 @@ def sync_index() -> dict[str, int]:
             item_id = fm.get("item_id", "")
             if item_id in (".", "..") or not re.fullmatch(r"[a-zA-Z0-9._-]{1,120}", item_id):
                 item_id = "study_" + hashlib.sha1(md_path.name.encode()).hexdigest()[:10]
+            if _item_deleted(conn, item_id):
+                skipped += 1
+                continue
             d = item_dir(item_id)
             meta = load_meta(item_id)
             raw_file = d / "raw.txt"
@@ -2700,6 +2745,8 @@ def index_item_embeddings(
 def _index_item_embeddings(item_id: str, *, force: bool, missing_only: bool) -> dict[str, Any]:
     conn = get_db()
     try:
+        if _item_deleted(conn, item_id):
+            return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
         existing_rows = conn.execute(
             "SELECT chunk_id, content_hash, embed_model FROM rag_chunks WHERE item_id = ? ORDER BY chunk_index",
             (item_id,),
@@ -2728,8 +2775,10 @@ def _index_item_embeddings(item_id: str, *, force: bool, missing_only: bool) -> 
 
         now = datetime.now(KST).isoformat(timespec="seconds")
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if _item_deleted(conn, item_id):
+                return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
             if missing_only:
-                conn.execute("BEGIN IMMEDIATE")
                 already_indexed = conn.execute(
                     "SELECT 1 FROM rag_chunks WHERE item_id = ? LIMIT 1", (item_id,),
                 ).fetchone()
@@ -3295,57 +3344,124 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
     }
 
 
+_TASK_LINE = re.compile(r"^[ \t]*[-*+]\s+\[([ xX])\][ \t]+(.+)$")
+
+
+def _task_lines(content: str):
+    fence = ""
+    for index, line in enumerate(content.splitlines(keepends=True)):
+        stripped = line.strip()
+        delimiter = re.match(r"^(`{3,}|~{3,})", stripped)
+        if delimiter:
+            marker = delimiter.group(1)
+            if not fence:
+                fence = marker
+            elif marker.startswith(fence) and stripped == marker:
+                fence = ""
+            continue
+        if not fence:
+            match = _TASK_LINE.match(line)
+            if match and match[2].strip():
+                yield index, match
+
+
 def list_actions() -> list[dict[str, Any]]:
-    conn = get_db()
-    try:
-        rows = conn.execute("SELECT id, title, category, recorded_at FROM items ORDER BY recorded_at DESC LIMIT 60").fetchall()
-    finally:
-        conn.close()
-    actions: list[dict[str, Any]] = []
-    todo_re = re.compile(r"^\s*-\s*\[( |x|X)\]\s+(.+)$", re.M)
-    for r in rows:
-        d = item_dir(r["id"])
-        seen_line = set()
-        for vp in sorted((d / "views").glob("*.md")):
-            txt = vp.read_text(encoding="utf-8", errors="ignore")
-            for idx, m in enumerate(todo_re.finditer(txt)):
-                task_txt = m.group(2).strip()
-                if task_txt in seen_line:
+    with closing(get_db()) as conn:
+        rows = conn.execute("SELECT id, title, category, recorded_at, kind FROM items ORDER BY recorded_at DESC, id").fetchall()
+        saved = set(map(tuple, conn.execute("SELECT item_id, task_text FROM saved_actions")))
+    actions = []
+    for row in rows:
+        directory = ITEMS_DIR / row["id"]
+        sources = [(p.stem, p) for p in sorted((directory / "views").glob("*.md"))]
+        if row["kind"] == "study" and (directory / "raw.txt").is_file():
+            sources.insert(0, ("raw", directory / "raw.txt"))
+        seen = set()
+        for view_key, path in sources:
+            for _, match in _task_lines(path.read_text(encoding="utf-8", errors="replace")):
+                text = match[2].strip()
+                if text in seen:
                     continue
-                seen_line.add(task_txt)
-                actions.append(
-                    {
-                        "item_id": r["id"],
-                        "title": r["title"],
-                        "category": r["category"],
-                        "recorded_at": r["recorded_at"],
-                        "view_key": vp.stem,
-                        "done": m.group(1).lower() == "x",
-                        "text": task_txt,
-                    }
-                )
+                seen.add(text)
+                actions.append({
+                    "item_id": row["id"], "title": row["title"], "category": row["category"],
+                    "kind": row["kind"], "recorded_at": row["recorded_at"], "view_key": view_key,
+                    "done": match[1].lower() == "x", "text": text, "saved": (row["id"], text) in saved,
+                })
     return actions
 
 
+def _set_task_mark(content: str, text: str, done: bool) -> str | None:
+    lines = content.splitlines(keepends=True)
+    found = False
+    for idx, match in _task_lines(content):
+        if match[2].strip() == text:
+            offset = match.start(1)
+            lines[idx] = lines[idx][:offset] + ("x" if done else " ") + lines[idx][offset + 1:]
+            found = True
+    return "".join(lines) if found else None
+
+
+def _write_task_file(path: Path, content: str) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", newline="", delete=False) as tmp:
+        staging = Path(tmp.name)
+        try:
+            tmp.write(content)
+            tmp.flush()
+            os.chmod(staging, path.stat().st_mode & 0o777)
+            staging.replace(path)
+        finally:
+            staging.unlink(missing_ok=True)
+
+
+def _change_action(item_id: str, view_key: str, text: str, *, saved=None, done=None) -> bool:
+    with closing(get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT kind FROM items WHERE id = ?", (item_id,)).fetchone()
+        if row is None or not re.fullmatch(r"[\w-][\w.-]{0,119}", view_key):
+            return False
+        directory = ITEMS_DIR / item_id
+        raw = view_key == "raw" and row["kind"] == "study"
+        path = directory / "raw.txt" if raw else directory / "views" / (view_key + ".md")
+        if not path.is_file():
+            return False
+        with path.open(encoding="utf-8", newline="") as stream:
+            content = stream.read()
+        if saved is not None:
+            if not any(match[2].strip() == text for _, match in _task_lines(content)):
+                return False
+            if saved:
+                conn.execute("INSERT OR IGNORE INTO saved_actions VALUES (?, ?)", (item_id, text))
+            else:
+                conn.execute("DELETE FROM saved_actions WHERE item_id = ? AND task_text = ?", (item_id, text))
+            return True
+        updated = _set_task_mark(content, text, done)
+        if updated is None:
+            return False
+        if raw:
+            source = Path(load_meta(item_id).get("md_path") or "").resolve()
+            if source.is_relative_to(STUDY_DIR.resolve()) and source.suffix.lower() == ".md" and source.is_file():
+                with source.open(encoding="utf-8", newline="") as stream:
+                    original = stream.read()
+                header = re.match(r"\A---\r?\n.*?\r?\n---[ \t]*(?:\r?\n|$)", original, re.S)
+                start = header.end() if header else 0
+                body = _set_task_mark(original[start:], text, done)
+                if body is None:
+                    return False
+                if original[start:] != body:
+                    _write_task_file(source, original[:start] + body)
+        if updated == content:
+            return True
+        _write_task_file(path, updated)
+    index_item(item_id)
+    return True
+
+
 def toggle_action(item_id: str, view_key: str, text: str, done: bool) -> bool:
-    vp = item_dir(item_id) / "views" / f"{view_key}.md"
-    if not vp.is_file():
-        return False
-    lines = vp.read_text(encoding="utf-8", errors="ignore").splitlines()
-    changed = False
-    new_mark = "x" if done else " "
-    out: list[str] = []
-    for ln in lines:
-        m = re.match(r"^(\s*-\s*\[)( |x|X)(\]\s+)(.+)$", ln)
-        if m and m.group(4).strip() == text.strip() and not changed:
-            out.append(f"{m.group(1)}{new_mark}{m.group(3)}{m.group(4)}")
-            changed = True
-        else:
-            out.append(ln)
-    if changed:
-        vp.write_text("\n".join(out) + "\n", encoding="utf-8")
-        index_item(item_id)
-    return changed
+    return _change_action(item_id, view_key, text, done=done)
+
+
+def save_action(item_id: str, view_key: str, text: str, saved: bool) -> bool:
+    return _change_action(item_id, view_key, text, saved=saved)
 
 
 # ---------------------------------------------------------------------------
