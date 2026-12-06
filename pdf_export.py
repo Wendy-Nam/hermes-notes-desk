@@ -18,8 +18,9 @@ from xml.etree import ElementTree
 ASSETS = Path(__file__).resolve().parent / "assets"
 MERMAID = ASSETS / "mermaid-10.9.8.min.js"
 FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
-LOCAL_DIAGRAM = re.compile(
-    r"!\[(?P<label>[^\[\]\r\n]*)\]\((?P<angle><)?(?:\./)?diagrams/(?P<name>view_[a-zA-Z0-9_.-]+\.svg)"
+LOCAL_VISUAL = re.compile(
+    r"!\[(?P<label>[^\[\]\r\n]*)\]\((?P<angle><)?(?:\./)?(?:(?P<diagram>diagrams)|images)/"
+    r"(?P<name>view_[a-zA-Z0-9_.-]+\.(?(diagram)svg|(?:png|jpe?g|webp)))"
     r"(?(angle)>)(?:[ \t]+(?:\"(?:\\.|[^\"\\\r\n])*\"|'(?:\\.|[^'\\\r\n])*'|\([^()\r\n]*\)))?[ \t]*\)",
     re.I,
 )
@@ -41,7 +42,7 @@ def _diagram_identity(reference: dict) -> tuple:
 
 
 def diagram_references(markdown: str) -> list[dict]:
-    """Identify local Markdown diagrams and their ranges in the original text."""
+    """Identify local Markdown diagrams and posters and their source ranges."""
     refs: list[dict] = []
     occurrences: Counter[tuple[str, str]] = Counter()
     fence, language = "", ""
@@ -65,7 +66,7 @@ def diagram_references(markdown: str) -> list[dict]:
         prose = markdown[prose_start:prose_end]
         spans = INLINE_LITERAL.finditer(prose)
         literal = next(spans, None)
-        for match in LOCAL_DIAGRAM.finditer(prose):
+        for match in LOCAL_VISUAL.finditer(prose):
             start, end = match.span()
             while literal and literal.end() <= start:
                 literal = next(spans, None)
@@ -76,7 +77,8 @@ def diagram_references(markdown: str) -> list[dict]:
                 escape_start -= 1
             if (start - escape_start) % 2:
                 continue
-            record("inline_asset", "filename", match["name"], prose_start + start, prose_start + end, block=False)
+            kind = "inline_asset" if match["diagram"] else "inline_image"
+            record(kind, "filename", match["name"], prose_start + start, prose_start + end, block=False)
 
     for line in markdown.splitlines(keepends=True):
         start, offset = offset, offset + len(line)
@@ -151,7 +153,10 @@ def mermaid_figure(source: str) -> str:
 
 def render_markdown(md_text: str, visual_resolver=None) -> str:
     """Self-contained clean Markdown->HTML converter for print PDF (no external runtime dependencies)."""
-    lines = md_text.splitlines()
+    source_lines = md_text.splitlines(keepends=True)
+    lines = [line.rstrip("\r\n") for line in source_lines]
+    asset_starts = {ref["start"] for ref in diagram_references(md_text) if ref["kind"] != "inline_mermaid"} if visual_resolver else set()
+    offsets = [0, *accumulate(map(len, source_lines))]
     out: list[str] = []
     fence = ""
     code_lang = ""
@@ -253,13 +258,21 @@ def render_markdown(md_text: str, visual_resolver=None) -> str:
             continue
         close_table()
 
-        diagram = LOCAL_DIAGRAM.fullmatch(s)
-        figure = re.fullmatch(r"!\[([^\[\]]*)\]\((?:\./)?(images|diagrams)/([a-zA-Z0-9_.-]+)\)", s)
-        if (diagram or figure) and visual_resolver:
+        local_visual = LOCAL_VISUAL.fullmatch(s)
+        figure = None
+        if local_visual:
+            start = offsets[i] + len(ln) - len(ln.lstrip())
+            if start not in asset_starts:
+                local_visual = None
+        else:
+            figure = re.fullmatch(r"!\[([^\[\]]*)\]\((?:\./)?(images|diagrams)/([a-zA-Z0-9_.-]+)\)", s)
+        if (local_visual or figure) and visual_resolver:
             close_list()
-            image = visual_resolver("diagrams", diagram["name"], diagram["label"]) if diagram else (
-                visual_resolver(figure[2], figure[3], figure[1])
-            )
+            if local_visual:
+                folder = "diagrams" if local_visual["diagram"] else "images"
+                image = visual_resolver(folder, local_visual["name"], local_visual["label"])
+            else:
+                image = visual_resolver(figure[2], figure[3], figure[1])
             out.append(f'<figure class="supplemental-visual">{image}</figure>' if image
                        else '<p class="diagram-error">시각 자료를 불러오지 못했습니다.</p>')
             i += 1

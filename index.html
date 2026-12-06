@@ -547,18 +547,13 @@
     border-radius: 13px; background: var(--ink-strong); color: #fff;
   }
   .chat-avatar .ico { width: 23px; height: 23px; }
-  .chat-head h2 { margin: 0; font-size: 15px; color: var(--ink-strong); }
+  .chat-head h2 { margin: 0; font-size: 15px; color: var(--ink-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-context { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chat-head .icon-btn { width: 32px; height: 32px; }
-  .chat-toolbar { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
-  .chat-navigation { display: flex; flex: 1; gap: 3px; padding: 3px; border-radius: 9px; background: var(--stone); }
-  .chat-navigation button {
-    flex: 1; height: 30px; border: 0; border-radius: 7px; background: transparent;
-    color: var(--muted); font-size: var(--text-sm); font-weight: 650;
-  }
-  .chat-navigation button[aria-pressed="true"] {
-    color: var(--ink-strong); background: var(--surface); box-shadow: 0 1px 3px rgba(20, 22, 29, 0.12);
-  }
+  .chat-head-actions { display: flex; align-items: center; gap: 2px; }
+  .chat-head-actions .icon-btn { width: 34px; height: 36px; }
+  .chat-head-actions .icon-btn[aria-pressed="true"] { color: var(--ink-strong); background: var(--stone); }
+  .chat-history-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .chat-history-actions .btn { min-height: 34px; }
   .chat-messages {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     background: var(--canvas); padding: 16px 12px; display: flex; flex-direction: column; gap: 11px;
@@ -643,6 +638,9 @@
   .chat-fab[aria-expanded="true"] .chat-close-icon { opacity: 1; transform: rotate(0); }
   @media (max-width: 480px) {
     .chat-pane { right: 10px; bottom: max(84px, calc(env(safe-area-inset-bottom) + 74px)); width: calc(100vw - 20px); height: min(620px, calc(100dvh - 96px)); border-radius: 19px; }
+    .chat-head { min-height: 62px; padding: 8px 10px 8px 12px; gap: 8px; }
+    .chat-head-actions { gap: 0; }
+    .chat-head-actions .icon-btn { width: 38px; height: 44px; }
     .chat-fab { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
   }
   .chat-pane[data-keyboard] {
@@ -1207,19 +1205,28 @@
       <h2 id="chatTitle">AI 튜터</h2>
       <p class="chat-context" id="chatContext">전체 노트</p>
     </div>
-    <button type="button" class="icon-btn" id="chatCloseBtn" onclick="toggleChat(false)" aria-label="튜터 닫기">
-      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-    </button>
-  </header>
-  <div class="chat-toolbar">
-    <div class="chat-navigation" role="group" aria-label="AI 튜터 보기">
-      <button type="button" data-chat-action="question" aria-pressed="true" onclick="setChatAction('question')">대화</button>
-      <button type="button" data-chat-action="history" aria-pressed="false" onclick="setChatAction('history')">기록</button>
-      <button type="button" data-chat-action="search" aria-pressed="false" onclick="setChatAction('search')">검색</button>
+    <div class="chat-head-actions" role="group" aria-label="튜터 작업">
+      <button type="button" class="icon-btn" id="chatSearchBtn" data-chat-action="search" onclick="toggleChatAction('search')"
+              aria-label="노트 검색" title="노트 검색" aria-controls="chatMessages" aria-pressed="false">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.7"/><path d="m15 15 4.5 4.5"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="chatCloseBtn" onclick="toggleChat(false)" aria-label="튜터 접기" title="튜터 접기">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="chatHistoryBtn" data-chat-action="history" onclick="toggleChatAction('history')"
+              aria-label="대화 기록" title="대화 기록" aria-controls="chatHistory" aria-pressed="false">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 8.5a8 8 0 1 1-.4 7M4 4.5v4.8h4.8M12 8.5V12l2.2 1.4"/></svg>
+      </button>
     </div>
-    <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
-  </div>
+  </header>
   <section class="chat-history" id="chatHistory" aria-label="대화 기록" hidden>
+    <div class="chat-history-actions">
+      <button type="button" class="btn btn-ghost btn-sm" id="chatBackBtn" onclick="returnToTutor()" aria-label="대화로 돌아가기">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 6-6 6 6 6m-6-6h12"/></svg>
+        대화로
+      </button>
+      <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
+    </div>
     <p class="chat-history-status" id="chatHistoryStatus" role="status"></p>
     <button type="button" class="btn btn-sm" id="chatHistoryRetry" onclick="loadChatHistory()" hidden>기록 다시 불러오기</button>
     <ul class="chat-session-list" id="chatSessionList"></ul>
@@ -2326,7 +2333,8 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     image.setAttribute("src", noteAssetUrl(itemId, images || diagrams, imageName || diagramName));
     image.classList.add("inline-visual");
     image.alt ||= images ? "본문 이미지" : "본문 도해";
-    if (diagramName) image.dataset.inlineDiagram = diagramName;
+    if (imageName) image.dataset.inlineImage = imageName;
+    else image.dataset.inlineDiagram = diagramName;
   }
   enableNoteTasks(template.content, mdText, itemId, viewKey);
   return template.innerHTML;
@@ -2572,9 +2580,12 @@ async function renderMainContent() {
   card.innerHTML = html;
   const body = card.querySelector(".doc-content");
   renderPassageVisuals(body, d.passage_visuals || []);
-  enhanceInlineDiagrams(body, state.activeView);
+  enhanceInlineVisuals(body, state.activeView);
   for (const box of card.querySelectorAll(".diagram-frame-box[data-diagram]")) {
-    addDiagramControl(box, {kind: "asset", view_key: state.activeView, filename: box.dataset.diagram}, box.querySelector(".diagram-frame-actions"));
+    addVisualControl(box, "diagrams", {kind: "asset", view_key: state.activeView, filename: box.dataset.diagram}, box.querySelector(".diagram-frame-actions"));
+  }
+  for (const figure of card.querySelectorAll(".studio-image[data-image]")) {
+    addVisualControl(figure, "images", {kind: "asset", view_key: state.activeView, filename: figure.dataset.image});
   }
   const mermaidGallery = card.querySelector("[data-mermaid-gallery]");
   if (mermaidGallery) {
@@ -2637,7 +2648,7 @@ function renderSplitSource() {
     box.innerHTML = isGoogleMeet(d)
       ? `<div class="md-body">${formatEditorialMarkdown(d.refined_text || "", state.currentId, "", Boolean(d.has_audio))}</div>`
       : renderFormattedTranscript(d.refined_text);
-    enhanceInlineDiagrams(box, "refined");
+    enhanceInlineVisuals(box, "refined");
     renderMermaidBlocks(box);
     return;
   }
@@ -2654,7 +2665,7 @@ function renderSplitSource() {
   box.innerHTML = d.meta?.source_type === "txt"
     ? `<div style="white-space:pre-wrap">${escapeHtml(d.raw_text || "")}</div>`
     : `<div class="md-body">${formatEditorialMarkdown(d.raw_text || "", state.currentId)}</div>`;
-  enhanceInlineDiagrams(box, "raw");
+  enhanceInlineVisuals(box, "raw");
   renderMermaidBlocks(box);
 }
 
@@ -2784,13 +2795,17 @@ async function refreshTutorIdentity() {
   const revision = ++tutorProfileRevision;
   try {
     const profile = await reqJson("/api/settings/tutor");
-    if (revision === tutorProfileRevision) document.getElementById("chatTitle").textContent = profile.display_name;
+    if (revision === tutorProfileRevision) {
+      const title = document.getElementById("chatTitle");
+      title.textContent = profile.display_name;
+      title.title = profile.display_name;
+    }
   } catch {
     // Keep the last successfully loaded name while the backend reconnects.
   }
 }
 
-function toggleChat(forceOpen = null) {
+function toggleChat(forceOpen = null, action = "question") {
   state.chatOpen = forceOpen === null ? !state.chatOpen : forceOpen;
   if (state.chatOpen) closeMobileSidebar();
   document.getElementById("chatPane").hidden = !state.chatOpen;
@@ -2800,10 +2815,9 @@ function toggleChat(forceOpen = null) {
   trigger.setAttribute("aria-expanded", state.chatOpen);
   if (state.chatOpen) {
     refreshTutorIdentity();
-    updateChatScope();
-    if (state.chatAction === "history") loadChatHistory();
-    const target = mobileLayout.matches ? "chatCloseBtn" : state.chatAction === "history" ? "chatNewBtn" : "chatInput";
-    document.getElementById(target).focus();
+    setChatAction(action);
+    if (action === "search" || !mobileLayout.matches) focusTutorInput();
+    else document.getElementById("chatCloseBtn").focus();
   } else {
     ++tutorHistoryRequest;
     trigger.focus();
@@ -2832,19 +2846,36 @@ function setChatAction(action) {
   ++tutorHistoryRequest;
   state.chatAction = action;
   document.querySelectorAll("[data-chat-action]").forEach(button => {
-    button.setAttribute("aria-pressed", button.dataset.chatAction === action);
+    const active = button.dataset.chatAction === action;
+    button.setAttribute("aria-pressed", active);
+    button.title = active ? "대화로 돌아가기" : button.getAttribute("aria-label");
   });
   updateChatScope();
   if (action === "history") loadChatHistory();
 }
 
-function openChatSearch(query = "") {
-  setChatAction("search");
-  if (query) {
-    state.searchThread.draft = query;
-    updateChatScope();
+function focusTutorInput() {
+  const input = document.getElementById("chatInput");
+  const target = document.getElementById("chatComposer").hidden ? document.getElementById("chatMessages") : input;
+  target.focus();
+}
+
+function returnToTutor() {
+  setChatAction("question");
+  focusTutorInput();
+}
+
+function toggleChatAction(action) {
+  if (state.chatAction === action) returnToTutor();
+  else {
+    setChatAction(action);
+    if (action === "search") focusTutorInput();
   }
-  toggleChat(true);
+}
+
+function openChatSearch(query = "") {
+  if (query) state.searchThread.draft = query;
+  toggleChat(true, "search");
 }
 
 function emptyTutorThread(target = null) {
@@ -2872,8 +2903,7 @@ function tutorUnavailable(thread) {
 
 function startTutorConversation() {
   state.tutorThread = emptyTutorThread();
-  setChatAction("question");
-  document.getElementById("chatInput").focus();
+  returnToTutor();
 }
 
 function updateChatScope(remember = false) {
@@ -2890,7 +2920,7 @@ function updateChatScope(remember = false) {
   const isNote = target?.scope === "note";
   const unavailable = target && tutorUnavailable(thread);
   const context = document.getElementById("chatContext");
-  context.textContent = isHistory ? "저장된 대화" : isNote ? target.note_title || "연결된 노트" : "전체 노트";
+  context.textContent = isHistory ? "대화 기록" : isSearch ? "노트 검색" : isNote ? target.note_title || "연결된 노트" : "전체 노트";
   context.title = context.textContent;
   document.getElementById("chatHistory").hidden = !isHistory;
   document.getElementById("chatMessages").hidden = isHistory;
@@ -2968,8 +2998,7 @@ document.getElementById("chatSessionList").addEventListener("click", async event
     const thread = state.chatThreads.get(id) || emptyTutorThread();
     if (!thread.turns.some(turn => turn.status === "pending")) applyTutorSession(thread, result);
     state.tutorThread = thread;
-    setChatAction("question");
-    document.getElementById(tutorUnavailable(thread) ? "chatMessages" : "chatInput").focus();
+    returnToTutor();
   } catch (error) {
     if (request === tutorHistoryRequest) chatHistoryMessage(`대화를 열지 못했습니다. ${error.message}`, true);
   } finally {
@@ -3612,45 +3641,50 @@ const diagramDeleteMessage = document.getElementById("diagramDeleteMessage");
 const diagramDeleteCancel = document.getElementById("diagramDeleteCancel");
 const diagramDeleteSubmit = document.getElementById("diagramDeleteSubmit");
 const diagramDeleteStatus = document.getElementById("diagramDeleteStatus");
-const managedDiagrams = new WeakMap();
+const managedVisuals = new WeakMap();
+const visualNames = {
+  diagrams: {name: "도식", object: "도식을"},
+  images: {name: "포스터", object: "포스터를"},
+};
 let diagramMenuTarget = null;
 let diagramDeleteTarget = null;
 let diagramDeleting = false;
 
-function addDiagramControl(element, payload, container = element) {
+function addVisualControl(element, folder, payload, container = element) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "icon-btn diagram-more";
-  button.setAttribute("aria-label", "도식 더보기");
+  button.setAttribute("aria-label", `${visualNames[folder].name} 더보기`);
   button.setAttribute("aria-haspopup", "menu");
   button.setAttribute("aria-controls", "diagramContextMenu");
   button.setAttribute("aria-expanded", "false");
   button.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01m6.99 0h.01m6.99 0h.01" stroke-width="3" stroke-linecap="round"/></svg>';
   element.classList.add("diagram-managed");
-  managedDiagrams.set(element, {button, element, itemId: state.currentId, payload});
+  managedVisuals.set(element, {button, element, folder, itemId: state.currentId, payload});
   container.append(button);
 }
 
-function diagramIdentity({kind, view_key, filename, source, occurrence}) {
+function inlineVisualIdentity({kind, view_key, filename, source, occurrence}) {
   return JSON.stringify([kind, view_key, filename ?? source, occurrence]);
 }
 
-function enhanceInlineDiagrams(container, viewKey) {
+function enhanceInlineVisuals(container, viewKey) {
   if (!viewKey) return;
-  const hidden = new Set((state.detail?.hidden_diagrams || []).map(diagramIdentity));
+  const hidden = new Set([...(state.detail?.hidden_diagrams || []), ...(state.detail?.hidden_images || [])].map(inlineVisualIdentity));
   const counts = new Map();
-  for (const node of container.querySelectorAll("img[data-inline-diagram], pre code.language-mermaid")) {
-    const svgName = node.dataset.inlineDiagram;
-    const kind = svgName ? "inline_asset" : "inline_mermaid";
-    const value = svgName || node.textContent.trim();
+  for (const node of container.querySelectorAll("img[data-inline-diagram], img[data-inline-image], pre code.language-mermaid")) {
+    const filename = node.dataset.inlineImage || node.dataset.inlineDiagram;
+    const folder = node.dataset.inlineImage ? "images" : "diagrams";
+    const kind = folder === "images" ? "inline_image" : filename ? "inline_asset" : "inline_mermaid";
+    const value = filename || node.textContent.trim();
     const key = JSON.stringify([kind, value]);
     const occurrence = counts.get(key) || 0;
     counts.set(key, occurrence + 1);
     if (!value) continue;
-    const payload = {kind, view_key: viewKey, occurrence, ...(svgName ? {filename: value} : {source: value})};
-    const element = svgName ? node.closest("a") || node : node.parentElement;
-    if (hidden.has(diagramIdentity(payload))) {
-      const drawing = svgName ? node : element;
+    const payload = {kind, view_key: viewKey, occurrence, ...(filename ? {filename} : {source: value})};
+    const element = filename ? node.closest("a") || node : node.parentElement;
+    if (hidden.has(inlineVisualIdentity(payload))) {
+      const drawing = filename ? node : element;
       let wrapper = drawing.parentElement;
       drawing.remove();
       while (wrapper?.matches("p, a") && !wrapper.textContent.trim() && !wrapper.children.length) {
@@ -3660,15 +3694,15 @@ function enhanceInlineDiagrams(container, viewKey) {
       }
       continue;
     }
-    const wrapper = document.createElement(svgName ? "span" : "div");
-    if (svgName) wrapper.className = "diagram-managed-inline";
+    const wrapper = document.createElement(filename ? "span" : "div");
+    if (filename) wrapper.className = "diagram-managed-inline";
     element.replaceWith(wrapper);
     wrapper.append(element);
-    addDiagramControl(wrapper, payload);
-    if (svgName) {
-      const target = managedDiagrams.get(wrapper);
+    addVisualControl(wrapper, folder, payload);
+    if (filename) {
+      const target = managedVisuals.get(wrapper);
       target.label = node.alt;
-      managedDiagrams.set(node, target);
+      managedVisuals.set(node, target);
     }
   }
 }
@@ -3683,7 +3717,7 @@ function closeDiagramMenu(restoreFocus = false) {
 }
 
 function openDiagramMenu(event, point = null) {
-  const target = managedDiagrams.get(event.target) || managedDiagrams.get(event.target.closest(".diagram-managed"));
+  const target = managedVisuals.get(event.target) || managedVisuals.get(event.target.closest(".diagram-managed"));
   if (!target || target.itemId !== state.currentId || state.editMode || diagramDialog.open) return;
   event.preventDefault();
   closeNoteSelection();
@@ -3691,6 +3725,9 @@ function openDiagramMenu(event, point = null) {
   closeNoteMenu();
   closeViewTabMenu();
   diagramMenuTarget = target;
+  const {name} = visualNames[target.folder];
+  diagramMenu.setAttribute("aria-label", `${name} 작업`);
+  diagramMenuDelete.textContent = `${name} 삭제`;
   target.button.setAttribute("aria-expanded", "true");
   diagramMenu.hidden = false;
   const bounds = target.button.getBoundingClientRect();
@@ -3734,10 +3771,12 @@ diagramMenuDelete.addEventListener("click", () => {
   if (!diagramMenuTarget) return;
   diagramDeleteTarget = diagramMenuTarget;
   closeDiagramMenu();
-  const {element, label} = diagramDeleteTarget;
+  const {element, label, folder} = diagramDeleteTarget;
+  const {name, object} = visualNames[folder];
   const caption = element.querySelector("figcaption, .diagram-frame-head > span, svg title, svg .nodeLabel");
   const subject = (label || caption?.textContent || "").trim().replace(/\s+/g, " ").slice(0, 72);
-  diagramDeleteMessage.textContent = subject ? `“${subject}” 도식을 삭제할까요?` : "이 도식을 삭제할까요?";
+  document.getElementById("diagramDeleteTitle").textContent = `${name} 삭제`;
+  diagramDeleteMessage.textContent = subject ? `“${subject}” ${object} 삭제할까요?` : `이 ${object} 삭제할까요?`;
   diagramDeleteStatus.textContent = "";
   diagramDeleteStatus.setAttribute("role", "status");
   diagramDialog.showModal();
@@ -3756,7 +3795,8 @@ diagramDeleteForm.addEventListener("submit", async event => {
   event.preventDefault();
   const target = diagramDeleteTarget;
   if (!target || diagramDeleting) return;
-  const {itemId, payload} = target;
+  const {itemId, payload, folder} = target;
+  const {object} = visualNames[folder];
   const request = state.itemRequest;
   diagramDeleting = true;
   diagramDeleteCancel.disabled = true;
@@ -3764,7 +3804,7 @@ diagramDeleteForm.addEventListener("submit", async event => {
   diagramDeleteStatus.setAttribute("role", "status");
   diagramDeleteStatus.textContent = "삭제 중…";
   try {
-    await reqJson(`/api/items/${encodeURIComponent(itemId)}/diagrams`, {
+    await reqJson(`/api/items/${encodeURIComponent(itemId)}/${folder}`, {
       method: "DELETE",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(payload),
@@ -3773,12 +3813,15 @@ diagramDeleteForm.addEventListener("submit", async event => {
     if (itemId === state.currentId && request === state.itemRequest) {
       const detail = state.detail;
       if (payload.kind === "asset") {
-        detail.diagrams = (detail.diagrams || []).filter(name => name !== payload.filename);
-        detail.mermaid_diagrams = (detail.mermaid_diagrams || []).filter(entry => entry.filename !== payload.filename);
+        detail[folder] = (detail[folder] || []).filter(name => name !== payload.filename);
+        if (folder === "diagrams") {
+          detail.mermaid_diagrams = (detail.mermaid_diagrams || []).filter(entry => entry.filename !== payload.filename);
+        }
         detail.passage_visuals = (detail.passage_visuals || []).filter(entry =>
-          entry.filename !== payload.filename || entry.view_key !== payload.view_key);
+          entry.folder !== folder || entry.filename !== payload.filename || entry.view_key !== payload.view_key);
       } else {
-        detail.hidden_diagrams = [...(detail.hidden_diagrams || []), payload];
+        const field = folder === "images" ? "hidden_images" : "hidden_diagrams";
+        detail[field] = [...(detail[field] || []), payload];
       }
       const reader = document.getElementById("readerWrap");
       const scroll = reader.scrollTop;
@@ -3794,10 +3837,10 @@ diagramDeleteForm.addEventListener("submit", async event => {
         (reader.querySelector(".diagram-more") || reader.querySelector(".doc-content"))?.focus({preventScroll: true});
       }
     }
-    toast("도식을 삭제했습니다.");
+    toast(`${object} 삭제했습니다.`);
   } catch (error) {
     diagramDeleteStatus.setAttribute("role", "alert");
-    diagramDeleteStatus.textContent = `도식을 삭제하지 못했습니다. ${error.message}`;
+    diagramDeleteStatus.textContent = `${object} 삭제하지 못했습니다. ${error.message}`;
   } finally {
     diagramDeleting = false;
     diagramDeleteCancel.disabled = false;
@@ -3858,9 +3901,7 @@ function passageVisualFigure(visual) {
   figure.tabIndex = -1;
   figure.dataset[visual.folder === "images" ? "image" : "diagram"] = visual.filename;
   const attachControls = () => {
-    if (visual.folder === "diagrams") {
-      addDiagramControl(figure, {kind: "asset", view_key: visual.view_key, filename: visual.filename});
-    }
+    addVisualControl(figure, visual.folder, {kind: "asset", view_key: visual.view_key, filename: visual.filename});
   };
   const caption = document.createElement("figcaption");
   caption.textContent = label;

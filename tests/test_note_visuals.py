@@ -330,6 +330,75 @@ Text after visual.
             finally:
                 listener.shutdown()
 
+    def test_poster_deletion_preserves_other_images_markdown_and_pdf_positions(self):
+        images = self.directory / "images"
+        image_bytes = tiny_image()
+        gallery = images / "img_standalone.png"
+        shared = images / "img_shared.png"
+        inline = images / f'{engine._view_visual_prefix("detailed")}inline.png'
+        for path in (gallery, shared, inline):
+            path.write_bytes(image_bytes)
+        source = f"앞 문단\n\n![첫 번째 포스터](./images/{inline.name})\n\n선택한 구절\n\n![두 번째 포스터](./images/{inline.name})"
+        detailed = self.directory / "views" / "detailed.md"
+        detailed.write_text(source)
+        (self.directory / "views" / "timeline.md").write_text(f"[관련 포스터](./images/{shared.name})")
+        anchor = {"text": "선택한 구절", "occurrence": 0, "side": "after"}
+        placed = "view_placed.png"
+        for view in ("detailed", "timeline"):
+            engine._save_passage_visual(self.item, view, anchor, "images", placed, "배치 포스터", image_bytes)
+
+        inline_target = {"kind": "inline_image", "view_key": "detailed", "filename": inline.name, "occurrence": 0}
+        with self.assertRaises(ValueError):
+            engine.delete_diagram(self.item, inline_target)
+        with self.assertRaises(ValueError):
+            engine.delete_visual(self.item, {"kind": "asset", "filename": "../img_standalone.png"}, "images")
+        self.assertFalse(engine.delete_visual(self.item, {**inline_target, "view_key": "deleted_view"}, "images"))
+        self.assertFalse(engine.delete_visual(self.item, {**inline_target, "occurrence": 2}, "images"))
+        self.assertFalse(engine.delete_visual(self.item, {"kind": "asset", "filename": inline.name}, "images"))
+        self.assertTrue(engine.delete_visual(self.item, inline_target, "images"))
+        self.assertTrue(engine.delete_visual(self.item, {"kind": "asset", "view_key": "detailed", "filename": placed}, "images"))
+        self.assertTrue(engine.delete_visual(self.item, {"kind": "asset", "filename": shared.name}, "images"))
+        self.assertTrue(shared.is_file())
+        self.assertTrue((images / placed).is_file())
+        self.assertEqual(detailed.read_text(), source)
+
+        with (patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME=""),
+              ThreadingHTTPServer(("127.0.0.1", 0), server.NotesHandler) as listener):
+            threading.Thread(target=listener.serve_forever, daemon=True).start()
+            try:
+                base = f"http://127.0.0.1:{listener.server_port}/api"
+                image_url = f"{base}/images/{self.item}/{gallery.name}"
+                with urlopen(image_url, timeout=5) as response:
+                    self.assertEqual(response.read(), image_bytes)
+                delete_req = Request(f"{base}/items/{self.item}/images",
+                                     data=json.dumps({"kind": "asset", "filename": gallery.name}).encode(),
+                                     method="DELETE", headers={"Content-Type": "application/json"})
+                with urlopen(delete_req, timeout=5) as response:
+                    self.assertTrue(json.load(response)["ok"])
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(image_url, timeout=5)
+                self.assertEqual(error.exception.code, 404)
+            finally:
+                listener.shutdown()
+
+        detail = engine.get_item_detail(self.item)
+        self.assertEqual(detail["images"], [])
+        self.assertEqual(detail["hidden_images"], [inline_target])
+        self.assertEqual(detail["hidden_diagrams"], [])
+        self.assertEqual([(record["view_key"], record["filename"]) for record in detail["passage_visuals"]],
+                         [("timeline", placed)])
+
+        def capture(path, **arguments):
+            html = arguments["content"]
+            self.assertEqual(html.count("data:image/png"), 1)
+            self.assertIn("두 번째 포스터", html)
+            self.assertNotIn("첫 번째 포스터", html)
+            path.write_bytes(b"%PDF-fixture")
+            return 0
+
+        with patch.object(pdf_export, "write_pdf", side_effect=capture):
+            self.assertTrue(engine.export_editorial_pdf(self.item, "detailed")["ok"])
+
     def test_http_job_reports_failed_image_and_no_false_success(self):
         with (
             patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME=""),

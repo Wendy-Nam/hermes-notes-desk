@@ -22,8 +22,8 @@ class PrintMarkdownTest(unittest.TestCase):
             "![남는 이미지](./images/view_photo.png)\r\n"
         )
         refs = pdf_export.diagram_references(note)
-        self.assertEqual([entry["kind"] for entry in refs], ["inline_mermaid", "inline_mermaid", "inline_asset"])
-        self.assertEqual([entry["occurrence"] for entry in refs], [0, 1, 0])
+        self.assertEqual([entry["kind"] for entry in refs], ["inline_mermaid", "inline_mermaid", "inline_asset", "inline_image"])
+        self.assertEqual([entry["occurrence"] for entry in refs], [0, 1, 0, 0])
         self.assertEqual(refs[1]["source"], chart.replace("\r\n", "\n"))
         self.assertEqual(note[refs[2]["start"]:refs[2]["end"]], generated)
         filtered = pdf_export.hide_diagram_references(note, [refs[0], refs[2]])
@@ -75,6 +75,32 @@ class PrintMarkdownTest(unittest.TestCase):
         self.assertIn(f"마지막 {base}", filtered)
         self.assertNotIn(titled, filtered)
         self.assertNotIn(angle, filtered)
+
+    def test_hidden_inline_poster_keeps_text_code_and_other_references_to_same_image(self):
+        image = "view_same.png"
+        first = f'![공유 포스터](<./images/{image}> "제목")'
+        second = f"![두 번째 포스터](images/{image})"
+        svg = "![도해](./diagrams/view_same.svg)"
+        wrong_folder = f"![외부 예시](./diagrams/{image})"
+        note = (
+            f"<!-- {second} -->\n\n`{second}`\n\n    {second}\n\n{first}\n\n"
+            f"앞 문장 {second} 뒤 문장\n\n{svg}\n\n{wrong_folder}"
+        )
+        refs = pdf_export.diagram_references(note)
+        self.assertEqual([(entry["kind"], entry["filename"], entry["occurrence"]) for entry in refs],
+                         [("inline_image", image, 0), ("inline_image", image, 1), ("inline_asset", "view_same.svg", 0)])
+        filtered = pdf_export.hide_diagram_references(note, [refs[1]])
+        self.assertIn("앞 문장  뒤 문장", filtered)
+        self.assertIn(f"`{second}`", filtered)
+        self.assertIn(f"<!-- {second} -->", filtered)
+        self.assertIn(svg, filtered)
+        self.assertIn(wrong_folder, filtered)
+        self.assertIn(first, filtered)
+        rendered = pdf_export.render_markdown(
+            filtered, lambda folder, name, label: f'<img data-src="{folder}/{name}" alt="{label}">'
+        )
+        self.assertEqual(rendered.count(f'data-src="images/{image}"'), 1)
+        self.assertIn('data-src="diagrams/view_same.svg"', rendered)
 
     def test_keeps_mermaid_source_inert_until_rendering(self):
         rendered = pdf_export.render_markdown(

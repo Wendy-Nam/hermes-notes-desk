@@ -585,20 +585,21 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         path, _ = self.norm_path()
-        diagram = re.fullmatch(r"/api/items/([^/]+)/diagrams", path)
-        if diagram:
-            item_id = unquote(diagram[1])
+        visual = re.fullmatch(r"/api/items/([^/]+)/(diagrams|images)", path)
+        if visual:
+            item_id, folder = unquote(visual[1]), visual[2]
+            label = "포스터" if folder == "images" else "도해"
             if not SAFE_ID_RE.fullmatch(item_id):
                 return self.send_json(400, {"ok": False, "error": "잘못된 노트입니다."})
             try:
                 target = self.read_json_body(limit=512 * 1024)
-                removed = ne.delete_diagram(item_id, target)
+                removed = ne.delete_visual(item_id, target, folder)
             except ValueError as error:
                 return self.send_json(400, {"ok": False, "error": str(error)})
             except (OSError, sqlite3.Error):
-                return self.send_json(503, {"ok": False, "error": "도해를 삭제하지 못했습니다. 다시 시도해 주세요."})
+                return self.send_json(503, {"ok": False, "error": f"{label}를 삭제하지 못했습니다. 다시 시도해 주세요."})
             if not removed:
-                return self.send_json(404, {"ok": False, "error": "삭제할 도해를 찾을 수 없습니다."})
+                return self.send_json(404, {"ok": False, "error": f"삭제할 {label}를 찾을 수 없습니다."})
             return self.send_json(200, {"ok": True})
         view = re.fullmatch(r"/api/items/([^/]+)/views/([^/]+)", path)
         if view:
