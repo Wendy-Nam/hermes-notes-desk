@@ -10,6 +10,8 @@ glossary.yaml
 templates.custom.yaml
 
 # Runtime data, audio, databases, generated outputs
+/.notes-data/
+/data/
 state/
 items/
 uploads/
@@ -25,6 +27,7 @@ uploads/
 *.log
 
 # Python & OS caches
+/.venv/
 __pycache__/
 *.py[cod]
 .DS_Store

@@ -1,8 +1,68 @@
-# Notes Desk — Editorial Light AI Transcript & Study Workspace
+# Notes Desk
 
-Self-hosted editorial workspace combining **situation-aware transcript & meeting notes** (custom section builder + audio sync + approximate speaker diarization), **structured timeline summaries & dual-pane source verification** (BLUF scannability), **universal study guides** (PDF / PPTX / YouTube / GitHub ingestion + 3-level difficulty), and an **Editorial Light Visual Studio** (inline HTML/SVG diagrams, Mermaid, AI visual analogies, Chromium PDF publishing).
+A self-hosted workspace for reading, searching, and organizing documents and transcripts. Start with a Markdown or text file. Plaud transcription, AI study notes, and semantic search are optional.
 
-> **[한국어 README 보기 (README.ko.md)](./README.ko.md)**
+[한국어 README](./README.ko.md)
+
+## Start with a document
+
+Use Python 3.10 or later with SQLite FTS5, then run from the checkout.
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
+NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
+```
+
+Open `http://127.0.0.1:8767/notes`. Select **+ 추가** and upload a Markdown or TXT file. Open it from the library or find a phrase using keyword search. These operations need no API credentials. The category menu sits beside the search box. Choose **의미 검색** for passages or use **AI 튜터** in the lower-right corner to ask about a note or the library. Open **설정** to manage the glossary and templates. Select **AI 교재도 생성** when you want generated study notes. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
+
+For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
+
+Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
+
+## Install on an existing Hermes Docker host
+
+Run on the Linux **Docker host**. Keep the Hermes container running with its data mounted at `/opt/data`. Host and container need Python with PyYAML and SQLite FTS5. On a Debian or Ubuntu host install `python3`, `python3-yaml`, and `util-linux`. Sign in to Tailscale on the host and the device you will use to open Notes Desk.
+
+Download and extract the source archive for the desired version from [GitHub Releases](https://github.com/Wendy-Nam/hermes-notes-desk/releases), or clone the repository. From that directory, supply the running Hermes container name.
+
+```bash
+git clone https://github.com/Wendy-Nam/hermes-notes-desk.git
+cd hermes-notes-desk
+container=hermes-agent
+sudo bash ./install-host-service.sh --check "$container"
+sudo bash ./install-host-service.sh "$container"
+```
+
+The installer discovers the host mount, copies the distributed files into its `apps/notes-desk` directory, and starts systemd on loopback behind Tailscale Serve. Run the same commands from the new release for upgrades. The installer preserves the vault, generated notes, index, private settings, Plaud processing history, and login allowlist.
+
+Open the printed Tailnet URL ending in `/notes`. From your signed-in device, verify an existing deployment using the following commands.
+
+```bash
+notes_url=https://YOUR-TAILNET-HOST/notes
+curl -fsS "$notes_url/api/health"
+curl -fsS "$notes_url/api/items" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["items"]))'
+```
+
+If a previously populated install shows zero notes, check the mount printed by `--check` and its `state/notes-desk/index.db`. For startup errors, run `sudo journalctl -u notes-desk.service -n 50 --no-pager` on the host. To restrict access within your tailnet, put one allowed Tailscale login per line in `/var/lib/notes-desk/allowed_logins.txt` and give the service GID read access. Set `NOTES_DESK_BASE_PATH` in both installer commands to use a different URL path.
+
+### Optional AI and embeddings
+
+For AI generation and the tutor, configure `LLM_BASE_URL`, `LLM_API_KEY`, and your provider's model names using [`.env.example`](./.env.example). Keep credentials in the data root's private `.env`. Export endpoint and model variables before launching locally, or set them in the Hermes container environment. For semantic indexing configure `GEMINI_API_KEY` or an OpenAI-compatible embedding model and provider credentials. Open **설정**, expand **의미 검색 관리**, and select **검색 데이터 갱신** after setup. Cross-note Q&A also uses the LLM.
+
+### Optional Plaud connection
+
+- **Existing Hermes Notes Desk producer.** Keep the current cron or gateway job that calls the Notes Desk `scripts/plaud_sync.py`. It passes new recordings to the note engine directly. Leave the existing token file, `PLAUD_STATE_DIR`, and note and audio directories in place.
+- **[Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe).** Run it inside Hermes with `PLAUD_OUTPUT_DIR=/opt/data/vaults/work-wiki/02_work/plaud-inbox` and `PLAUD_AUDIO_DIR=/opt/data/vaults/work-wiki/04_assets/plaud-audio`. Keep its current OAuth/Groq configuration and `PLAUD_STATE_DIR`. Run the command below once for existing Markdown. Add the same index step after the existing producer command succeeds to pick up new transcripts.
+- **Existing Markdown archive.** Place the exported recordings in the same inbox and run the index command. Its lightweight import uses the Plaud frontmatter and transcript from each note. Audio requires files accessible inside the shared mount.
+
+```bash
+sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_engine.py sync-index
+```
+
+For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR` in a `notes-desk.service` systemd drop-in to the corresponding absolute **host** paths inside the shared mount. Pass the matching **container** paths to any direct `sync-index` invocation and keep the producer writing to those same folders. The service maps these paths when delegating to Hermes.
 
 ## Key Features
 
@@ -13,11 +73,11 @@ Self-hosted editorial workspace combining **situation-aware transcript & meeting
   4. `verbose_json` segment timestamps + **cumulative context-matched glossary** (manual + auto-learned people/roles/orgs/terms) & previous-chunk tail conditioning
   5. Telemetry hallucination filtering (`no_speech_prob`, `avg_logprob`, `compression_ratio`)
   6. Deterministic phonetic typo correction dictionary + LLM verbatim refinement injected with cumulative people/company/active-context sheets (with length-drop protection)
-- **Hybrid RAG Semantic Search & Cross-Note Q&A (`notes_engine.py`, `✨ RAG` tab)**
+- **Semantic search and cross-note questions**
   - Pure-Python stdlib vector store in SQLite (`rag_chunks`, 768-dim `gemini-embedding-001` with optional OpenAI fallback) fused via RRF with SQLite FTS5 BM25
   - Semantic passage lookup + grounded cross-note synthesis with `[1]`, `[2]` citations linking directly to source notes and `[MM:SS]` audio offsets
 - **Editorial Multi-View Templates (`templates.yaml` v3)**
-  - **Transcripts**: `detailed`, `timeline` (clickable segment timestamps), `lecture` (super-detailed with analogies, glossary & collapsible quizzes), `coaching_in` (strictly separates career vs sales topics + Before/After scripts), `tutoring_out` (student blocker tracking + next curriculum), `sales`, `meeting`
+  - **Transcripts**: `detailed`, `timeline` (clickable segment timestamps), `lecture` (super-detailed with analogies, glossary & collapsible quizzes), `coaching_in` (strictly separates career vs sales topics + Before/After scripts), `tutoring_out` (class log with student blockers and next lesson), `sales`, `meeting`
   - **Study Materials**: `study_guide` (3-level difficulty toggle: Beginner / Standard / Deep), `paper_report` (Why → How → Results → So What), `executive`, `action_plan`, `lecture_outline`
   - **Custom Template Builder** in the web UI (section-by-section prompt builder)
 - **Universal Document & Media Ingestor (`doc_ingest.py`)**
@@ -29,28 +89,6 @@ Self-hosted editorial workspace combining **situation-aware transcript & meeting
   - Visual Studio: self-contained Editorial Light HTML/SVG diagram generator (`.diagram-design`), on-demand image generation, and headless Chromium editorial PDF export
   - Multi-source series/document rollup + SQLite FTS5 full-text search + Action checklist hub
 
-## Quick Start
+## Private data
 
-```bash
-cp .env.example .env
-cp glossary.example.yaml glossary.local.yaml
-cp persona.example.yaml persona.local.yaml
-# Edit .env, glossary.local.yaml, persona.local.yaml as needed
-
-# Index existing Markdown notes
-python3 notes_engine.py sync-index
-
-# Ingest a PDF, GitHub repo, or YouTube lecture
-python3 doc_ingest.py file ./slides.pdf "Lecture Slides" standard
-python3 doc_ingest.py url https://github.com/org/repo
-
-# Start standalone local web server
-NOTES_DESK_ALLOW_LOCALHOST=1 python3 server.py
-# Open http://127.0.0.1:8767/notes
-```
-
-### Tailscale Serve + systemd Deployment
-See `install-host-service.sh` for exposing `127.0.0.1:8767` securely on your Tailnet at `https://<your-tailnet-host>/notes` with automatic `Tailscale-User-Login` authentication.
-
-## Privacy & Open-Source Hygiene
-All personal names, client/company glossaries, and custom tutor personas live strictly in gitignored `*.local.yaml` files and `.env`.
+Keep vaults, audio, SQLite indexes, credentials, and app overlays in the private data root. Git ignores `.env`, `*.local.yaml`, `*.learned.yaml`, `templates.custom.yaml`, and the example local workspace `.notes-data/`.

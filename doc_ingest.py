@@ -14,6 +14,7 @@ Supports:
 """
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import html as _html
@@ -189,7 +190,7 @@ def _parse_vtt_srt(text: str) -> str:
     return "\n".join(blocks)
 
 
-def extract_youtube(url: str) -> tuple[str, str, dict[str, Any]]:
+def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, str, dict[str, Any]]:
     yt_bin = shutil.which("yt-dlp") or "/opt/hermes/.venv/bin/yt-dlp"
     if not os.path.exists(yt_bin):
         raise RuntimeError("yt-dlp not found")
@@ -223,18 +224,18 @@ def extract_youtube(url: str) -> tuple[str, str, dict[str, Any]]:
             if len(txt) > 100:
                 return title, txt, {"source_type": "youtube", "duration": dur_str, "method": "subtitles"}
 
+        if not transcribe_audio:
+            raise ValueError("가져올 자막이 없습니다. 자막 파일을 추가하거나 AI 교재 생성을 선택하세요.")
+
         # 3. Fallback to audio download + Groq Whisper v2
         audio_out = os.path.join(tmp_dir, "audio.mp3")
         subprocess.run(
             [yt_bin, "-x", "--audio-format", "mp3", "--audio-quality", "5", "-o", audio_out, url],
             check=True, capture_output=True, timeout=300,
         )
-        scripts_dir = str(ne.DATA_DIR / "scripts")
-        if scripts_dir not in sys.path:
-            sys.path.insert(0, scripts_dir)
-        import plaud_sync  # type: ignore
+        from scripts.plaud_sync import transcribe_file
         key = ne.get_groq_key()
-        transcript, _segs = plaud_sync.transcribe_file(audio_out, key)
+        transcript, _segs = transcribe_file(audio_out, key)
         return title, transcript, {"source_type": "youtube", "duration": dur_str, "method": "whisper"}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -352,7 +353,7 @@ def ingest_file(
     meta_extra: dict[str, Any] = {}
 
     if ext == ".pdf":
-        raw_text, meta_extra = extract_pdf(src, item_id)
+        raw_text, meta_extra = extract_pdf(src, item_id, vision_cap=12 if templates else 0)
     elif ext == ".pptx":
         raw_text, meta_extra = extract_pptx(src)
     elif ext == ".docx":
@@ -387,7 +388,7 @@ def ingest_url(
     item_id = f"study_{digest}"
 
     if re.search(r"(youtube\.com|youtu\.be)/", u, re.I):
-        detected_title, raw_text, extra = extract_youtube(u)
+        detected_title, raw_text, extra = extract_youtube(u, transcribe_audio=bool(templates))
     elif re.match(r"https?://github\.com/[^/]+/[^/]+", u, re.I):
         detected_title, raw_text, extra = extract_github(u)
     else:
@@ -445,13 +446,14 @@ def _finalize_study_item(
     ne.save_meta(item_id, meta)
 
     # Write initial canonical markdown file in Obsidian study-library
-    fm = (
-        f"---\nitem_id: {item_id}\ntitle: {title}\nkind: study\ncategory: study\n"
-        f"source_type: {meta['source_type']}\nsource_ref: {source_ref}\ncreated: {stamp}\n"
-        + (f"series: {series}\n" if series else "")
-        + "---\n\n"
-    )
-    md_path.write_text(fm + f"# {title}\n\n- 출처: `{source_ref}`\n\n## 요약 준비 중\n", encoding="utf-8")
+    fields = {
+        "item_id": item_id, "title": title, "kind": "study", "category": "study",
+        "source_type": meta["source_type"], "source_ref": source_ref, "created": stamp,
+    }
+    if series:
+        fields["series"] = series
+    header = "\n".join(f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in fields.items())
+    md_path.write_text(f"---\n{header}\n---\n\n{raw_text.rstrip()}\n", encoding="utf-8")
     ne.index_item(item_id)
 
     generated: list[str] = []
@@ -459,10 +461,11 @@ def _finalize_study_item(
         res = ne.generate_view(item_id, tpl_key, difficulty=difficulty)
         generated.append(res["view_key"])
 
-    try:
-        ne.index_item_embeddings(item_id)
-    except Exception:
-        pass
+    if templates:
+        try:
+            ne.index_item_embeddings(item_id)
+        except Exception:
+            pass
 
     return {
         "ok": True,
@@ -477,17 +480,16 @@ def _finalize_study_item(
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = argv if argv is not None else sys.argv[1:]
-    if len(args) < 2 or args[0] not in ("file", "url"):
-        print("Usage: doc_ingest.py <file|url> <path_or_url> [title] [difficulty=standard]")
-        return 1
-    mode, target = args[0], args[1]
-    title = args[2] if len(args) > 2 else ""
-    diff = args[3] if len(args) > 3 else "standard"
-    if mode == "file":
-        res = ingest_file(target, title=title, difficulty=diff)
-    else:
-        res = ingest_url(target, title=title, difficulty=diff)
+    parser = argparse.ArgumentParser(description="Import a document into the Notes Desk library.")
+    parser.add_argument("mode", choices=("file", "url"))
+    parser.add_argument("target")
+    parser.add_argument("title", nargs="?", default="")
+    parser.add_argument("difficulty", nargs="?", default="standard")
+    parser.add_argument("--source-only", action="store_true", help="Save and index the source without AI calls.")
+    args = parser.parse_args(argv)
+    ingest = ingest_file if args.mode == "file" else ingest_url
+    options = {"templates": ()} if args.source_only else {}
+    res = ingest(args.target, title=args.title, difficulty=args.difficulty, **options)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 

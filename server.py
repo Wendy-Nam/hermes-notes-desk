@@ -8,6 +8,7 @@ to the Hermes container via `docker exec`.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import json
 import mimetypes
@@ -30,52 +31,66 @@ if BASE_PATH == "/":
     BASE_PATH = ""
 
 HERE = Path(__file__).resolve().parent
+IN_CONTAINER = Path("/.dockerenv").exists()
+CONTAINER_NAME = os.environ.get("NOTES_DESK_CONTAINER", "").strip()
+CONTAINER_DATA_DIR = Path(os.environ.get("NOTES_DESK_CONTAINER_DATA_DIR", "/opt/data"))
+
 
 def _detect_data_dir() -> Path:
-    if os.environ.get("NOTES_DESK_DATA_DIR"):
-        return Path(os.environ["NOTES_DESK_DATA_DIR"])
-    if Path("/opt/data/state/notes-desk").is_dir() or Path("/.dockerenv").exists():
+    configured = os.environ.get("NOTES_DESK_DATA_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    if CONTAINER_NAME:
+        if HERE.parent.name == "apps":
+            return HERE.parent.parent
+        raise SystemExit("Set NOTES_DESK_DATA_DIR to the host path of the container data mount.")
+    if IN_CONTAINER and Path("/opt/data").is_dir():
         return Path("/opt/data")
-    host_data = Path("/opt/hermes/data")
-    if host_data.is_dir():
-        return host_data
-    return HERE.parents[1] if len(HERE.parents) >= 2 else HERE
+    return HERE / ".notes-data"
 
 DATA_DIR = _detect_data_dir()
-IN_CONTAINER = Path("/opt/data").is_dir() and (str(DATA_DIR) == "/opt/data" or Path("/.dockerenv").exists())
-CONTAINER_NAME = os.environ.get("NOTES_DESK_CONTAINER", "hermes-agent")
-CONTAINER_APP_DIR = "/opt/data/apps/notes-desk"
+CONTAINER_APP_DIR = Path(os.environ.get(
+    "NOTES_DESK_CONTAINER_APP_DIR", str(CONTAINER_DATA_DIR / "apps/notes-desk"),
+))
 
-os.environ.setdefault("NOTES_DESK_DATA_DIR", str(DATA_DIR))
+os.environ["NOTES_DESK_DATA_DIR"] = str(DATA_DIR)
 os.environ.setdefault("NOTES_DESK_APP_DIR", str(HERE))
 
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
-
+import doc_ingest  # noqa: E402
 import notes_engine as ne  # noqa: E402
 
 ALLOWED_LOGINS_FILE = Path(os.environ.get("NOTES_DESK_ALLOWED_LOGINS_FILE", "/var/lib/notes-desk/allowed_logins.txt"))
-ALLOW_LOCALHOST = os.environ.get("NOTES_DESK_ALLOW_LOCALHOST", "1" if IN_CONTAINER else "0") == "1"
-SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9._가-힣-]{1,180}$")
-SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{1,120}$")
+ALLOW_LOCALHOST = os.environ.get("NOTES_DESK_ALLOW_LOCALHOST", "1" if IN_CONTAINER and not CONTAINER_NAME else "0") == "1"
+SAFE_NAME_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._가-힣-]{1,180}\Z")
+SAFE_ID_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._-]{1,120}\Z")
 
 JOBS_LOCK = threading.Lock()
 JOBS: dict[str, dict[str, Any]] = {}
 
 
-def _run_in_engine(py_code: str, payload: dict[str, Any]) -> Any:
-    """Run an engine function locally (in container/standalone) or via docker exec on host."""
-    raw_in = json.dumps(payload, ensure_ascii=False)
-    if IN_CONTAINER:
-        # Execute locally inside current process cleanly
-        raise RuntimeError("_run_in_engine called locally")
+def _call_engine(func, *args, **kwargs) -> Any:
+    if not CONTAINER_NAME:
+        return func(*args, **kwargs)
+
+    payload = json.dumps([args, kwargs], ensure_ascii=False)
     script = (
-        f"import sys, json; sys.path.insert(0, {CONTAINER_APP_DIR!r}); "
-        f"payload = json.loads(sys.stdin.read());\n{py_code}"
+        f"import sys, json; sys.path.insert(0, {str(CONTAINER_APP_DIR)!r}); "
+        f"from {func.__module__} import {func.__name__}; "
+        "args, kwargs = json.load(sys.stdin); "
+        f"print(json.dumps({func.__name__}(*args, **kwargs), ensure_ascii=False))"
     )
+    env = {
+        "NOTES_DESK_DATA_DIR": str(CONTAINER_DATA_DIR),
+        "NOTES_DESK_APP_DIR": str(CONTAINER_APP_DIR),
+    }
+    for key in ("NOTES_DESK_STATE_DIR", "NOTES_DESK_INBOX_DIR", "NOTES_DESK_STUDY_DIR", "NOTES_DESK_AUDIO_DIR", "NOTES_DESK_ENV_PATH"):
+        value = os.environ.get(key)
+        if value:
+            env[key] = str(_container_path(Path(value)))
+    env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
     proc = subprocess.run(
-        ["docker", "exec", "-i", "-u", "hermes", CONTAINER_NAME, "python3", "-c", script],
-        input=raw_in, text=True, capture_output=True, timeout=600,
+        ["docker", "exec", "-i", "-u", "hermes", *env_args, CONTAINER_NAME, "python3", "-c", script],
+        input=payload, text=True, capture_output=True, timeout=600,
     )
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or f"docker exec rc={proc.returncode}")
@@ -83,10 +98,23 @@ def _run_in_engine(py_code: str, payload: dict[str, Any]) -> Any:
     return json.loads(out)
 
 
-def _call_action(local_fn, remote_code: str, payload: dict[str, Any]) -> Any:
-    if IN_CONTAINER:
-        return local_fn(payload)
-    return _run_in_engine(remote_code, payload)
+def _container_path(path: Path) -> Path:
+    return CONTAINER_DATA_DIR / path.resolve().relative_to(DATA_DIR) if CONTAINER_NAME else path
+
+
+def _audio_path(metadata: dict[str, Any]) -> Path | None:
+    raw = metadata.get("audio_path")
+    if not raw:
+        return None
+    path = Path(raw)
+    if CONTAINER_NAME and path.is_relative_to(CONTAINER_DATA_DIR):
+        path = DATA_DIR / path.relative_to(CONTAINER_DATA_DIR)
+    return path if ne.is_allowed_audio_path(path) else None
+
+
+def _add_audio_availability(metadata: dict[str, Any], result: dict[str, Any]) -> None:
+    path = _audio_path(metadata)
+    result["has_audio"] = path is not None and path.is_file()
 
 
 def start_job(label: str, fn) -> str:
@@ -232,6 +260,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "user": self.who() or "localhost",
                 "in_container": IN_CONTAINER,
+                "engine_mode": "docker" if CONTAINER_NAME else "local",
                 "base_path": BASE_PATH or "/",
             })
 
@@ -239,7 +268,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             query = (q.get("q") or [""])[0]
             kind = (q.get("kind") or [""])[0]
             cat = (q.get("category") or [""])[0]
-            items = ne.search_items(query=query, kind=kind, category=cat)
+            items = ne.search_items(query=query, kind=kind, category=cat, limit=-1)
+            for item in items:
+                _add_audio_availability(item, item)
             return self.send_json(200, {"ok": True, "items": items})
 
         if path == "/api/templates":
@@ -266,11 +297,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             item_id = unquote(path[len("/api/audio/"):])
             if not SAFE_ID_RE.match(item_id):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
-            meta = ne.load_meta(item_id)
-            ap = Path(meta.get("audio_path") or "")
-            if not IN_CONTAINER and str(ap).startswith("/opt/data/"):
-                ap = DATA_DIR / str(ap)[len("/opt/data/"):]
-            if not ap.is_file():
+            meta_path = ne.ITEMS_DIR / item_id / "meta.json"
+            ap = _audio_path(ne.load_meta(item_id)) if meta_path.is_file() else None
+            if ap is None or not ap.is_file():
                 return self.send_json(404, {"ok": False, "error": "Audio file not found"})
             ctype = mimetypes.guess_type(ap.name)[0] or "audio/mpeg"
             return self.send_file_range(ap, ctype)
@@ -288,8 +317,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                 item_id, fname = unquote(rest[0]), unquote(rest[1])
                 if not SAFE_ID_RE.match(item_id) or not SAFE_NAME_RE.match(fname):
                     return self.send_json(400, {"ok": False, "error": "Invalid asset path"})
-                target = (ne.item_dir(item_id) / sub / fname).resolve()
-                expected_dir = (ne.item_dir(item_id) / sub).resolve()
+                expected_dir = (ne.ITEMS_DIR / item_id / sub).resolve()
+                target = (expected_dir / fname).resolve()
                 if target.parent != expected_dir or not target.is_file():
                     return self.send_json(404, {"ok": False, "error": "Asset not found"})
                 return self.send_bytes(200, target.read_bytes(), default_ctype)
@@ -298,9 +327,10 @@ class NotesHandler(BaseHTTPRequestHandler):
             item_id = unquote(path[len("/api/items/"):])
             if not SAFE_ID_RE.match(item_id):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
-            detail = ne.get_item_detail(item_id)
-            if not (ne.item_dir(item_id) / "meta.json").is_file():
+            if not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
                 return self.send_json(404, {"ok": False, "error": "Item not found"})
+            detail = ne.get_item_detail(item_id)
+            _add_audio_availability(detail["meta"], detail)
             return self.send_json(200, {"ok": True, **detail})
 
         return self.send_json(404, {"ok": False, "error": "Not found"})
@@ -325,7 +355,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             item_id = unquote(m_view.group(1))
             if not SAFE_ID_RE.match(item_id):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
-            res = ne.save_view_edit(item_id, str(body.get("view_key") or ""), str(body.get("content") or ""))
+            if not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
+                return self.send_json(404, {"ok": False, "error": "Item not found"})
+            res = _call_engine(ne.save_view_edit, item_id, str(body.get("view_key") or ""), str(body.get("content") or ""))
             return self.send_json(200, res)
 
         return self.send_json(404, {"ok": False, "error": "Not found"})
@@ -350,29 +382,17 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(400, {"ok": False, "error": str(e)})
 
         if path == "/api/sync-index":
-            res = _call_action(
-                lambda p: ne.sync_index(),
-                "import notes_engine as ne; print(json.dumps(ne.sync_index(), ensure_ascii=False))",
-                {},
-            )
+            res = _call_engine(ne.sync_index)
             return self.send_json(200, {"ok": True, **res})
 
         if path == "/api/glossary/learn":
             payload = {"limit": int(body.get("limit") or 25), "force": bool(body.get("force"))}
-            jid = start_job("learn_glossary", lambda: _call_action(
-                lambda p: ne.learn_glossary_from_corpus(limit=p["limit"], force=p["force"]),
-                "import notes_engine as ne; print(json.dumps(ne.learn_glossary_from_corpus(limit=payload['limit'], force=payload['force']), ensure_ascii=False))",
-                payload,
-            ))
+            jid = start_job("learn_glossary", lambda: _call_engine(ne.learn_glossary_from_corpus, **payload))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/rag/reindex":
             payload = {"limit": int(body.get("limit") or 0), "force": bool(body.get("force"))}
-            jid = start_job("rag_reindex", lambda: _call_action(
-                lambda p: ne.build_rag_index(limit=p["limit"], force=p["force"]),
-                "import notes_engine as ne; print(json.dumps(ne.build_rag_index(limit=payload['limit'], force=payload['force']), ensure_ascii=False))",
-                payload,
-            ))
+            jid = start_job("rag_reindex", lambda: _call_engine(ne.build_rag_index, **payload))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/rag/search":
@@ -383,11 +403,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "category": str(body.get("category") or ""),
                 "item_ids": body.get("item_ids") or None,
             }
-            hits = _call_action(
-                lambda p: ne.rag_search(p["query"], top_k=p["top_k"], kind=p["kind"], category=p["category"], item_ids=p["item_ids"]),
-                "import notes_engine as ne; print(json.dumps(ne.rag_search(payload['query'], top_k=payload['top_k'], kind=payload['kind'], category=payload['category'], item_ids=payload['item_ids']), ensure_ascii=False))",
-                payload,
-            )
+            hits = _call_engine(ne.rag_search, **payload)
             return self.send_json(200, {"ok": True, "hits": hits})
 
         if path == "/api/rag/ask":
@@ -398,11 +414,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "category": str(body.get("category") or ""),
                 "item_ids": body.get("item_ids") or None,
             }
-            res = _call_action(
-                lambda p: ne.rag_ask(p["question"], top_k=p["top_k"], kind=p["kind"], category=p["category"], item_ids=p["item_ids"]),
-                "import notes_engine as ne; print(json.dumps(ne.rag_ask(payload['question'], top_k=payload['top_k'], kind=payload['kind'], category=payload['category'], item_ids=payload['item_ids']), ensure_ascii=False))",
-                payload,
-            )
+            res = _call_engine(ne.rag_ask, **payload)
             return self.send_json(200, res)
 
         if path == "/api/templates":
@@ -417,9 +429,13 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "template": res})
 
         if path == "/api/actions/toggle":
+            item_id = str(body.get("item_id") or "")
+            view_key = str(body.get("view_key") or "")
+            if not SAFE_ID_RE.match(item_id) or not SAFE_NAME_RE.match(view_key):
+                return self.send_json(400, {"ok": False, "error": "Invalid item or view"})
             ok = ne.toggle_action(
-                str(body.get("item_id") or ""),
-                str(body.get("view_key") or ""),
+                item_id,
+                view_key,
                 str(body.get("text") or ""),
                 bool(body.get("done")),
             )
@@ -428,11 +444,7 @@ class NotesHandler(BaseHTTPRequestHandler):
         if path == "/api/series/rollup":
             title = str(body.get("title") or "").strip() or "통합 노트"
             ids = body.get("item_ids") or None
-            jid = start_job("rollup", lambda: _call_action(
-                lambda p: ne.generate_series_rollup(p["title"], p.get("item_ids")),
-                "import notes_engine as ne; print(json.dumps(ne.generate_series_rollup(payload['title'], payload.get('item_ids')), ensure_ascii=False))",
-                {"title": title, "item_ids": ids},
-            ))
+            jid = start_job("rollup", lambda: _call_engine(ne.generate_series_rollup, title, ids))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/ingest/url":
@@ -445,14 +457,9 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "series": str(body.get("series") or ""),
                 "difficulty": str(body.get("difficulty") or "standard"),
             }
-            def _ingest_url_local(p):
-                import doc_ingest
-                return doc_ingest.ingest_url(p["url"], title=p["title"], series=p["series"], difficulty=p["difficulty"])
-            jid = start_job("ingest_url", lambda: _call_action(
-                _ingest_url_local,
-                "import doc_ingest; print(json.dumps(doc_ingest.ingest_url(payload['url'], title=payload['title'], series=payload['series'], difficulty=payload['difficulty']), ensure_ascii=False))",
-                payload,
-            ))
+            if body.get("generate_notes") is False:
+                payload["templates"] = ()
+            jid = start_job("ingest_url", lambda: _call_engine(doc_ingest.ingest_url, **payload))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/ingest/upload":
@@ -460,28 +467,31 @@ class NotesHandler(BaseHTTPRequestHandler):
             b64 = str(body.get("content_b64") or "")
             if not b64:
                 return self.send_json(400, {"ok": False, "error": "content_b64 required"})
-            raw_bytes = base64.b64decode(b64)
-            # Write inside shared STATE_DIR/uploads so container also sees it cleanly!
+            try:
+                raw_bytes = base64.b64decode(b64, validate=True)
+            except (ValueError, binascii.Error):
+                return self.send_json(400, {"ok": False, "error": "Invalid upload encoding"})
             up_dir = ne.STATE_DIR / "uploads"
             up_dir.mkdir(parents=True, exist_ok=True)
-            safe_fn = f"{int(time.time())}_{re.sub(r'[^a-zA-Z0-9._가-힣-]', '_', fname)}"
-            saved_path = up_dir / safe_fn
-            saved_path.write_bytes(raw_bytes)
-            container_path = f"/opt/data/state/notes-desk/uploads/{safe_fn}" if not IN_CONTAINER else str(saved_path)
+            safe_fn = re.sub(r"[^a-zA-Z0-9._가-힣-]", "_", fname)
+            with tempfile.NamedTemporaryFile(dir=up_dir, suffix=f"_{safe_fn}", delete=False) as upload:
+                upload.write(raw_bytes)
+                saved_path = Path(upload.name)
             payload = {
-                "path": container_path,
                 "title": str(body.get("title") or Path(fname).stem),
                 "series": str(body.get("series") or ""),
                 "difficulty": str(body.get("difficulty") or "standard"),
             }
-            def _ingest_file_local(p):
-                import doc_ingest
-                return doc_ingest.ingest_file(p["path"], title=p["title"], series=p["series"], difficulty=p["difficulty"])
-            jid = start_job("ingest_file", lambda: _call_action(
-                _ingest_file_local,
-                "import doc_ingest; print(json.dumps(doc_ingest.ingest_file(payload['path'], title=payload['title'], series=payload['series'], difficulty=payload['difficulty']), ensure_ascii=False))",
-                payload,
-            ))
+            if body.get("generate_notes") is False:
+                payload["templates"] = ()
+
+            def _ingest_upload():
+                try:
+                    return _call_engine(doc_ingest.ingest_file, str(_container_path(saved_path)), **payload)
+                finally:
+                    saved_path.unlink(missing_ok=True)
+
+            jid = start_job("ingest_file", _ingest_upload)
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|chat|pin-qa|diagram|image|export-pdf)$", path)
@@ -501,7 +511,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True, "meta": meta})
 
             if action == "pin-qa":
-                res = ne.pin_qa(
+                res = _call_engine(
+                    ne.pin_qa,
                     item_id,
                     str(body.get("question") or ""),
                     str(body.get("answer") or ""),
@@ -517,11 +528,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "mode": str(body.get("mode") or "free"),
                     "history": body.get("history") or [],
                 }
-                res = _call_action(
-                    lambda p: ne.ask_tutor(p["item_id"], p["question"], quote=p["quote"], mode=p["mode"], history=p["history"]),
-                    "import notes_engine as ne; print(json.dumps(ne.ask_tutor(payload['item_id'], payload['question'], quote=payload['quote'], mode=payload['mode'], history=payload['history']), ensure_ascii=False))",
-                    payload,
-                )
+                res = _call_engine(ne.ask_tutor, **payload)
                 return self.send_json(200, res)
 
             if action == "generate":
@@ -531,19 +538,11 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "difficulty": str(body.get("difficulty") or "standard"),
                     "model": body.get("model") or None,
                 }
-                jid = start_job("generate", lambda: _call_action(
-                    lambda p: ne.generate_view(p["item_id"], p["template_key"], difficulty=p["difficulty"], model=p["model"]),
-                    "import notes_engine as ne; print(json.dumps(ne.generate_view(payload['item_id'], payload['template_key'], difficulty=payload['difficulty'], model=payload['model']), ensure_ascii=False))",
-                    payload,
-                ))
+                jid = start_job("generate", lambda: _call_engine(ne.generate_view, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "refine":
-                jid = start_job("refine", lambda: _call_action(
-                    lambda p: ne.re_refine_item(p["item_id"]),
-                    "import notes_engine as ne; print(json.dumps(ne.re_refine_item(payload['item_id']), ensure_ascii=False))",
-                    {"item_id": item_id},
-                ))
+                jid = start_job("refine", lambda: _call_engine(ne.re_refine_item, item_id))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "diagram":
@@ -552,11 +551,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "diagram_type": str(body.get("diagram_type") or "auto"),
                     "focus": str(body.get("focus") or ""),
                 }
-                jid = start_job("diagram", lambda: _call_action(
-                    lambda p: ne.generate_diagram(p["item_id"], diagram_type=p["diagram_type"], focus=p["focus"]),
-                    "import notes_engine as ne; print(json.dumps(ne.generate_diagram(payload['item_id'], diagram_type=payload['diagram_type'], focus=payload['focus']), ensure_ascii=False))",
-                    payload,
-                ))
+                jid = start_job("diagram", lambda: _call_engine(ne.generate_diagram, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "image":
@@ -565,33 +560,27 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "mode": str(body.get("mode") or "analogy"),
                     "focus": str(body.get("focus") or ""),
                 }
-                jid = start_job("image", lambda: _call_action(
-                    lambda p: ne.generate_visual_image(p["item_id"], mode=p["mode"], focus=p["focus"]),
-                    "import notes_engine as ne; print(json.dumps(ne.generate_visual_image(payload['item_id'], mode=payload['mode'], focus=payload['focus']), ensure_ascii=False))",
-                    payload,
-                ))
+                jid = start_job("image", lambda: _call_engine(ne.generate_visual_image, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "export-pdf":
                 payload = {"item_id": item_id, "view_key": body.get("view_key") or None}
-                jid = start_job("export_pdf", lambda: _call_action(
-                    lambda p: ne.export_editorial_pdf(p["item_id"], view_key=p["view_key"]),
-                    "import notes_engine as ne; print(json.dumps(ne.export_editorial_pdf(payload['item_id'], view_key=payload['view_key']), ensure_ascii=False))",
-                    payload,
-                ))
+                jid = start_job("export_pdf", lambda: _call_engine(ne.export_editorial_pdf, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
         return self.send_json(404, {"ok": False, "error": "Not found"})
 
 
 def main() -> int:
-    ne.ensure_dirs()
     try:
-        ne.sync_index()
+        _call_engine(ne.sync_index)
     except Exception as e:
+        if CONTAINER_NAME and not ne.DB_PATH.is_file():
+            raise SystemExit(f"Could not initialize notes index with the container engine: {e}") from e
         sys.stderr.write(f"initial sync_index warn: {e}\n")
     srv = ThreadingHTTPServer((HOST, PORT), NotesHandler)
-    sys.stderr.write(f"notes-desk listening on http://{HOST}:{PORT}{BASE_PATH or '/'} (in_container={IN_CONTAINER}, data={DATA_DIR})\n")
+    mode = "docker" if CONTAINER_NAME else "local"
+    sys.stderr.write(f"notes-desk listening on http://{HOST}:{PORT}{BASE_PATH or '/'} (engine={mode}, data={DATA_DIR})\n")
     srv.serve_forever()
     return 0
 

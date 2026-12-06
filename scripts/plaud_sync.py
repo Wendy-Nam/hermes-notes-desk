@@ -455,12 +455,17 @@ def _resolve_kst_stamp(meta: dict) -> tuple[str, str]:
     """Resolve KST stamp & day, preferring Plaud local-time title when start_at had UTC drift."""
     started = meta.get("start_at") or meta.get("created_at") or ""
     title = str(meta.get("name") or "").strip()
-    stamp, day = started, datetime.now(KST).strftime("%Y-%m-%d")
+    stamp, day = str(started), datetime.now(KST).strftime("%Y-%m-%d")
     try:
-        dt = datetime.fromisoformat(started.replace("Z", "+00:00")).astimezone(KST)
+        if isinstance(started, (int, float)):
+            epoch = started / 1000 if started > 1e11 else started
+            dt = datetime.fromtimestamp(epoch, KST)
+        else:
+            dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
+            dt = dt.astimezone(KST) if dt.tzinfo else dt.replace(tzinfo=KST)
         stamp = dt.strftime("%Y-%m-%d %H:%M")
         day = dt.strftime("%Y-%m-%d")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, OverflowError, OSError):
         pass
 
     m = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?$", title)
@@ -480,29 +485,39 @@ def _resolve_kst_stamp(meta: dict) -> tuple[str, str]:
 def write_note(meta: dict, transcript: str, audio_path: str) -> str:
     os.makedirs(INBOX_DIR, exist_ok=True)
     stamp, day = _resolve_kst_stamp(meta)
-    title = meta.get("name") or meta["id"]
-    fname = f"{day}_{safe_name(title)}_{meta['id'][-6:]}.md"
-    path = os.path.join(INBOX_DIR, fname)
+    recorded_at = f"{stamp} KST" if stamp and not stamp.endswith(" KST") else stamp
+    fid = str(meta["id"])
+    title = str(meta.get("name") or fid)
+    short = re.sub(r"[^a-zA-Z0-9._-]", "_", fid[-6:])
+    stem = f"{day}_{safe_name(title)}_{short}"
+    path = os.path.join(INBOX_DIR, stem + ".md")
+    fid_field = f"plaud_id: {json.dumps(fid)}"
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as existing:
+            header = existing.read(4096).split("\n---\n", 1)[0].splitlines()
+        if fid_field not in header and f"plaud_id: {fid}" not in header:
+            digest = hashlib.sha256(fid.encode()).hexdigest()[:16]
+            path = os.path.join(INBOX_DIR, f"{stem}_{digest}.md")
     chars = len(transcript)
     body = f"""---
-title: {title}
+title: {json.dumps(title, ensure_ascii=False)}
 type: transcript
 tags: [plaud, transcript]
 private: true
 created: {datetime.now(KST):%Y-%m-%d}
 updated: {datetime.now(KST):%Y-%m-%d}
 source: plaud
-plaud_id: {meta['id']}
-recorded_at: {stamp} KST
-duration: {fmt_dur(meta.get('duration'))}
-audio: {audio_path}
+{fid_field}
+recorded_at: {json.dumps(recorded_at)}
+duration: {json.dumps(fmt_dur(meta.get('duration')), ensure_ascii=False)}
+audio: {json.dumps(audio_path, ensure_ascii=False)}
 chars: {chars}
 summarized: false
 ---
 
 # {title}
 
-- 녹음: {stamp} KST · {fmt_dur(meta.get('duration'))}
+- 녹음: {recorded_at} · {fmt_dur(meta.get('duration'))}
 - 원본: `{audio_path}`
 - 전사: Groq {GROQ_MODEL} ({chars:,}자)
 
@@ -510,8 +525,15 @@ summarized: false
 
 {transcript}
 """
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(body)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=INBOX_DIR, delete=False) as f:
+        tmp = f.name
+        try:
+            f.write(body)
+            f.close()
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     return path
 
 
@@ -589,17 +611,18 @@ def main() -> int:
             files = list_files(tok)
         else:
             raise
-    files.sort(key=lambda f: f.get("created_at") or "", reverse=True)
+    files = [f for f in files if isinstance(f, dict) and f.get("id")]
+    files.sort(key=lambda f: _resolve_kst_stamp(f)[0], reverse=True)
 
     state = load_state()
-    done = {} if retry_all else state.setdefault("done", {})
-    new = [f for f in files if f["id"] not in done]
+    done = state.setdefault("done", {})
+    new = files if retry_all else [f for f in files if f["id"] not in done]
 
     if check:
         out(f"플라우드 {len(files)}건 중 신규 {len(new)}건")
         for f in files[:8]:
             flag = "NEW " if f["id"] in {n["id"] for n in new} else "    "
-            out(f"{flag}{f.get('created_at', '')[:16]} · {fmt_dur(f.get('duration'))} · {f.get('name')}")
+            out(f"{flag}{_resolve_kst_stamp(f)[0][:16]} · {fmt_dur(f.get('duration'))} · {f.get('name')}")
         return 0
 
     if dry or mark:
@@ -629,6 +652,9 @@ def main() -> int:
             fid = f["id"]
             try:
                 meta = api_get(tok, f"files/{fid}")
+                if isinstance(meta.get("data"), dict):
+                    meta = meta["data"]
+                meta.setdefault("id", fid)
                 url = meta.get("presigned_url") or meta.get("presignedUrl")
                 if not url:
                     raise RuntimeError("no presigned_url")
@@ -671,6 +697,7 @@ def main() -> int:
                 log(f"notes_engine fail {fid}: {e}")
 
         if res:
+            rel = f"02_work/plaud-inbox/{os.path.basename(res.get('md_path') or note)}"
             if chars < 800 and res.get("category") == "memo":
                 log(f"trivial recording, no event {fid}")
                 continue

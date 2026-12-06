@@ -48,8 +48,8 @@ spacing:
   unit: "8px"
   sidebar-width: "284px"
   topbar-height: "54px"
-  paper-max-width: "74ch"
-  paper-padding: "42px 52px"
+  paper-max-width: "840px"
+  paper-padding: "42px 44px"
 components:
   topbar-glass:
     background: "rgba(255, 255, 255, 0.78)"
@@ -76,7 +76,8 @@ components:
 
 Notes Desk pairs high-legibility Korean long-form editorial typography with frosted translucent surfaces floating calmly over a quiet warm-neutral stone canvas (`#F7F7F5`). Designed for deep study, lecture review, and transcript reading without visual fatigue.
 
-- **Canvas-First Hierarchy**: The workspace opens directly into the active document or RAG desk with zero hero marketing chrome.
+- **Library and search**: Recordings and imported study materials share a searchable library. A link to a note opens that document directly.
+- **Settings**: Open glossary and custom-template controls in a modal so the current note stays in place.
 - **Tonal Layering Over Border Cages**: Separate zones through subtle value shifts (`#F1F1EE` sidebar → `#F7F7F5` canvas → `#FFFFFF` paper) rather than heavy nested borders.
 - **Frosted Controls**: Sticky viewbars, audio transport, context popovers, dropdown menus, and modals use `rgba(255, 255, 255, 0.80)` with `backdrop-filter: blur(18px) saturate(140%)`.
 
@@ -89,10 +90,10 @@ Notes Desk pairs high-legibility Korean long-form editorial typography with fros
 ## 3. Restraint Rules
 
 - **Zero Emoji Noise in UI Chrome**: All navigation tabs, toolbar buttons, category filters, and action triggers use crisp `16px` monochrome stroke SVG icons.
-- **Calm Topbar (No Button Walls)**: Keep only underline view tabs on the left and at most three right-side controls (`원문 비교`, consolidated `도구` glass menu, and `AI 튜터`).
+- **Reading controls**: Keep view tabs, source comparison and document tools near the note. Place the chat launcher in the lower-right corner. Chat offers questions about the current note or the library.
 - **Plain Typographic Metadata**: Document cards and list items use plain middot-separated metadata (`코칭 · 12-01 · 37분`) without decorative colored capsule tags.
 
 ## 4. Motion & Accessibility
 
 - Interactive transitions use `180ms cubic-bezier(0.22, 1, 0.36, 1)` on `transform`, `opacity`, and `background-color` only, and respect `@media (prefers-reduced-motion: reduce)`.
-- Body text contrast exceeds WCAG AA (`4.5:1`), reading line length caps at `74ch`, and Korean word wrapping uses `word-break: keep-all`.
+- Use a centered 840px reading sheet when space permits. Shrink it for small screens and source comparison. Opening chat overlays the page, so the reading width stays steady. Use `word-break: keep-all` for Korean text.

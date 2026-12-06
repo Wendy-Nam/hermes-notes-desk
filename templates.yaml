@@ -10,7 +10,7 @@ readability_rules: &readability_rules |
 
 transcript_templates:
   detailed:
-    name: "일반 상세정리노트"
+    name: "상세 요약"
     icon: ""
     tier: "detail"
     auto_default: true
@@ -126,7 +126,7 @@ transcript_templates:
       - [ ] 실행 항목
 
   tutoring_out:
-    name: "과외 노트 (가르치는 입장)"
+    name: "수업 일지"
     icon: ""
     tier: "detail"
     description: "강의·과외 진행 기록: 수강생별 이해도와 막힘 포인트, 실습 단계, 다음 회차 커리큘럼 및 배포용 복습 요약을 생성합니다."

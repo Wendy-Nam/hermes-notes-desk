@@ -40,7 +40,9 @@ DB_PATH = STATE_DIR / "index.db"
 
 INBOX_DIR = Path(os.environ.get("NOTES_DESK_INBOX_DIR") or (DATA_DIR / "vaults/work-wiki/02_work/plaud-inbox"))
 STUDY_DIR = Path(os.environ.get("NOTES_DESK_STUDY_DIR") or (DATA_DIR / "vaults/work-wiki/02_work/study-library"))
-AUDIO_DIR = Path(os.environ.get("NOTES_DESK_AUDIO_DIR") or (DATA_DIR / "vaults/work-wiki/04_assets/plaud-audio"))
+DEFAULT_AUDIO_DIR = DATA_DIR / "vaults/work-wiki/04_assets/plaud-audio"
+AUDIO_DIR = Path(os.environ.get("NOTES_DESK_AUDIO_DIR") or DEFAULT_AUDIO_DIR)
+AUDIO_EXTENSIONS = (".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".webm", ".opus", ".mp4")
 ENV_PATH = Path(os.environ.get("NOTES_DESK_ENV_PATH") or (DATA_DIR / ".env"))
 
 LLM_BASE = os.environ.get("LLM_BASE_URL", "http://omniroute:20128/v1").rstrip("/")
@@ -68,7 +70,7 @@ DIFFICULTY_PROMPTS = {
 CATEGORY_LABELS = {
     "lecture": "강의·세미나",
     "coaching_in": "코칭 (받기)",
-    "tutoring_out": "과외 (가르치기)",
+    "tutoring_out": "수업 일지",
     "sales": "세일즈콜·상담",
     "meeting": "미팅·커피챗",
     "memo": "메모·기타",
@@ -972,15 +974,37 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     for line in raw_fm.splitlines():
         if ":" in line:
             k, v = line.split(":", 1)
-            fm[k.strip()] = v.strip().strip('"').strip("'")
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] == '"':
+                try:
+                    v = json.loads(v)
+                except json.JSONDecodeError:
+                    v = v[1:-1]
+            elif len(v) >= 2 and v[0] == v[-1] == "'":
+                v = v[1:-1].replace("''", "'")
+            fm[k.strip()] = v
     return fm, body
 
 
 def _make_plaud_item_id(fm: dict[str, str], path: Path) -> str:
     pid = fm.get("plaud_id", "").strip()
     if pid:
-        short = pid[-6:] if len(pid) >= 6 else pid
-        return f"plaud_{short}"
+        short = re.sub(r"[^a-zA-Z0-9._-]", "_", pid[-6:])
+        legacy_id = f"plaud_{short}"
+        digest = hashlib.sha256(pid.encode()).hexdigest()[:16]
+        expanded_id = f"{legacy_id}_{digest}"
+        if (ITEMS_DIR / expanded_id / "meta.json").is_file():
+            return expanded_id
+        legacy_meta = ITEMS_DIR / legacy_id / "meta.json"
+        if legacy_meta.is_file():
+            existing = json.loads(legacy_meta.read_text(encoding="utf-8"))
+            owner = str(existing.get("plaud_id") or "")
+            if owner and owner != pid:
+                return expanded_id
+            source = existing.get("md_path")
+            if not owner and source and Path(source).is_file() and Path(source).resolve() != path.resolve():
+                return expanded_id
+        return legacy_id
     m = re.search(r"_([a-f0-9]{6})\.md$", path.name)
     if m:
         return f"plaud_{m.group(1)}"
@@ -1021,21 +1045,37 @@ def _guess_category_from_text(summary_text: str, title: str) -> str:
 
 def _extract_sections_from_plaud_md(body: str) -> tuple[str, str]:
     """Return (summary_part, transcript_part)."""
-    if "\n## 전사본\n" in body:
-        pre, trans = body.split("\n## 전사본\n", 1)
-    elif body.startswith("## 전사본\n"):
-        pre, trans = "", body[len("## 전사본\n") :]
-    else:
+    transcript = re.search(r"^##[ \t]+전사본[ \t]*$", body, re.M)
+    if not transcript:
         return "", body
-    summary_part = ""
-    for marker in ("\n## 핵심 요약", "\n## 요약"):
-        idx = pre.find(marker)
-        if idx != -1:
-            summary_part = pre[idx + 1 :].strip()
-            break
-    if "## 📌 Q&A" in trans:
-        trans = trans.split("## 📌 Q&A", 1)[0]
-    return summary_part.strip(), trans.strip()
+    pre, trans = body[:transcript.start()], body[transcript.end():]
+    summary = re.search(r"^##[ \t]+(?:핵심[ \t]+)?요약(?:[ \t]+.*)?$", pre, re.M)
+    qa = re.search(r"^## 📌 (?:[^\n]+ )?Q&A[ \t]*$", trans, re.M)
+    return (pre[summary.start():].strip() if summary else "", trans[:qa.start() if qa else len(trans)].strip())
+
+
+def _plaud_audio_path(value: str, note_path: Path, plaud_id: str) -> str:
+    if value:
+        ref = Path(value).expanduser()
+        for candidate in (note_path.parent / ref, AUDIO_DIR / ref.name):
+            if is_allowed_audio_path(candidate) and candidate.is_file():
+                return str(candidate.absolute())
+    if re.fullmatch(r"[a-zA-Z0-9_-]+", plaud_id):
+        for ext in AUDIO_EXTENSIONS:
+            candidate = AUDIO_DIR / (plaud_id + ext)
+            if is_allowed_audio_path(candidate) and candidate.is_file():
+                return str(candidate.absolute())
+    return value
+
+
+def is_allowed_audio_path(path: Path) -> bool:
+    try:
+        actual = path.resolve()
+        return actual.suffix.lower() in AUDIO_EXTENSIONS and any(
+            actual.is_relative_to(directory.resolve()) for directory in (AUDIO_DIR, DEFAULT_AUDIO_DIR, INBOX_DIR)
+        )
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def sync_index() -> dict[str, int]:
@@ -1053,6 +1093,12 @@ def sync_index() -> dict[str, int]:
             item_id = _make_plaud_item_id(fm, md_path)
             d = item_dir(item_id)
             meta = load_meta(item_id)
+            existing_path = meta.get("md_path")
+            if fm.get("plaud_id") and existing_path:
+                existing = Path(existing_path)
+                if existing.is_file() and existing.resolve() != md_path.resolve():
+                    skipped += 1
+                    continue
 
             summary_part, trans_part = _extract_sections_from_plaud_md(body)
             raw_file = d / "raw.txt"
@@ -1071,11 +1117,8 @@ def sync_index() -> dict[str, int]:
 
             orig_title = fm.get("title") or meta.get("orig_title") or md_path.stem
             recorded_at = _fix_plaud_kst_stamp(fm.get("recorded_at") or meta.get("recorded_at") or "", orig_title)
-            audio_path = fm.get("audio") or meta.get("audio_path") or ""
-            if not audio_path and fm.get("plaud_id"):
-                cand = AUDIO_DIR / f"{fm['plaud_id']}.mp3"
-                if cand.is_file():
-                    audio_path = str(cand)
+            plaud_id = fm.get("plaud_id") or meta.get("plaud_id", "")
+            audio_path = _plaud_audio_path(fm.get("audio") or meta.get("audio_path") or "", md_path, plaud_id)
 
             cat = meta.get("category")
             if not cat or cat == "memo":
@@ -1087,7 +1130,7 @@ def sync_index() -> dict[str, int]:
                     "category": cat,
                     "title": meta.get("title") if meta.get("title") and meta["title"] != item_id else orig_title,
                     "orig_title": orig_title,
-                    "plaud_id": fm.get("plaud_id") or meta.get("plaud_id", ""),
+                    "plaud_id": plaud_id,
                     "recorded_at": recorded_at,
                     "duration": fm.get("duration") or meta.get("duration", ""),
                     "chars": len(trans_part) or int(fm.get("chars") or 0),
@@ -1104,7 +1147,9 @@ def sync_index() -> dict[str, int]:
         for md_path in sorted(STUDY_DIR.glob("*.md")):
             raw_md = md_path.read_text(encoding="utf-8", errors="ignore")
             fm, body = _parse_frontmatter(raw_md)
-            item_id = fm.get("item_id") or ("study_" + hashlib.sha1(md_path.name.encode()).hexdigest()[:10])
+            item_id = fm.get("item_id", "")
+            if item_id in (".", "..") or not re.fullmatch(r"[a-zA-Z0-9._-]{1,120}", item_id):
+                item_id = "study_" + hashlib.sha1(md_path.name.encode()).hexdigest()[:10]
             d = item_dir(item_id)
             meta = load_meta(item_id)
             raw_file = d / "raw.txt"
@@ -1240,7 +1285,7 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         "- sales: 제품/서비스 도입 상담, 세일즈콜, 견적·요금제·기능 문의 통화\n"
         "- meeting: 동료·파트너와의 회의, 커피챗, 네트워킹\n"
         "- memo: 짧은 혼잣말 메모나 기타 일상 대화\n"
-        "추천 보조 템플릿(recommended_template) 정의 (일반 상세정리노트 `detailed`와 함께 기본 1종 자동 생성):\n"
+        "추천 보조 템플릿(recommended_template) 정의 (상세 요약 `detailed`와 함께 기본 1종 자동 생성):\n"
         "- lecture | coaching_in | tutoring_out | sales | meeting | timeline 중 녹음 성격에 가장 잘 맞는 1개를 선택한다.\n"
         "- 전문 카테고리(lecture/coaching_in/tutoring_out/sales/meeting)면 보통 같은 키를, 일반 대화·긴 메모면 `timeline`을 추천하라."
     )
@@ -1524,7 +1569,15 @@ def _sync_obsidian_note(item_id: str, meta: dict[str, Any], primary_md: str, qas
             fm["recorded_at"] = meta["recorded_at"]
         if meta.get("series"):
             fm["series"] = meta["series"]
-        fm_lines = ["---"] + [f"{k}: {v}" for k, v in fm.items() if v != ""] + ["---"]
+        if meta.get("audio_path"):
+            fm["audio"] = meta["audio_path"]
+        text_keys = {"title", "plaud_id", "recorded_at", "duration", "audio", "series"}
+        fm_lines = ["---"]
+        for key, value in fm.items():
+            if value != "":
+                field = json.dumps(value, ensure_ascii=False) if key in text_keys else value
+                fm_lines.append(f"{key}: {field}")
+        fm_lines.append("---")
         header = (
             f"# {meta.get('title')}\n\n"
             f"- 녹음: {meta.get('recorded_at','')} · {meta.get('duration','')}\n"
@@ -1697,7 +1750,7 @@ def process_plaud_note(
             "recorded_at": recorded_at,
             "duration": duration,
             "chars": len(transcript),
-            "audio_path": str(audio_path or fm.get("audio") or ""),
+            "audio_path": _plaud_audio_path(str(audio_path or fm.get("audio") or ""), note_p, plaud_id),
             "md_path": str(note_p),
         }
     )
@@ -1756,6 +1809,7 @@ def process_plaud_note(
         "category": cat,
         "recommended_template": rec_tpl,
         "series": cls["series"],
+        "md_path": str(note_p),
         "views": generated_views,
         "short_summary": "\n".join(short_lines),
     }
@@ -2452,15 +2506,35 @@ def pin_qa(item_id: str, question: str, answer: str, quote: str = "") -> dict[st
     return {"ok": True, "qa": entry, "qa_count": len(qas)}
 
 
+def _sync_study_source(meta: dict[str, Any], content: str) -> bool:
+    path = Path(meta.get("md_path") or "").resolve()
+    if not path.is_relative_to(STUDY_DIR.resolve()) or path.suffix.lower() != ".md" or not path.is_file():
+        return False
+    previous = path.read_text(encoding="utf-8")
+    fm_end = previous.find("\n---\n", 4) if previous.startswith("---\n") else -1
+    body_start = fm_end + 5 if fm_end != -1 else 0
+    header = previous[:body_start] + "\n" if body_start else ""
+    pinned = re.search(r"^## 📌 (?:[^\n]+ )?Q&A[ \t]*$", previous[body_start:], re.M)
+    suffix = "\n" + previous[body_start + pinned.start():] if pinned else ""
+    path.write_text(header + content + suffix, encoding="utf-8")
+    return True
+
+
 def save_view_edit(item_id: str, view_key: str, new_content: str) -> dict[str, Any]:
-    """Inline inline note editing: persist updated Markdown view & sync Obsidian."""
+    """Persist an edited view and synchronize the matching Obsidian document."""
     d = item_dir(item_id)
     meta = load_meta(item_id)
     safe_key = re.sub(r"[^a-zA-Z0-9._-]+", "_", view_key.strip())
     if not safe_key:
         raise ValueError("Invalid view_key")
     content = new_content.rstrip() + "\n"
-    if safe_key == "refined":
+    result = {"ok": True, "item_id": item_id, "view_key": safe_key, "chars": len(content)}
+    if safe_key == "raw":
+        result["obsidian_synced"] = meta.get("kind") == "study" and _sync_study_source(meta, content)
+        (d / "raw.txt").write_text(content, encoding="utf-8")
+        meta["chars"] = len(content)
+        save_meta(item_id, meta)
+    elif safe_key == "refined":
         (d / "refined.md").write_text(content, encoding="utf-8")
     else:
         (d / "views" / f"{safe_key}.md").write_text(content, encoding="utf-8")
@@ -2473,7 +2547,7 @@ def save_view_edit(item_id: str, view_key: str, new_content: str) -> dict[str, A
         index_item_embeddings(item_id)
     except Exception:
         pass
-    return {"ok": True, "item_id": item_id, "view_key": safe_key, "chars": len(content)}
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -2499,6 +2573,9 @@ def embed_texts(texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> t
     clean = [str(t or "").strip()[:6000] or "empty" for t in texts]
     if not clean:
         return [], ""
+    interactive = task_type == "RETRIEVAL_QUERY"
+    timeout = 8 if interactive else 45
+    attempts = 1 if interactive else 5
 
     gkey = get_gemini_key()
     if gkey:
@@ -2518,10 +2595,10 @@ def embed_texts(texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> t
             ]
             body = json.dumps({"requests": reqs}).encode("utf-8")
             last_err: Exception | None = None
-            for attempt in range(5):
+            for attempt in range(attempts):
                 req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
                 try:
-                    with _DIRECT_OPENER.open(req, timeout=45) as r:
+                    with _DIRECT_OPENER.open(req, timeout=timeout) as r:
                         data = json.load(r)
                     embs = [e.get("values") or [] for e in (data.get("embeddings") or [])]
                     if len(embs) != len(batch):
@@ -2531,16 +2608,16 @@ def embed_texts(texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> t
                     break
                 except urllib.error.HTTPError as e:
                     last_err = e
-                    if e.code == 429 and attempt < 4:
+                    if e.code == 429 and attempt + 1 < attempts:
                         time.sleep(min(25, 6 * (attempt + 1)))
                         continue
-                    if e.code in (500, 502, 503, 504) and attempt < 4:
+                    if e.code in (500, 502, 503, 504) and attempt + 1 < attempts:
                         time.sleep(2 * (attempt + 1))
                         continue
                     raise
                 except Exception as e:
                     last_err = e
-                    if attempt < 2:
+                    if attempt < min(2, attempts - 1):
                         time.sleep(1.5)
                         continue
                     raise
@@ -2560,7 +2637,7 @@ def embed_texts(texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> t
                 data=json.dumps({"model": oai_emb_model, "input": batch}).encode("utf-8"),
                 headers={"Authorization": f"Bearer {oai_key}", "Content-Type": "application/json"},
             )
-            with _DIRECT_OPENER.open(req, timeout=45) as r:
+            with _DIRECT_OPENER.open(req, timeout=timeout) as r:
                 data = json.load(r)
             out_vecs.extend([d["embedding"] for d in sorted(data.get("data", []), key=lambda x: x.get("index", 0))])
         return out_vecs, oai_emb_model
@@ -2799,6 +2876,7 @@ def rag_search(
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
 
         fts_ranks: dict[str, int] = {}
+        fts_rows: list[sqlite3.Row] = []
         tokens = [re.sub(r'[\"\'\(\)\*:]', " ", tok).strip() for tok in q.split()]
         clean_toks = [t for t in tokens if len(t) >= 2]
         if clean_toks:
@@ -2806,18 +2884,29 @@ def rag_search(
                 fts_q = joiner.join(f'"{t}"*' for t in clean_toks[:8])
                 try:
                     fts_where = ("WHERE " + " AND ".join(clauses + ["items_fts MATCH ?"])) if clauses else "WHERE items_fts MATCH ?"
-                    frows = conn.execute(
-                        f"SELECT i.id FROM items_fts JOIN items i ON items_fts.id = i.id {fts_where} ORDER BY bm25(items_fts) LIMIT 30",
+                    fts_rows = conn.execute(
+                        f"""
+                        SELECT i.*,
+                               snippet(items_fts, 4, char(1), char(2), '…', 45) AS raw_snip,
+                               snippet(items_fts, 5, char(1), char(2), '…', 45) AS refined_snip,
+                               snippet(items_fts, 6, char(1), char(2), '…', 45) AS views_snip,
+                               snippet(items_fts, 7, char(1), char(2), '…', 45) AS qa_snip
+                        FROM items_fts JOIN items i ON items_fts.id = i.id
+                        {fts_where} ORDER BY bm25(items_fts) LIMIT 30
+                        """,
                         (*params, fts_q),
                     ).fetchall()
-                    for idx, fr in enumerate(frows, 1):
+                    for idx, fr in enumerate(fts_rows, 1):
                         fts_ranks.setdefault(fr["id"], idx)
-                    if frows:
+                    if fts_rows:
                         break
                 except sqlite3.OperationalError:
                     pass
 
-        q_vecs, _ = embed_texts([q], task_type="RETRIEVAL_QUERY")
+        try:
+            q_vecs, _ = embed_texts([q], task_type="RETRIEVAL_QUERY")
+        except (OSError, RuntimeError, ValueError):
+            q_vecs = []
         scored_chunks: list[tuple[float, float, sqlite3.Row]] = []
         if q_vecs:
             qv = q_vecs[0]
@@ -2848,20 +2937,17 @@ def rag_search(
                 scored_chunks.append((rrf, sim, cr))
             scored_chunks.sort(key=lambda x: (x[0], x[1]), reverse=True)
 
-        if not scored_chunks and fts_ranks:
-            top_ids = sorted(fts_ranks.keys(), key=lambda k: fts_ranks[k])[:top_k]
+        if not scored_chunks and fts_rows:
             out_fb: list[dict[str, Any]] = []
-            for iid in top_ids:
-                row = conn.execute("SELECT * FROM items WHERE id = ?", (iid,)).fetchone()
-                if not row:
-                    continue
-                d = item_dir(iid)
-                snip = ""
-                for cand in (row["category"], "study_guide", "detailed"):
-                    vp = d / "views" / f"{cand}.md"
-                    if cand and vp.is_file():
-                        snip = vp.read_text(encoding="utf-8", errors="ignore")[:550]
-                        break
+            for row in fts_rows[:top_k]:
+                iid = row["id"]
+                passages = [
+                    ("요약", row["views_snip"]), ("정제 전사록", row["refined_snip"]),
+                    ("원본", row["raw_snip"]), ("Q&A", row["qa_snip"]),
+                ]
+                best = next((p for p in passages if p[1] and "\x01" in p[1]), None)
+                hint, snip = best or next((p for p in passages if p[1]), ("", ""))
+                snip = snip.replace("\x01", "").replace("\x02", "")[:550]
                 out_fb.append({
                     "chunk_id": iid,
                     "item_id": iid,
@@ -2872,7 +2958,7 @@ def rag_search(
                     "recorded_at": row["recorded_at"] or "",
                     "duration": row["duration"] or "",
                     "source_kind": "fts_fallback",
-                    "section_hint": "요약",
+                    "section_hint": hint,
                     "snippet": snip,
                     "text": snip,
                     "score": round(1.0 / (60.0 + fts_ranks[iid]), 4),
