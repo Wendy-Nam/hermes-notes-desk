@@ -2354,7 +2354,7 @@ def _seed_brief_from_detail(item_id: str) -> bool:
         summary = ""
         for index, heading in enumerate(headings):
             label = re.sub(r"^[^\w]+|\*+", "", heading[1]).strip()
-            if not re.match(r"^(?:핵심\s*요약|핵심\s*정리|한눈에\s*보기|요약)(?:$|[\s:（(·—–-])", label):
+            if not re.match(r"^(?:한눈에\s*보는\s*핵심\s*요약|핵심\s*요약|핵심\s*정리|한눈에\s*보기|요약)(?:$|[\s:（(·—–-])", label):
                 continue
             end = headings[index + 1].start() if index + 1 < len(headings) else len(source)
             summary = re.split(r"^---+[ \t]*$", source[heading.end():end], maxsplit=1, flags=re.M)[0].strip()

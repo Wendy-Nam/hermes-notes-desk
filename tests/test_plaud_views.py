@@ -153,7 +153,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
     def test_offline_brief_backfill_reuses_only_short_explicit_summary(self):
         engine.sync_index()
         detail = self.note_dir() / "views/detailed.md"
-        detail.write_text("## 도입\n배경 내용\n\n## 📝 **핵심 요약**\n- 최종 결정 하나.\n- 명시한 조건만.\n\n### 다음 단계\n본문.\n", encoding="utf-8")
+        detail.write_text("## 도입\n배경 내용\n\n## 📝 **한눈에 보는 핵심 요약**\n- 최종 결정 하나.\n- 명시한 조건만.\n\n### 다음 단계\n본문.\n", encoding="utf-8")
         second = engine.item_dir("no_summary")
         engine.save_meta("no_summary", {"kind": "transcript"})
         second.joinpath("raw.txt").write_text("Present raw source", encoding="utf-8")
