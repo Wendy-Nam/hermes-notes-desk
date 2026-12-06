@@ -57,7 +57,7 @@ Optional format tools belong in the environment that runs note generation. Insta
 
 ### Create a note view or diagram
 
-Open a note and choose **만들기 → 템플릿 탭 추가** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select the tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. The built-in **상세 노트** (detailed notes), **요약** (brief summary), and **스크립트** (refined transcript) appear on the right and are protected from deletion. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
+Open a note and choose **만들기 → 템플릿 탭 추가** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select a tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. The built-in **상세 노트** (detailed notes), **요약** (brief summary), and **스크립트** (refined transcript) appear on the right. Their menus support regeneration and protect against deletion. Regenerating a recording script keeps the timed segments in recording order and preserves available speaker labels. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
 
 Select or right-click a passage to add a poster, an SVG diagram, or a Mermaid flowchart. Choose above or below before generating. The position belongs to that view and carries through to PDF. If later edits remove the selected passage, the reader groups its visuals at the end of the view. Right-click a poster or diagram, or open its **⋯** menu on mobile. Choose **포스터 삭제** (delete poster) or **도식 삭제** (delete diagram) and confirm to remove the selected visual from the reader and future PDF exports.
 
@@ -198,4 +198,4 @@ For an existing PLAUD job that calls `$profile/scripts/plaud_sync.py`, back up t
 
 ### Optional JEV ranking
 
-Set `NOTES_DESK_JEV=1` in your private configuration to use your installed Hermes JEV client. It receives excerpts to select a recording template or promote a retrieved passage in search and tutor answers. The client must permit private text. If it is unavailable, Notes Desk uses its original classification and retrieval order.
+Set `NOTES_DESK_JEV=1` in your private configuration to use your installed Hermes JEV client. Recording templates follow the recording category. In tutor search, the client receives excerpts to rank retrieved passages against the question. A recording script retains its chronological order. The client must permit private text. If it is unavailable, Notes Desk uses its original classification and retrieval order.

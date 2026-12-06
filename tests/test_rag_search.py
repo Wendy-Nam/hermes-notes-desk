@@ -59,8 +59,10 @@ class RagSearchTest(TestCase):
             embed.assert_not_called()
             misses = engine.rag_search("Quasar Handoff", category="wrong", item_ids=["source_document"])
             self.assertFalse(misses)
+            rerank.reset_mock()
             with patch.object(engine, "llm_chat", return_value=("Secondary operator on Thursday. [1]", "fake")) as answer:
                 grounded = engine.rag_ask("Quasar Handoff", top_k=1)
+            self.assertEqual(rerank.call_args.args[0], "Quasar Handoff")
             self.assertEqual(grounded["citations"][0]["item_id"], "source_document")
             self.assertIn("secondary operator on Thursday", str(answer.call_args))
 
@@ -70,6 +72,62 @@ class RagSearchTest(TestCase):
         self.assertEqual((hit["section_hint"], hit["snippet"], hit["item_id"]), ("제목", "SpecificUniqueTitle", "reference"))
         self.assertEqual(engine.rag_search("WhollyAbsentToken"), [])
 
+    def test_current_note_tutor_reranks_scoped_evidence_and_keeps_current_view(self):
+        source = self.add_source("current", "Current Note", "Beginning of the document. " * 600
+                                 + "\n\nFinalizing the Quasar Handoff requires a designated operator.")
+        (source / "views" / "detailed.md").write_text("## Selection\n\nChosen existing view passage.", encoding="utf-8")
+        engine.index_item("current")
+        self.add_source("other", "Other Note", "Quasar Handoff is private to another workspace note.")
+        with (
+            patch("notes_jev.rerank_passages", side_effect=lambda q, hits, limit: hits[:limit]) as rerank,
+            patch.object(engine, "llm_chat", return_value=("근거 [3]", "fixture")) as model,
+        ):
+            result = engine.ask_tutor("current", "Quasar Handoff", quote="Chosen existing view passage.",
+                                      cite=True, view_key="detailed")
+        query, hits, _ = rerank.call_args.args
+        self.assertIn("Quasar Handoff", query)
+        self.assertEqual([hit["item_id"] for hit in hits], ["current"])
+        self.assertEqual(result["citations"][0]["view_key"], "raw")
+        self.assertIn("designated operator", result["citations"][0]["snippet"])
+        self.assertIn("Chosen existing view passage.", str(model.call_args))
+        self.assertNotIn("private to another workspace", str(model.call_args))
+
+    def test_glossary_aliases_use_active_rows_from_real_settings_shape(self):
+        self.add_source("group_a", "Review", "하나빛 검토 결과를 확인했습니다.")
+        payload = {"settings": {"people": [
+            {"name": "하나빛", "aliases": ["루멘담당"]},
+            {"name": "하나빛", "aliases": ["숨긴별칭"], "hidden": True},
+        ]}}
+        with patch.object(engine, "load_glossary", return_value=payload):
+            hit, = engine.rag_search("루멘담당은")
+            self.assertEqual(hit["item_id"], "group_a")
+            self.assertFalse(engine.rag_search("숨긴별칭"))
+
+    def test_current_note_without_embeddings_can_rerank_separate_timed_passages(self):
+        first = "[00:03] Quasar Handoff was raised as a discussion item."
+        later = "[00:59] Quasar Handoff now has a confirmed owner."
+        transcript = f"{first}\n\n{'Intervening explanation. ' * 45}\n\n{later}"
+        source = self.add_source("scoped_recording", "Fixture recording", transcript,
+                                 kind="transcript", category="meeting")
+        (source / "refined.md").write_text(transcript, encoding="utf-8")
+        engine.index_item("scoped_recording")
+        self.add_source("outside_scope", "Other recording", "Quasar Handoff was discussed elsewhere.")
+
+        with (
+            patch.object(engine, "embed_texts") as embed,
+            patch("notes_jev._ask", return_value="p1") as ranker,
+        ):
+            hits = engine.rag_search("Quasar Handoff", item_ids=["scoped_recording"], top_k=2)
+        embed.assert_not_called()
+        state, _, purpose = ranker.call_args.args
+        self.assertEqual(purpose, "notes.rag")
+        self.assertIn(first, state["passages"]["p0"])
+        self.assertIn(later, state["passages"]["p1"])
+        self.assertEqual([hit["item_id"] for hit in hits], ["scoped_recording", "scoped_recording"])
+        citation = engine._rag_passage_citation(hits[0], 1, hits[0]["text"])
+        self.assertEqual((citation["view_key"], citation["timestamp"]), ("refined", "00:59"))
+        self.assertIn(later, citation["snippet"])
+
     def test_chunk_hints_never_use_the_next_passage_timestamp(self):
         text = "## 배경\n첫 구간과 이어지는 설명입니다.\n[00:13] 발표자가 다음 주제를 소개했다.\n[00:42] 끝 설명입니다."
         chunks = engine._split_chunks_with_hints(text, max_chars=36, overlap=0)
@@ -77,3 +135,31 @@ class RagSearchTest(TestCase):
         for hint, content in chunks:
             if hint.startswith("["):
                 self.assertIn(hint, content)
+
+    def test_korean_stopwords_and_glossary_alias_expansion_improve_precision(self):
+        self.add_source(
+            "irrelevant_find_all",
+            "코딩 실습",
+            '화자가 "이 컴퓨터에 있는 영수증 파일을 전부 찾아줘"라고 예시를 들었다.',
+            kind="transcript",
+            category="lecture",
+        )
+        self.add_source(
+            "relevant_unfair",
+            "예시 운영 회의",
+            "이어서 Sample Speaker은 팀의 발표 순서가 바뀐 과정을 두고 부당함을 토로했다 (00:12:03).",
+            kind="transcript",
+            category="meeting",
+        )
+        glossary = {
+            "settings": {
+                "people": [
+                    {"key": "sample", "name": "가상인물", "aliases": ["솔방울", "Sample Speaker", "가상"]},
+                ],
+                "organizations": [],
+            }
+        }
+        with patch.object(engine, "load_glossary", return_value=glossary):
+            hits = engine.rag_search("솔방울가상인물가 부당함을 느꼈을 상황을 전부 찾아줘", top_k=8)
+        self.assertEqual([h["item_id"] for h in hits], ["relevant_unfair"])
+        self.assertIn("부당함을 토로했다", hits[0]["text"])

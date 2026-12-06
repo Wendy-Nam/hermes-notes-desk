@@ -65,4 +65,4 @@ class WorkspaceLifecycleTest(unittest.TestCase):
         engine.save_learned_glossary(learned)
         self.assertEqual(engine.load_glossary()["learned"]["people"], [])
         engine.edit_glossary_entry("people", row["key"], {}, "restore")
-        self.assertIn("Example Person", engine.load_glossary_prompt())
+        self.assertIn("Example Person", engine.load_glossary_prompt(context_hint="Example Person"))

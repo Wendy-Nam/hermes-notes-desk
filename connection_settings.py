@@ -29,10 +29,10 @@ COMPOSIO_ACCOUNTS = (
 )
 DEFAULTS = {
     "LLM_BASE_URL": "http://omniroute:20128/v1",
-    "NOTES_DESK_FAST_MODEL": "omh-gemini-4-argon",
-    "NOTES_DESK_DETAIL_MODEL": "omh-gemini-4-argon",
+    "NOTES_DESK_FAST_MODEL": "role-chat",
+    "NOTES_DESK_DETAIL_MODEL": "role-chat",
     "NOTES_DESK_DEEP_MODEL": "role-reason",
-    "NOTES_DESK_VISION_MODEL": "omh-gemini-4-argon",
+    "NOTES_DESK_VISION_MODEL": "role-chat",
     "NOTES_DESK_IMAGE_MODEL": "gpt-image-2",
     "NOTES_DESK_EMBED_MODEL": "gemini-embedding-001",
     "OPENAI_EMBEDDING_MODEL": "",

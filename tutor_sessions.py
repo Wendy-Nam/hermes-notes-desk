@@ -27,7 +27,8 @@ def _now() -> str:
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tutor_preferences (
     owner TEXT PRIMARY KEY,
-    backend TEXT NOT NULL CHECK (backend IN ('model', 'hermes'))
+    backend TEXT NOT NULL CHECK (backend IN ('model', 'hermes')),
+    default_mode TEXT NOT NULL DEFAULT 'auto' CHECK (default_mode IN ('auto', 'free'))
 );
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
@@ -98,6 +99,9 @@ class TutorSessions:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
             if "kind" not in columns:
                 conn.execute("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'tutor'")
+            pref_cols = {row["name"] for row in conn.execute("PRAGMA table_info(tutor_preferences)").fetchall()}
+            if "default_mode" not in pref_cols:
+                conn.execute("ALTER TABLE tutor_preferences ADD COLUMN default_mode TEXT NOT NULL DEFAULT 'auto'")
         except Exception:
             conn.close()
             raise
@@ -138,6 +142,22 @@ class TutorSessions:
         with closing(self._connect()) as conn, conn:
             conn.execute("""INSERT INTO tutor_preferences(owner, backend) VALUES (?, ?)
                             ON CONFLICT(owner) DO UPDATE SET backend = excluded.backend""", (owner, backend))
+
+    def default_mode(self, owner: str, default: str = "auto") -> str:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT default_mode FROM tutor_preferences WHERE owner = ?", (owner,)).fetchone()
+        mode = row["default_mode"] if row and row["default_mode"] else default
+        return mode if mode in ("auto", "free") else default
+
+    def set_default_mode(self, owner: str, mode: str, fallback_backend: str = "model") -> None:
+        if mode not in ("auto", "free"):
+            raise TutorSessionError(400, "질문 모드를 확인하세요.")
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """INSERT INTO tutor_preferences(owner, backend, default_mode) VALUES (?, ?, ?)
+                   ON CONFLICT(owner) DO UPDATE SET default_mode = excluded.default_mode""",
+                (owner, fallback_backend, mode),
+            )
 
     def list(self, owner: str) -> list[dict]:
         with closing(self._connect()) as conn:

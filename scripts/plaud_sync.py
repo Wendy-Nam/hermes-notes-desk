@@ -76,6 +76,7 @@ EXCERPT_CHARS = 1200
 GHOST_PHRASES = (
     "mbc 뉴스", "sbs 뉴스", "kbs 뉴스", "시청해 주셔서 감사합니다",
     "구독과 좋아요", "자막 제공", "영상 편집", "수고하셨습니다.",
+    "다음 영상에서 만나요", "이 시각 주요 뉴스", "번역 제공", "알림 설정",
 )
 
 _DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -248,7 +249,31 @@ def _filter_segment(seg: dict) -> bool:
     low = txt.lower()
     if nsp > 0.45 and any(g in low for g in GHOST_PHRASES):
         return False
+    if nsp > 0.55 and low in ("감사합니다.", "감사합니다", "고맙습니다.", "고맙습니다"):
+        return False
     return True
+
+
+def _dedupe_repeated_segments(segments: list[dict]) -> list[dict]:
+    """Drop Whisper stuck-loop repetitions (>=3 consecutive identical short segments)."""
+    if len(segments) < 3:
+        return segments
+    kept: list[dict] = []
+    run: list[dict] = []
+    prev_norm = None
+    for seg in segments:
+        txt = str(seg.get("text") or "").strip()
+        norm = re.sub(r"\s+", " ", txt).lower()
+        if norm and len(norm) <= 40 and norm == prev_norm:
+            run.append(seg)
+            continue
+        if run:
+            kept.extend(run if len(run) < 3 else [run[0]])
+        run = [seg]
+        prev_norm = norm
+    if run:
+        kept.extend(run if len(run) < 3 else [run[0]])
+    return kept
 
 
 def transcribe_verbose(
@@ -310,6 +335,7 @@ def transcribe_verbose(
                                 "no_speech_prob": round(float(s.get("no_speech_prob") or 0.0), 3),
                             }
                         )
+                clean_segs = _dedupe_repeated_segments(clean_segs)
                 text = " ".join(s["text"] for s in clean_segs) if clean_segs else str(data.get("text") or "").strip()
                 return text, clean_segs
             except urllib.error.HTTPError as e:
@@ -321,8 +347,16 @@ def transcribe_verbose(
                     if mdl != models[-1]:
                         break
                     raise
-                log(f"Groq {mdl} HTTP {e.code}, retry {attempt + 1}/{GROQ_RETRIES}")
-                time.sleep(GROQ_RETRY_SECONDS)
+                wait_sec = float(GROQ_RETRY_SECONDS)
+                if e.code == 429 and e.headers:
+                    ra = e.headers.get("Retry-After")
+                    if ra:
+                        try:
+                            wait_sec = max(3.0, min(90.0, float(ra.strip())))
+                        except ValueError:
+                            pass
+                log(f"Groq {mdl} HTTP {e.code}, retry {attempt + 1}/{GROQ_RETRIES} ({wait_sec:.0f}s)")
+                time.sleep(wait_sec)
             except Exception as e:
                 last_err = e
                 if attempt == GROQ_RETRIES:
@@ -684,12 +718,20 @@ def main() -> int:
                 url = meta.get("presigned_url") or meta.get("presignedUrl")
                 if not url:
                     raise RuntimeError("no presigned_url")
-                with urllib.request.urlopen(
-                        urllib.request.Request(url, headers={"User-Agent": UA}), timeout=300) as r:
-                    audio = r.read()
                 audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
-                with open(audio_path, "wb") as fh:
-                    fh.write(audio)
+                with tempfile.NamedTemporaryFile(mode="wb", dir=AUDIO_DIR, prefix=f".{fid}-", suffix=".tmp", delete=False) as fh:
+                    tmp_audio = fh.name
+                    try:
+                        with urllib.request.urlopen(
+                                urllib.request.Request(url, headers={"User-Agent": UA}), timeout=300) as r:
+                            shutil.copyfileobj(r, fh, length=262144)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                        os.chmod(tmp_audio, 0o600)
+                        os.replace(tmp_audio, audio_path)
+                    finally:
+                        if os.path.exists(tmp_audio):
+                            os.unlink(tmp_audio)
                 transcript, segments = transcribe_file(audio_path, key, context_hint=str(meta.get("name") or ""), settings=settings)
                 if not transcript.strip():
                     raise RuntimeError("empty transcript")

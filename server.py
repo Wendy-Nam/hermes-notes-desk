@@ -561,26 +561,39 @@ class NotesHandler(BaseHTTPRequestHandler):
     def tutor_preferences(self, body: dict | None = None) -> dict:
         owner = self.tutor_owner()
         config = ne.runtime_config()
+        store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
         profile = {"available": False, "name": "Hermes"}
+        want_backend = body.get("backend") if isinstance(body, dict) and "backend" in body else None
+        want_mode = body.get("default_mode") if isinstance(body, dict) and "default_mode" in body else None
         if self.hermes_login_matches(config):
             try:
-                profile = _call_engine(ne.hermes_tutor_profile, check_connection=isinstance(body, dict) and body.get("backend") == "hermes")
+                profile = _call_engine(ne.hermes_tutor_profile, check_connection=(want_backend == "hermes"))
             except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                 self.log_message("Tutor profile unavailable (%s)", type(error).__name__)
         if body is not None:
-            backend = body.get("backend") if isinstance(body, dict) else None
-            if backend not in ("hermes", "model"):
-                raise TutorSessionError(400, "튜터 연결 방식을 선택하세요.")
-            if backend == "hermes" and not self.hermes_login_matches(config):
-                raise TutorSessionError(403, "이 계정에 연결된 Hermes가 없습니다.")
-            if backend == "hermes" and not profile["available"]:
-                raise TutorSessionError(503, "Hermes에 연결하지 못했습니다. 게이트웨이 주소와 API 키를 확인하세요.")
-            TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db").set_backend(owner, backend)
-        else:
-            backend = self.tutor_backend(owner, config)
-        return {"backend": backend, "hermes_available": profile["available"],
-                "hermes_name": profile["name"],
-                "display_name": profile["name"] if backend == "hermes" and profile["available"] else "AI 튜터"}
+            if not isinstance(body, dict) or (want_backend is None and want_mode is None):
+                raise TutorSessionError(400, "튜터 설정 항목을 확인하세요.")
+            if want_backend is not None:
+                if want_backend not in ("hermes", "model"):
+                    raise TutorSessionError(400, "튜터 연결 방식을 선택하세요.")
+                if want_backend == "hermes" and not self.hermes_login_matches(config):
+                    raise TutorSessionError(403, "이 계정에 연결된 Hermes가 없습니다.")
+                if want_backend == "hermes" and not profile["available"]:
+                    raise TutorSessionError(503, "Hermes에 연결하지 못했습니다. 게이트웨이 주소와 API 키를 확인하세요.")
+                store.set_backend(owner, want_backend)
+            if want_mode is not None:
+                if want_mode not in ("auto", "free"):
+                    raise TutorSessionError(400, "기본 질문 모드를 선택하세요.")
+                store.set_default_mode(owner, want_mode, fallback_backend=self.tutor_backend(owner, config))
+        backend = self.tutor_backend(owner, config)
+        mode = store.default_mode(owner, "auto")
+        return {
+            "backend": backend,
+            "default_mode": mode,
+            "hermes_available": profile["available"],
+            "hermes_name": profile["name"],
+            "display_name": profile["name"] if backend == "hermes" and profile["available"] else "AI 튜터",
+        }
 
     def tutor_hermes_context(self, *, owner: str, session_id: str, request_id: str) -> dict[str, str] | None:
         config = ne.runtime_config()
@@ -1040,10 +1053,21 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.tutor_result(lambda: self.tutor_preferences(body))
 
         if path == "/api/settings/preferences":
-            value = body.get("recommend_recording_template") if isinstance(body, dict) else None
-            if not isinstance(value, bool):
-                return self.send_json(400, {"ok": False, "error": "추천 템플릿 설정 값을 확인하세요."})
-            return self.send_settings_result("작업공간 설정 저장", lambda: ne.set_workspace_preferences(value))
+            if not isinstance(body, dict):
+                return self.send_json(400, {"ok": False, "error": "작업공간 설정 값을 확인하세요."})
+            kwargs: dict[str, Any] = {}
+            if "recommend_recording_template" in body:
+                if not isinstance(body["recommend_recording_template"], bool):
+                    return self.send_json(400, {"ok": False, "error": "추천 템플릿 설정 값을 확인하세요."})
+                kwargs["recommend_recording_template"] = body["recommend_recording_template"]
+            for field in ("default_youtube_templates", "default_study_templates"):
+                if field in body:
+                    if not isinstance(body[field], list):
+                        return self.send_json(400, {"ok": False, "error": "기본 템플릿 목록을 확인하세요."})
+                    kwargs[field] = body[field]
+            if not kwargs:
+                return self.send_json(400, {"ok": False, "error": "저장할 작업공간 설정을 선택해 주세요."})
+            return self.send_settings_result("작업공간 설정 저장", lambda: ne.set_workspace_preferences(**kwargs))
 
         if path == "/api/sync-index":
             if isinstance(body, dict) and body.get("async") is True:
@@ -1166,7 +1190,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             jid = start_job("ingest_file", _ingest_upload)
             return self.send_json(202, {"ok": True, "job_id": jid})
 
-        m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|chat|pin-qa|diagram|image|export-pdf|delete)$", path)
+        m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|regenerate-watch-note|chat|pin-qa|diagram|image|export-pdf|delete)$", path)
         if m_item:
             item_id = unquote(m_item.group(1))
             action = m_item.group(2)
@@ -1184,11 +1208,14 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(404, {"ok": False, "error": "노트를 찾을 수 없습니다."})
             if action == "meta":
                 meta = ne.load_meta(item_id)
+                prev_cat = meta.get("category")
                 for k in ("title", "category", "series"):
                     if k in body and body[k] is not None:
                         value = str(body[k]).strip()
-                        if k == "category" and value != meta.get("category"):
+                        if k == "category" and value != prev_cat:
                             meta["category_source"] = "manual"
+                            if meta.get("kind") != "study" and value != "study" and meta.get("recommended_template") in ("", None, prev_cat, "timeline"):
+                                meta["recommended_template"] = "timeline" if value == "memo" else value
                         meta[k] = value
                 ne.save_meta(item_id, meta)
                 ne.index_item(item_id)
@@ -1219,6 +1246,9 @@ class NotesHandler(BaseHTTPRequestHandler):
                 template_key = str(body.get("template_key") or "detailed")
                 difficulty = str(body.get("difficulty") or "standard")
                 visual = body.get("visual", "auto")
+                custom_instruction = str(body.get("custom_instruction") or "").strip()
+                if len(custom_instruction) > 400:
+                    return self.send_json(400, {"ok": False, "error": "추가 강조 요청은 400자 이내로 입력해 주세요."})
                 if visual not in ("auto", "none", "diagram", "image"):
                     return self.send_json(400, {"ok": False, "error": "지원하지 않는 시각 자료 설정입니다."})
                 try:
@@ -1237,14 +1267,32 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "restore_deleted": True,
                     "expected_revision": ne.view_revision(item_id, view_key),
                     "visual": visual,
+                    "custom_instruction": custom_instruction,
                 }
                 jid = start_job("generate", lambda: _call_engine(ne.generate_view, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
+            if action == "regenerate-watch-note":
+                quality = str(body.get("quality") or "fast")
+                if quality not in ("fast", "hq"):
+                    return self.send_json(400, {"ok": False, "error": "지원하지 않는 분석 정밀도입니다."})
+                meta = ne.load_meta(item_id)
+                if meta.get("kind") != "study" or meta.get("source_type") != "youtube" or not meta.get("source_ref"):
+                    return self.send_json(400, {"ok": False, "error": "YouTube 학습 자료만 시청 노트를 다시 생성할 수 있습니다."})
+                jid = start_job(
+                    "regenerate_watch_note",
+                    lambda: _call_engine(doc_ingest.regenerate_youtube_watch_note, item_id, quality=quality),
+                )
+                return self.send_json(202, {"ok": True, "job_id": jid})
+
             if action == "refine":
-                if ne.google_meet_managed_view(ne.load_meta(item_id), "refined"):
+                meta = ne.load_meta(item_id)
+                if ne.google_meet_managed_view(meta, "refined"):
                     return self.send_json(409, {"ok": False, "error": "Google Meet가 제공한 스크립트를 사용합니다."})
-                jid = start_job("refine", lambda: _call_engine(ne.re_refine_item, item_id))
+                if meta.get("kind") != "transcript":
+                    return self.send_json(400, {"ok": False, "error": "녹음 스크립트만 다시 정제할 수 있습니다."})
+                revision = ne.view_revision(item_id, "refined")
+                jid = start_job("refine", lambda: _call_engine(ne.re_refine_item, item_id, expected_revision=revision))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action in ("diagram", "image"):

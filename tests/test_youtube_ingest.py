@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from contextlib import closing, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -342,3 +343,119 @@ class YouTubeIngestTest(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "^가져올 공개 자막이 없습니다\\.$"),
         ):
             server._call_engine(ingest.ingest_url, self.canonical)
+
+    @contextmanager
+    def _watch_note_fixture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            study = root / "study"
+            with (
+                patch.multiple(ingest.ne, STATE_DIR=root, ITEMS_DIR=root / "items", DB_PATH=root / "index.db",
+                               STUDY_DIR=study, INBOX_DIR=root / "inbox"),
+                patch.object(ingest.ne, "private_config_dir", return_value=root / "config"),
+                patch.object(ingest.ne, "index_item_embeddings"),
+                patch.object(ingest.ne, "runtime_config", return_value={"GEMINI_API_KEY": "fixture-key"}),
+            ):
+                item_id = "study_yt1"
+                ingest.ne.ensure_dirs()
+                raw = ingest.ne.item_dir(item_id) / "raw.txt"
+                raw.write_text("이전 시청 노트\n", encoding="utf-8")
+                archive = study / "2026-12-06_video_yt1.md"
+                archive.write_text(
+                    '---\nitem_id: "study_yt1"\nsource_type: "youtube"\n---\n\n'
+                    '이전 시청 노트\n\n## 📌 영상 Q&A\n\n저장해 둔 질문과 답변\n',
+                    encoding="utf-8",
+                )
+                ingest.ne.save_meta(item_id, {
+                    "kind": "study", "category": "study", "title": "기존 영상 제목", "source_type": "youtube",
+                    "source_ref": self.video, "duration": "12:00", "md_path": str(archive),
+                })
+                ingest.ne.index_item(item_id)
+                yield item_id, raw, archive
+
+    def test_regenerate_youtube_watch_note_updates_raw_meta_and_markdown(self):
+        with self._watch_note_fixture() as (item_id, raw, archive), patch.object(
+            ingest, "_gemini_youtube", return_value=("새 제목", "## 새 시청 노트\n본문", "gemini-3.5-flash"),
+        ) as gemini:
+            res = ingest.regenerate_youtube_watch_note(item_id, quality="hq")
+            self.assertEqual((res["ok"], res["view_key"], res["quality"], res["model"]), (True, "raw", "hq", "gemini-3.5-flash"))
+            gemini.assert_called_once_with(self.canonical, "fixture-key", duration_seconds=720, high_quality=True)
+            self.assertEqual(raw.read_text(encoding="utf-8"), "## 새 시청 노트\n본문\n")
+            meta = ingest.ne.load_meta(item_id)
+            self.assertEqual(meta["title"], "기존 영상 제목")
+            self.assertEqual(meta["source_model"], "gemini-3.5-flash")
+            self.assertIn('item_id: "study_yt1"', archive.read_text(encoding="utf-8"))
+            self.assertIn("## 새 시청 노트", archive.read_text(encoding="utf-8"))
+            self.assertIn("저장해 둔 질문과 답변", archive.read_text(encoding="utf-8"))
+            self.assertEqual(ingest.ne.view_revision(item_id, "raw"), 1)
+            with closing(ingest.ne.get_db()) as conn:
+                self.assertTrue(conn.execute("SELECT 1 FROM rag_dirty_items WHERE item_id=?", (item_id,)).fetchone())
+
+    def test_regenerate_youtube_watch_note_preserves_edit_completed_during_analysis(self):
+        with self._watch_note_fixture() as (item_id, raw, archive):
+            def video(*_args, **_kw):
+                self.assertTrue(ingest.ne.save_view_edit(item_id, "raw", "사이에 편집한 시청 노트")["ok"])
+                return "새 제목", "Gemini 응답", "test-model"
+
+            with patch.object(ingest, "_gemini_youtube", side_effect=video), self.assertRaisesRegex(ValueError, "시청 노트가 바뀌었습니다"):
+                ingest.regenerate_youtube_watch_note(item_id)
+            self.assertEqual(raw.read_text(encoding="utf-8"), "사이에 편집한 시청 노트\n")
+            self.assertIn("사이에 편집한 시청 노트", archive.read_text(encoding="utf-8"))
+            self.assertNotIn("source_model", ingest.ne.load_meta(item_id))
+
+    def test_regenerate_youtube_watch_note_does_not_republish_deleted_note(self):
+        with self._watch_note_fixture() as (item_id, raw, _archive):
+            def video(*_args, **_kw):
+                self.assertTrue(ingest.ne.delete_item(item_id))
+                return "새 제목", "Gemini 응답", "test-model"
+
+            with patch.object(ingest, "_gemini_youtube", side_effect=video), self.assertRaisesRegex(ValueError, "노트를 찾을 수 없습니다"):
+                ingest.regenerate_youtube_watch_note(item_id)
+            self.assertFalse(ingest.ne.item_available(item_id))
+            self.assertEqual(raw.read_text(encoding="utf-8"), "이전 시청 노트\n")
+
+    def test_regenerate_watch_note_route_validates_and_dispatches(self):
+        listener = ThreadingHTTPServer(("127.0.0.1", 0), server.NotesHandler)
+        threading.Thread(target=listener.serve_forever, daemon=True).start()
+        self.addCleanup(listener.server_close)
+        self.addCleanup(listener.shutdown)
+        origin = f"http://127.0.0.1:{listener.server_port}"
+
+        def post(item_id, payload):
+            req = Request(
+                f"{origin}/notes/api/items/{item_id}/regenerate-watch-note",
+                data=json.dumps(payload).encode(),
+                headers={"Origin": origin, "Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urlopen(req, timeout=5) as resp:
+                    return resp.status, json.load(resp)
+            except HTTPError as err:
+                with err:
+                    return err.code, json.load(err)
+
+        done = threading.Event()
+        calls = []
+
+        def fake_regen(item_id, *, quality="fast"):
+            calls.append((item_id, quality))
+            done.set()
+            return {"ok": True, "view_key": "raw", "quality": quality}
+
+        with (
+            patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME="", PUBLIC_ORIGIN=None),
+            patch.object(server.ne, "item_available", return_value=True),
+            patch.object(server.ne, "load_meta", side_effect=[
+                {"kind": "study", "source_type": "pdf", "source_ref": "doc.pdf"},
+                {"kind": "study", "source_type": "youtube", "source_ref": self.canonical},
+            ]),
+            patch.object(server.doc_ingest, "regenerate_youtube_watch_note", side_effect=fake_regen),
+        ):
+            self.assertEqual(post("yt_item", {"quality": "invalid"})[0], 400)
+            self.assertEqual(post("pdf_item", {"quality": "fast"})[0], 400)
+            st, body = post("yt_item", {"quality": "hq"})
+            self.assertEqual(st, 202)
+            self.assertTrue(body["ok"])
+            self.assertTrue(done.wait(timeout=3))
+        self.assertEqual(calls, [("yt_item", "hq")])

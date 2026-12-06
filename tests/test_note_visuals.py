@@ -476,3 +476,46 @@ Text after visual.
         for bad_reply in ("[]", '{"template":"concept","briefing":"   "}', "   "):
             with self.subTest(bad_reply=bad_reply), self.assertRaises(ValueError):
                 poster_design.create_poster_prompt("auto", bad_reply)
+
+    def test_short_poster_alt_uses_planner_title_and_routes_diagram_to_deep_tier(self):
+        long_focus = "연습용 자료에서 두 가지 작업 방식을 비교하고 각 방식에서 담당자가 다음 단계로 넘기는 정보와 작업 순서를 그림으로 나타낸다. " * 2
+        poster_reply = json.dumps({
+            "template": "comparison",
+            "title": "단일 에이전트 vs 다중 에이전트",
+            "labels": ["단일 에이전트", "매뉴얼 기반 위임"],
+            "briefing": "왼쪽과 오른쪽을 비교해 단일 에이전트 중심 구조를 설명합니다.",
+        }, ensure_ascii=False)
+        self.assertEqual(poster_design.extract_poster_title(poster_reply), "단일 에이전트 vs 다중 에이전트")
+
+        with (
+            patch.object(engine, "llm_chat", return_value=(poster_reply, "fast-model")) as poster_llm,
+            patch.object(engine, "_provider_image", return_value=tiny_image()),
+        ):
+            job = engine.generate_visual_image(self.item, mode="auto", focus=long_focus, view_key="detailed")
+        self.assertEqual(poster_llm.call_args.kwargs["tier"], "fast")
+        self.assertEqual(job["alt"], "단일 에이전트 vs 다중 에이전트")
+        self.assertLessEqual(len(job["alt"]), 48)
+
+        diagram_reply = json.dumps({
+            "type": "delta",
+            "title": "에이전트 구조 비교",
+            "takeaway": "단일 에이전트가 유지보수에 유리하다",
+            "before_label": "다중 연결",
+            "after_label": "단일 위임",
+            "nodes": [
+                {"label": "조율 복잡도", "detail": "핸드오프 증가", "after": "매뉴얼 기반 위임"},
+                {"label": "디버깅", "detail": "원인 추적 분산", "after": "단일 컨텍스트 확인"},
+            ],
+        }, ensure_ascii=False)
+        (engine.item_dir(self.item) / "views" / "detailed.md").write_text(
+            "## 에이전트 비교\n\n다중 에이전트보다 단일 에이전트에 매뉴얼을 주는 편이 낫다.\n",
+            encoding="utf-8",
+        )
+        with patch.object(engine, "llm_chat", return_value=(diagram_reply, "deep-model")) as diag_llm:
+            diag = engine.generate_diagram(
+                self.item, diagram_type="auto", focus="두 구조 비교", view_key="detailed",
+                anchor={"text": "다중 에이전트보다 단일 에이전트에 매뉴얼을 주는 편이 낫다.", "occurrence": 0, "side": "after"},
+            )
+        self.assertEqual(diag_llm.call_args.kwargs["tier"], "deep")
+        self.assertIn("<selected_passage>", diag_llm.call_args.args[0][1]["content"])
+        self.assertEqual(diag["alt"], "에이전트 구조 비교")

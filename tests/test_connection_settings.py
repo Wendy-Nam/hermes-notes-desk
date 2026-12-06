@@ -147,19 +147,19 @@ class ConnectionSettingsTest(unittest.TestCase):
         self.assertFalse(self.state.exists())
 
     def test_model_discovery_checks_current_draft_and_bound_hermes_account(self):
-        addr, calls = self.model_fixture(lambda path: (200, {"data": [{"id": "여울이"}]}, {}))
+        addr, calls = self.model_fixture(lambda path: (200, {"data": [{"id": "연습튜터"}]}, {}))
         web = self.listen(server.NotesHandler)
         owner = "owner@example.org"
         body = {"provider": "model", "values": {"LLM_BASE_URL": addr}}
         self.assertEqual(self.request(web, owner, body, discover=True)[0], 409)
         self.assertEqual(calls, [])
         status, result = self.request(web, owner, {**body, "clear": ["LLM_API_KEY"]}, discover=True)
-        self.assertEqual((status, result["models"]), (200, ["여울이"]))
+        self.assertEqual((status, result["models"]), (200, ["연습튜터"]))
         self.assertNotIn("Authorization", calls[-1][1])
         body = {"provider": "hermes", "values": {"NOTES_DESK_HERMES_BASE_URL": addr}}
         with patch.dict(os.environ, {"NOTES_DESK_HERMES_BASE_URL": addr, "NOTES_DESK_HERMES_API_KEY": "bound-hermes-key"}):
             status, result = self.request(web, owner, body, discover=True)
-            self.assertEqual((status, result["models"], result["provider"]), (200, ["여울이"], "hermes"))
+            self.assertEqual((status, result["models"], result["provider"]), (200, ["연습튜터"], "hermes"))
             self.assertEqual(calls[-1][1]["Authorization"], "Bearer bound-hermes-key")
             history = list(calls)
             with patch.dict(os.environ, {"NOTES_DESK_SETTINGS_ADMIN_LOGIN": "operator@example.org"}):

@@ -155,12 +155,24 @@ class ViewLifecycleTest(unittest.TestCase):
         self.assertEqual((self.folder / "views" / "study_guide.md").read_text(encoding="utf-8"), "Keep standard")
         self.assertEqual(self.source.read_bytes(), self.original)
 
+    def test_queued_script_regeneration_preserves_the_newer_edit(self):
+        path = self.folder / "refined.md"
+        path.write_text("Old script", encoding="utf-8")
+        revision = engine.view_revision(self.id, "refined")
+        self.assertTrue(engine.save_view_edit(self.id, "refined", "Newer script")["ok"])
+        with patch.object(engine, "refine_transcript_text") as refine:
+            with self.assertRaisesRegex(ValueError, "스크립트가 바뀌었습니다"):
+                engine.re_refine_item(self.id, expected_revision=revision)
+            refine.assert_not_called()
+        self.assertEqual(path.read_text(encoding="utf-8"), "Newer script\n")
+
     def test_http_deletes_orphan_instance_and_regenerates_existing_definition(self):
         self.view("old_custom", "Template definition removed separately")
         engine.index_item(self.id)
         with (
             patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME=""),
             patch.object(engine, "llm_chat", return_value=("## Updated summary", "fixture")),
+            patch.object(engine, "refine_transcript_text", return_value="**화자 1** [00:01]: Updated script"),
             patch.object(engine, "embed_texts", return_value=([], "")),
             ThreadingHTTPServer(("127.0.0.1", 0), server.NotesHandler) as httpd,
         ):
@@ -181,18 +193,27 @@ class ViewLifecycleTest(unittest.TestCase):
                 item = f"/api/items/{self.id}"
                 self.assertIn("old_custom", api(item)[1]["deletable_views"])
                 self.assertEqual(api(item + "/views/old_custom", "DELETE")[0], 200)
-                self.assertEqual(api(item + "/views/detailed", "DELETE")[0], 400)
+                for key in ("detailed", "brief", "refined"):
+                    self.assertEqual(api(item + f"/views/{key}", "DELETE")[0], 400)
                 self.assertEqual(api(item + "/generate", "POST", {"template_key": "old_custom"})[0], 400)
                 self.assertEqual(api(item + "/views/lecture", "DELETE")[0], 200)
-                code, job = api(item + "/generate", "POST", {"template_key": "lecture"})
-                self.assertEqual(code, 202)
-                for _ in range(100):
-                    result = api(f"/api/jobs/{job['job_id']}")[1]["job"]
-                    if result["status"] != "running":
-                        break
-                    time.sleep(0.01)
-                self.assertEqual(result["status"], "done", result)
-                self.assertIn("Updated summary", api(item)[1]["views"]["lecture"])
+                for key in ("refined", "detailed", "brief", "lecture"):
+                    path, body = ("/refine", {}) if key == "refined" else (
+                        "/generate", {"template_key": key, "visual": "none"},
+                    )
+                    code, job = api(item + path, "POST", body)
+                    self.assertEqual(code, 202)
+                    for _ in range(100):
+                        result = api(f"/api/jobs/{job['job_id']}")[1]["job"]
+                        if result["status"] != "running":
+                            break
+                        time.sleep(0.01)
+                    self.assertEqual(result["status"], "done", result)
+                    self.assertEqual(result["result"]["view_key"], key)
+                detail = api(item)[1]
+                self.assertIn("Updated script", detail["refined_text"])
+                for key in ("detailed", "brief", "lecture"):
+                    self.assertIn("Updated summary", detail["views"][key])
                 self.assertIsNotNone(engine.get_template_def("lecture"))
             finally:
                 httpd.shutdown()

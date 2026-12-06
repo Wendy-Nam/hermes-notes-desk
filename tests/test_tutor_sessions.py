@@ -1,11 +1,14 @@
 import hashlib
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
@@ -105,6 +108,43 @@ class TutorApiTest(unittest.TestCase):
         self.assertEqual(path.read_text(), "## 선택한 보기\n\n선택된 도구.\n\n다시 검증된 도구.\n")
         self.assertEqual(self.request("POST", "/apply", apply_body, endpoint=start)[0], 409)
         self.assertFalse((self.note / "qa.json").exists())
+
+    def test_note_edit_retries_unmatched_quote_and_applies_original_source_offsets(self):
+        path = self.note / "views" / "custom_handout.md"
+        original = "## 참고\n\n선택된\n도구.\n\n다른 문단.\n"
+        path.write_text(original, encoding="utf-8")
+        responses = [
+            (json.dumps({"edits": [{"before": "원문에 없는 말", "after": "누락"}]}), "fixture"),
+            (json.dumps({"edits": [{"before": "선택된 도구", "after": "검증된 도구"}]}), "fixture"),
+        ]
+        start = f"/api/items/{self.note_id}/edit-proposals"
+        body = {"view_key": "custom_handout", "instruction": "선택된 용어 교정", "selection": "선택된 도구."}
+        with patch.object(engine, "llm_chat", side_effect=responses) as model:
+            status, result = self.request("POST", endpoint=start, payload=body)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(model.call_count, 2)
+        payload = json.loads(model.call_args.args[0][1]["content"])
+        self.assertEqual(payload["target"], "선택된\n도구.")
+        self.assertEqual(result["edits"][0]["before"], "선택된\n도구")
+        self.assertEqual(path.read_text(), original)
+        with patch.object(engine, "index_item_embeddings"):
+            apply_body = {name: result[name] for name in ("view_key", "base_hash", "edits")}
+            self.assertEqual(self.request("POST", "/apply", apply_body, endpoint=start)[0], 200)
+        self.assertEqual(path.read_text(), "## 참고\n\n검증된 도구.\n\n다른 문단.\n")
+
+    def test_note_edit_does_not_guess_between_whitespace_variants(self):
+        path = self.note / "views" / "custom_handout.md"
+        original = "선택된\n도구와 선택된  도구.\n"
+        path.write_text(original, encoding="utf-8")
+        proposal = json.dumps({"edits": [{"before": "선택된 도구", "after": "검증된 도구", "occurrence": 0}]})
+        endpoint = f"/api/items/{self.note_id}/edit-proposals"
+        with patch.object(engine, "llm_chat", return_value=(proposal, "fixture")) as model:
+            status, _ = self.request("POST", endpoint=endpoint, payload={
+                "view_key": "custom_handout", "instruction": "본문 교정",
+            })
+        self.assertEqual(status, 409)
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(path.read_text(), original)
 
     def test_note_edit_preview_returns_validation_errors_and_manual_save_invalidates_draft(self):
         path = self.note / "views" / "custom_handout.md"
@@ -317,7 +357,7 @@ class TutorApiTest(unittest.TestCase):
         with (
             patch.dict(os.environ, config),
             patch.dict(sys.modules, {"hermes_tutor": SimpleNamespace(answer=agent)}),
-            patch.object(engine, "rag_search", side_effect=[[hit], []]),
+            patch.object(engine, "rag_search", side_effect=[[hit], [hit], []]) as retrieval,
             patch.object(engine, "llm_chat", side_effect=AssertionError("Hermes must be the answer backend")) as direct_model,
         ):
             self.assertEqual(self.request("GET", f"/{note_session}")[0], 200)
@@ -325,6 +365,7 @@ class TutorApiTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(reply["messages"][-1]["content"], "Hermes 현재 노트 [1]")
             self.assertEqual(reply["messages"][-1]["citations"][0]["view_key"], "custom_handout")
+            self.assertEqual(retrieval.call_args.kwargs["item_ids"], [self.note_id])
             note_call = agent.call_args
             self.assertIn("예전 답변", note_call.args[0][0]["content"])
             self.assertIn("선택한 보기", note_call.args[0][0]["content"])
@@ -416,6 +457,66 @@ class TutorTurnLeaseTest(unittest.TestCase):
                     store.complete("owner", session_id, "first", first_lease, "obsolete answer", [])
                 result = store.complete("owner", session_id, "first", latest_lease, "committed answer", [])
             self.assertEqual([message["content"] for message in result["messages"]], ["first question", "committed answer"])
+
+    def test_default_mode_persists_independently_and_migrates_legacy_preferences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / "app"
+            app.mkdir()
+            db_dir = root / "state" / "private-tutor"
+            db_dir.mkdir(parents=True)
+            legacy_db = db_dir / "sessions.db"
+            with closing(sqlite3.connect(legacy_db)) as conn, conn:
+                conn.execute("CREATE TABLE tutor_preferences (owner TEXT PRIMARY KEY, backend TEXT NOT NULL)")
+                owner = hashlib.sha256(b"tailscale:one@example.test").hexdigest()
+                conn.execute("INSERT INTO tutor_preferences(owner, backend) VALUES (?, ?)", (owner, "hermes"))
+
+            with patch.multiple(
+                engine,
+                APP_DIR=app,
+                STATE_DIR=root / "state",
+                ITEMS_DIR=root / "items",
+                INBOX_DIR=root / "inbox",
+                STUDY_DIR=root / "study",
+                DB_PATH=root / "state" / "index.db",
+            ):
+                engine.ensure_dirs()
+                server_listener = server.ThreadingHTTPServer(("127.0.0.1", 0), server.NotesHandler)
+                threading.Thread(target=server_listener.serve_forever, daemon=True).start()
+                self.addCleanup(server_listener.server_close)
+                self.addCleanup(server_listener.shutdown)
+                origin = f"http://127.0.0.1:{server_listener.server_port}"
+
+                def call(method, payload=None):
+                    req = urllib.request.Request(
+                        origin + "/notes/api/settings/tutor",
+                        data=(json.dumps(payload).encode() if payload is not None else None),
+                        headers={
+                            "Host": "127.0.0.1:" + str(server_listener.server_port),
+                            "Origin": origin,
+                            "Tailscale-User-Login": "one@example.test",
+                            **({"Content-Type": "application/json"} if payload is not None else {}),
+                        },
+                        method=method,
+                    )
+                    try:
+                        with urllib.request.urlopen(req, timeout=5) as resp:
+                            return resp.status, json.load(resp)
+                    except urllib.error.HTTPError as err:
+                        with err:
+                            return err.code, json.load(err)
+
+                with (
+                    patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME="", PUBLIC_ORIGIN=None),
+                    patch.dict(os.environ, {"NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test"}),
+                    patch.object(engine, "hermes_tutor_profile", return_value={"available": True, "name": "테스트 튜터"}),
+                ):
+                    st, got = call("GET")
+                    self.assertEqual((st, got["backend"], got["default_mode"]), (200, "hermes", "auto"))
+                    st, saved = call("POST", {"default_mode": "free"})
+                    self.assertEqual((st, saved["backend"], saved["default_mode"]), (200, "hermes", "free"))
+                    self.assertEqual(call("GET")[1]["default_mode"], "free")
+                    self.assertEqual(call("POST", {"default_mode": "invalid"})[0], 400)
 
 
 class TutorSearchHistoryTest(TutorApiTest):

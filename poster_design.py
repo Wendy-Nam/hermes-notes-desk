@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 
 # Each entry describes when to choose the layout and what evidence its composition needs.
@@ -77,6 +78,30 @@ def planner_instructions(mode: str) -> str:
         "Check every label against the source, preserving mechanisms, causal verbs, terminology and units. "
         "If evidence is thin, illustrate the one supported idea simply. For an analogy, label it explicitly. Eligible layouts:\n" + choices
     )
+
+
+def extract_poster_title(brief: str, *, max_len: int = 48) -> str:
+    """Return a concise headline from a poster planner JSON reply, or '' when unavailable."""
+    text = str(brief or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        text = "\n".join(lines[1:-1]).strip() if len(lines) >= 2 and lines[-1].strip() == "```" else "\n".join(lines[1:]).removesuffix("```").strip()
+    if not (text.startswith("{") or text.startswith("[")):
+        return ""
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    raw_title = parsed.get("title")
+    if not isinstance(raw_title, str):
+        return ""
+    cleaned = re.sub(r"[\[\]<>\"'\\\r\n]+", " ", raw_title).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if not cleaned:
+        return ""
+    return cleaned if len(cleaned) <= max_len else cleaned[: max_len - 1].rstrip() + "…"
 
 
 def create_poster_prompt(mode: str, brief: str, *, topic: str = "", focus: str = "") -> tuple[str, str]:

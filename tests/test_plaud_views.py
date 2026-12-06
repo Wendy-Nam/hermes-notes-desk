@@ -100,7 +100,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
         ):
             initial = engine.process_plaud_note(self.source, {"id": "123abc"}, self.raw)
             self.assertEqual(initial["views"], ["detailed", "brief"])
-            self.assertEqual(initial["recommended_template"], "timeline")
+            self.assertEqual(initial["recommended_template"], "lecture")
             self.assertEqual(set(engine.get_item_detail(self.item_id)["views"]), {"detailed", "brief"})
             directory.joinpath("views/timeline.md").write_text("Manual optional view", encoding="utf-8")
             raw_bytes = directory.joinpath("raw.txt").read_bytes()
@@ -115,16 +115,13 @@ class PlaudCoreViewsTest(unittest.TestCase):
         with (
             patch.dict("os.environ", {"NOTES_DESK_AUTO_RECOMMENDED": "1"}),
             patch.object(engine, "refine_transcript_text", return_value="**강사** Refined recording"),
-            patch.object(engine, "choose_recommended_template", return_value="lecture") as recommender,
+            patch.object(engine, "choose_recommended_template") as recommender,
             patch.object(engine, "llm_chat", side_effect=[("## Detailed notes", "fixture"), ("## Brief notes", "fixture"), ("## Extra lecture", "fixture")]),
         ):
             result = engine.process_plaud_note(self.source, {"id": "123abc"}, self.raw)
         self.assertEqual(result["views"], ["detailed", "brief", "lecture"])
         self.assertEqual(result["recommended_template"], "lecture")
-        _, _, raw, available = recommender.call_args.args
-        self.assertEqual(raw, self.raw)
-        self.assertNotIn("brief", available)
-        self.assertNotIn("detailed", available)
+        recommender.assert_not_called()
         self.assertIn("## Detailed notes", self.source.read_text(encoding="utf-8"))
         self.assertNotIn("## Extra lecture", self.source.read_text(encoding="utf-8"))
         engine.delete_view(self.item_id, "lecture")
@@ -140,15 +137,41 @@ class PlaudCoreViewsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.delete_view(self.item_id, "brief")
 
+    def test_existing_recording_recommends_its_category_without_replacing_optional_views(self):
+        engine.sync_index()
+        engine.save_meta(self.item_id, {"kind": "transcript", "category": "sales", "recommended_template": "lecture"})
+        optional = self.note_dir() / "views" / "lecture.md"
+        optional.write_text("기존 보기", encoding="utf-8")
+        detail = engine.get_item_detail(self.item_id)
+        self.assertEqual(detail["meta"]["recommended_template"], "sales")
+        self.assertEqual(detail["views"]["lecture"], "기존 보기")
+        self.assertEqual(engine.load_meta(self.item_id)["recommended_template"], "lecture")
+
     def test_saved_workspace_preference_overrides_default_and_rejects_non_boolean(self):
-        self.assertEqual(engine.get_workspace_preferences(), {"recommend_recording_template": False})
+        self.assertEqual(
+            engine.get_workspace_preferences(),
+            {
+                "recommend_recording_template": False,
+                "default_youtube_templates": ["video_summary"],
+                "default_study_templates": ["study_guide", "executive"],
+            },
+        )
         with patch.dict("os.environ", {"NOTES_DESK_AUTO_RECOMMENDED": "1"}):
-            self.assertEqual(engine.get_workspace_preferences(), {"recommend_recording_template": True})
-            self.assertEqual(engine.set_workspace_preferences(False), {"recommend_recording_template": False})
-            self.assertEqual(engine.get_workspace_preferences(), {"recommend_recording_template": False})
-        self.assertEqual(engine.set_workspace_preferences(True), {"recommend_recording_template": True})
+            self.assertTrue(engine.get_workspace_preferences()["recommend_recording_template"])
+            self.assertFalse(engine.set_workspace_preferences(False)["recommend_recording_template"])
+            self.assertFalse(engine.get_workspace_preferences()["recommend_recording_template"])
+        self.assertTrue(engine.set_workspace_preferences(True)["recommend_recording_template"])
+        updated = engine.set_workspace_preferences(
+            default_youtube_templates=["video_summary", "executive"],
+            default_study_templates=["executive"],
+        )
+        self.assertEqual(updated["default_youtube_templates"], ["video_summary", "executive"])
+        self.assertEqual(updated["default_study_templates"], ["executive"])
+        self.assertTrue(updated["recommend_recording_template"])
         with self.assertRaises(ValueError):
             engine.set_workspace_preferences("false")
+        with self.assertRaises(ValueError):
+            engine.set_workspace_preferences(default_youtube_templates=["nonexistent_tpl"])
 
     def test_offline_brief_backfill_reuses_only_short_explicit_summary(self):
         engine.sync_index()
@@ -260,3 +283,110 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(self.note_dir().joinpath("raw.txt").read_text(encoding="utf-8"), "짧은 원문")
         self.assertFalse(engine.item_dir("plaud_old001").joinpath("raw.txt").exists())
         self.assertFalse(engine.search_items("ArchiveSummaryOnly"))
+
+    def test_proportional_length_scaling_custom_instruction_and_study_classification(self):
+        self.assertAlmostEqual(engine._duration_minutes("01:15:30"), 75.5)
+        self.assertAlmostEqual(engine._duration_minutes("12:00"), 12.0)
+        self.assertAlmostEqual(engine._duration_minutes("45분"), 45.0)
+        self.assertEqual(engine._heuristic_source_scale("짧은 글", {"duration": "02:00"}), "short")
+        self.assertEqual(engine._heuristic_source_scale("a" * 3000, {}), "medium")
+        self.assertEqual(engine._heuristic_source_scale("a" * 9000, {}), "long")
+        self.assertEqual(engine._heuristic_source_scale("a" * 200, {"duration": "65:00"}), "very_long")
+
+        short_note, short_tokens, short_scale = engine._length_guidance("detailed", "짧은 메모입니다.", {"duration": "01:30"})
+        long_note, long_tokens, long_scale = engine._length_guidance("detailed", "긴 본문 " * 5000, {"duration": "55:00"})
+        self.assertEqual((short_scale, long_scale), ("short", "very_long"))
+        self.assertLess(short_tokens, long_tokens)
+        self.assertIn("500~1,200자", short_note)
+        self.assertIn("5,000~9,000자", long_note)
+
+        engine.save_meta("scale_item", {"kind": "study", "title": "RAG 특강", "recorded_at": "2026-12-07 10:00 KST", "duration": "03:00"})
+        engine.item_dir("scale_item").joinpath("raw.txt").write_text("짧은 RAG 설명 원문입니다.", encoding="utf-8")
+        engine.index_item("scale_item")
+        with patch.object(engine, "llm_chat", return_value=("## 영상 요약\n\n짧은 핵심 요약", "role-chat")) as llm:
+            res = engine.generate_view("scale_item", "video_summary", visual="none", custom_instruction="실습 명령어 위주로 강조")
+        self.assertEqual(res["ok"], True)
+        self.assertEqual(llm.call_args.kwargs["max_tokens"], 3200)
+        user_msg = llm.call_args.args[0][1]["content"]
+        self.assertIn("[원문 분량 비례 가이드]", user_msg)
+        self.assertIn("실습 명령어 위주로 강조", user_msg)
+
+        self.assertEqual(engine.recommend_study_template("Abstract\nMethodology\nBaseline ablation results", source_type="pdf"), "paper_report")
+        self.assertEqual(engine.recommend_study_template("Redis vs Kafka 트레이드오프 비교", title="Redis vs Kafka", source_type="web"), "comparison")
+        self.assertEqual(engine.recommend_study_template("간단한 메모", title="Short note", source_type="web"), "executive")
+
+    def test_recognizer_timeline_sorts_stably_and_preserves_acoustic_speakers(self):
+        directory = self.note_dir()
+        rows = [
+            {"start": 52.9, "text": "마지막 발언입니다.", "speaker": "화자 2"},
+            {"start": 8.4, "text": "첫 Jego 설명입니다.", "speaker": "화자 1"},
+            {"start": 8.4, "text": "동일 시각 질문입니다.", "speaker": "화자 2"},
+            {"start": "unknown", "text": "시각을 모르는 발언입니다.", "speaker": "화자 미확인"},
+            {"start": 29.7, "text": "답변입니다.", "speaker": "화자 1"},
+        ]
+        source = engine.format_segments_transcript(rows)
+        expected = (
+            "**화자 1** [00:08]\n첫 Jego 설명입니다.\n\n"
+            "**화자 2** [00:08]\n동일 시각 질문입니다.\n\n"
+            "**화자 1** [00:29]\n답변입니다.\n\n"
+            "**화자 미확인**\n시각을 모르는 발언입니다.\n\n"
+            "**화자 2** [00:52]\n마지막 발언입니다."
+        )
+        self.assertEqual(source, expected)
+        directory.joinpath("raw.txt").write_text(source, encoding="utf-8")
+        directory.joinpath("segments.json").write_text(json.dumps(rows), encoding="utf-8")
+        engine.save_meta(self.item_id, {"kind": "transcript", "category": "lecture", "speakers": ["강사", "학생"]})
+        engine.index_item(self.item_id)
+        with (
+            patch.object(engine, "load_glossary", return_value={"corrections": {"Jego": "Jev"}}),
+            patch.object(engine, "llm_chat") as model,
+            patch("notes_jev.rerank_passages") as rerank,
+            patch.object(engine, "index_item_embeddings"),
+        ):
+            self.assertTrue(engine.re_refine_item(self.item_id)["ok"])
+        model.assert_not_called()
+        rerank.assert_not_called()
+        self.assertEqual(directory.joinpath("refined.md").read_text(encoding="utf-8"), expected.replace("Jego", "Jev"))
+
+    def test_legacy_refinement_rejects_reordered_and_invented_time_anchors(self):
+        timed = "[00:15] 첫 발언입니다.\n\n[01:24] 둘째 발언입니다."
+        reordered = "[01:24] 둘째 발언입니다.\n\n[00:15] 첫 발언입니다."
+        untimed = "텍스트로 저장한 구형 녹음의 발언입니다."
+        with patch.object(engine, "llm_chat", return_value=(reordered, "fake")) as model:
+            self.assertEqual(engine.refine_transcript_text(timed), timed)
+            self.assertEqual(model.call_count, 2)
+        invented = "**화자**\n" + untimed + " [01:24]"
+        with patch.object(engine, "llm_chat", return_value=(invented, "fake")):
+            self.assertEqual(engine.refine_transcript_text(untimed), untimed)
+        self.assertEqual(engine.format_segments_transcript(
+            [{"start": float("nan"), "text": "시간 정보 없는 구간", "speaker": "화자 미확인"}]),
+            "**화자 미확인**\n시간 정보 없는 구간")
+
+    def test_title_cleanup_timeless_refine_and_plaud_sync_dedupe(self):
+        from scripts import plaud_sync
+
+        self.assertEqual(
+            engine.format_dated_title("2026-12-06 _사용자A_사용자B_1on1_정제전사록_cleaned_transcript.md", "2026-12-06 10:00 KST"),
+            "2026-12-06 사용자A 사용자B 1on1 정제전사록",
+        )
+        self.assertEqual(
+            engine.format_dated_title("참가자A and 참가자B - 2030/01/02 09:00 KST - Gemini가 작성한 회의록", "2030-01-02 09:00 KST"),
+            "2030-01-02 참가자A and 참가자B",
+        )
+        timeless_raw = "이것은 타임스탬프가 없는 일반 원문입니다. " * 20
+        hallucinated = "**강사** [00:00]\n" + timeless_raw
+        with patch.object(engine, "llm_chat", return_value=(hallucinated, "fast")):
+            refined = engine.refine_transcript_text(timeless_raw, category_hint="lecture")
+        self.assertNotIn("[00:00]", refined)
+        self.assertIn("**강사**", refined)
+
+        segs = [
+            {"start": 0.0, "end": 1.0, "text": "정상 발화입니다.", "no_speech_prob": 0.1, "avg_logprob": -0.2, "compression_ratio": 1.1},
+            {"start": 1.0, "end": 2.0, "text": "감사합니다.", "no_speech_prob": 0.7, "avg_logprob": -0.5, "compression_ratio": 1.0},
+            {"start": 2.0, "end": 3.0, "text": "반복 구간", "no_speech_prob": 0.1, "avg_logprob": -0.2, "compression_ratio": 1.0},
+            {"start": 3.0, "end": 4.0, "text": "반복 구간", "no_speech_prob": 0.1, "avg_logprob": -0.2, "compression_ratio": 1.0},
+            {"start": 4.0, "end": 5.0, "text": "반복 구간", "no_speech_prob": 0.1, "avg_logprob": -0.2, "compression_ratio": 1.0},
+        ]
+        filtered = [s for s in segs if plaud_sync._filter_segment(s)]
+        self.assertEqual(len(filtered), 4)
+        self.assertEqual([s["text"] for s in plaud_sync._dedupe_repeated_segments(filtered)], ["정상 발화입니다.", "반복 구간"])

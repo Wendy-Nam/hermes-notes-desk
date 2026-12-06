@@ -191,9 +191,43 @@
   .note-context-menu button:hover, .note-context-menu button:focus-visible,
   .view-context-menu button:hover, .view-context-menu button:focus-visible { background: var(--accent-tint); }
   .view-context-menu { min-width: 145px; max-width: min(240px, calc(100vw - 16px)); }
+  .view-context-menu [hidden] { display: none; }
   .view-context-menu button:not(.view-delete-button) { color: var(--ink-strong); }
   .view-context-menu button:disabled { opacity: 0.58; cursor: default; }
   .view-menu-status { margin: 4px 8px 6px; font-size: 12px; color: var(--muted); }
+  .audio-missing-note {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; margin-bottom: 14px;
+    border-radius: 6px; background: var(--canvas); border: 1px solid var(--rule);
+    color: var(--muted); font-size: var(--text-sm);
+  }
+  .settings-subtabs {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; padding-bottom: 10px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .settings-subtabs button {
+    min-height: 32px; padding: 4px 11px; border: 1px solid var(--rule-strong); border-radius: 999px;
+    background: transparent; color: var(--muted); font: inherit; font-size: var(--text-sm); cursor: pointer;
+  }
+  .settings-subtabs button[aria-selected="true"] {
+    background: var(--accent-tint); border-color: var(--accent); color: var(--ink-strong); font-weight: 700;
+  }
+  .settings-group-card {
+    margin-bottom: 16px; padding: 14px 16px; border: 1px solid var(--rule);
+    border-radius: 10px; background: var(--canvas);
+  }
+  .settings-group-card h4 { margin: 0 0 10px; font-size: var(--text-base); color: var(--ink-strong); }
+  .settings-toggle-row { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; font-size: var(--text-sm); }
+  .settings-toggle-row input { width: auto; margin-top: 3px; accent-color: var(--accent); }
+  .template-defaults-grid { display: grid; gap: 12px; margin-top: 10px; }
+  .template-defaults-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 4px; }
+  .template-defaults-checks label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); cursor: pointer; }
+  .template-defaults-checks input { width: auto; accent-color: var(--accent); }
+  .template-builtin-group { margin-top: 16px; border: 1px solid var(--rule); border-radius: 10px; padding: 10px 14px; }
+  .template-builtin-group summary { cursor: pointer; font-weight: 650; font-size: var(--text-sm); color: var(--ink-strong); }
+  .template-builtin-preview {
+    padding: 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--canvas);
+    white-space: pre-wrap; font-size: var(--text-sm); line-height: 1.55; max-height: 300px; overflow: auto;
+  }
   .note-delete-dialog { width: min(365px, calc(100vw - 24px)); color: var(--ink); background: var(--surface); }
   .note-delete-dialog::backdrop { background: rgba(20, 22, 29, 0.35); }
   .note-delete-dialog h2 { margin: 0 0 10px; font-size: var(--text-heading); }
@@ -296,9 +330,6 @@
   }
   .audio-bar.show { display: flex; }
   .audio-bar audio { flex: 1 0 160px; height: 30px; min-width: 0; }
-  @media (max-width: 480px) {
-    .audio-bar { flex-wrap: wrap; padding-inline: 12px; gap: 6px; }
-  }
   .seg-group {
     display: inline-flex; background: rgba(20, 22, 29, 0.055); padding: 2px; border-radius: 8px; gap: 2px;
   }
@@ -475,14 +506,15 @@
   .turn-body p:last-child { margin-bottom: 0; }
 
   .ts-badge {
-    border: none; background: rgba(37, 84, 163, 0.08); color: var(--link);
-    padding: 1px 7px; border-radius: 5px; font-size: var(--text-sm); font-weight: 600;
-    font-variant-numeric: tabular-nums; margin: 0 2px;
-    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+    display: inline-flex; align-items: center; gap: 3px;
+    border: 1px solid rgba(37, 84, 163, 0.16); background: rgba(37, 84, 163, 0.08); color: var(--link);
+    padding: 1px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 650; line-height: 1.45;
+    font-variant-numeric: tabular-nums; margin: 0 2px; cursor: pointer; vertical-align: baseline;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
   }
-  .ts-badge:hover { background: var(--link); color: #fff; }
+  .ts-badge:hover, .ts-badge:focus-visible { background: var(--link); border-color: var(--link); color: #fff; outline: none; }
 
-  .turn-block.pulse { background: var(--accent-tint); }
+  .turn-block.pulse, .ts-jump-pulse { background: var(--accent-tint); border-radius: 6px; }
 
   /* Visual Studio Gallery */
   .studio-section { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--rule); }
@@ -542,7 +574,8 @@
     display: grid; gap: 6px;
   }
   .chat-head-profile { display: flex; align-items: center; gap: 10px; }
-  .chat-head-profile > div:last-child { min-width: 0; }
+  .chat-head-profile > div:nth-child(2) { flex: 1; min-width: 0; }
+  .chat-close-btn { display: none; flex: 0 0 auto; }
   .chat-avatar {
     display: grid; place-items: center; width: 39px; height: 39px; flex: 0 0 auto;
     border-radius: 13px; background: var(--ink-strong); color: #fff;
@@ -578,6 +611,10 @@
   .chat-edit-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 10px; }
   .chat-history-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .chat-history-actions .btn { min-height: 34px; }
+  .chat-history-new { display: flex; gap: 6px; }
+  .chat-history-new .icon-btn {
+    width: 42px; height: 42px; border: 1px solid var(--rule); border-radius: 50%; background: var(--surface);
+  }
   .chat-messages {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     background: var(--canvas); padding: 16px 12px; display: flex; flex-direction: column; gap: 11px;
@@ -669,13 +706,6 @@
   .chat-fab .chat-close-icon { opacity: 0; transform: rotate(-35deg); }
   .chat-fab[aria-expanded="true"] .chat-open-icon { opacity: 0; transform: rotate(35deg); }
   .chat-fab[aria-expanded="true"] .chat-close-icon { opacity: 1; transform: rotate(0); }
-  @media (max-width: 480px) {
-    .chat-pane { right: 10px; bottom: max(84px, calc(env(safe-area-inset-bottom) + 74px)); width: calc(100vw - 20px); height: min(620px, calc(100dvh - 96px)); border-radius: 19px; }
-    .chat-head { padding: 8px 10px 0 12px; }
-    .chat-tab, .chat-head-nav .icon-btn { min-height: 44px; }
-    .chat-head-nav .icon-btn { width: 44px; }
-    .chat-fab { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
-  }
   .chat-pane[data-keyboard] {
     bottom: calc(var(--chat-keyboard-inset) + 64px);
     height: min(620px, max(0px, calc(var(--chat-visible-height) - 74px)));
@@ -683,6 +713,41 @@
   .chat-fab[data-keyboard] {
     bottom: calc(var(--chat-keyboard-inset) + 8px);
     width: 48px; height: 48px;
+  }
+  @media (max-width: 920px) {
+    .chat-fab { width: 56px; height: 56px; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
+    .chat-fab .ico { width: 26px; height: 26px; }
+    .chat-pane { right: max(14px, env(safe-area-inset-right)); bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px)); width: min(410px, calc(100vw - 28px)); height: min(620px, calc(100dvh - 98px)); }
+  }
+  @media (max-width: 600px) {
+    .chat-pane {
+      inset: 0; right: 0; bottom: 0; width: 100%; height: 100dvh; max-height: none;
+      border-radius: 0; border: 0; box-shadow: none; z-index: 930;
+      animation: chat-mobile-arrive 180ms var(--ease);
+    }
+    @keyframes chat-mobile-arrive {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .chat-close-btn { display: inline-flex; width: 40px; height: 40px; margin-right: -4px; }
+    .chat-fab[aria-expanded="true"] { display: none; }
+    .chat-head { padding: max(10px, env(safe-area-inset-top)) 12px 0; gap: 4px; }
+    .chat-head-profile .chat-avatar { width: 34px; height: 34px; border-radius: 11px; }
+    .chat-head-profile .chat-avatar .ico { width: 20px; height: 20px; }
+    .chat-tabs { flex: 1; }
+    .chat-tab { flex: 1; min-height: 44px; padding: 0 10px; }
+    .chat-head-nav .icon-btn { width: 44px; min-height: 44px; }
+    .chat-messages { padding: 14px 12px; gap: 10px; }
+    .chat-msg { max-width: 88%; }
+    .chat-msg.bot { max-width: calc(100% - 32px); }
+    .chat-composer { padding: 8px 12px max(10px, env(safe-area-inset-bottom)); background: var(--surface); }
+    .chat-options { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 6px; margin-bottom: 8px; padding-bottom: 1px; }
+    .chat-options::-webkit-scrollbar { display: none; }
+    .chat-options select { flex: 0 0 auto; height: 34px; font-size: 13px; border-radius: 999px; }
+    .chat-compose-line { padding: 4px 5px 4px 10px; border-radius: 16px; }
+    .chat-send { width: 40px; height: 40px; border-radius: 12px; }
+    .chat-pane[data-keyboard] { top: var(--chat-viewport-top, 0px); bottom: auto; height: var(--chat-visible-height, 100dvh); }
+    #citationPreview { left: 8px !important; right: 8px; top: auto !important; bottom: max(10px, env(safe-area-inset-bottom)); width: auto; max-height: 55dvh; border-radius: 16px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .chat-pane { animation: none; }
@@ -984,7 +1049,6 @@
   .recording-progress p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
   .recording-progress progress { width: 100%; height: 5px; accent-color: var(--accent); }
   .recording-indicator { margin: 0 12px 7px; text-align: left; }
-  @media (max-width: 430px) { .ingest-head { padding: 14px 16px; } .ingest-form { padding: 16px; gap: 16px; } .ingest-meta { grid-template-columns: 1fr; gap: 12px; } }
 
   .md-body input[data-note-task] { accent-color: var(--accent); cursor: pointer; }
   .md-body input[data-note-task][aria-disabled="true"] { opacity: .55; cursor: wait; }
@@ -1019,16 +1083,17 @@
   @media (max-width: 920px) {
     .app, .app.sidebar-collapsed, .app.zen { grid-template-columns: minmax(0, 1fr); }
     .sidebar {
-      position: fixed; inset: 0 auto 0 0; width: 84%; max-width: 310px; z-index: 900;
+      position: fixed; inset: 0 auto 0 0; width: 84%; max-width: 310px; height: 100dvh; z-index: 900;
+      padding-top: env(safe-area-inset-top);
       visibility: hidden; transform: translateX(-105%); transition: transform 180ms var(--ease);
       box-shadow: 4px 0 28px rgba(0, 0, 0, 0.16);
     }
     .sidebar.mobile-open { visibility: visible; transform: translateX(0); }
     .sidebar.mobile-open + .sidebar-scrim {
-      display: block; position: fixed; inset: 0; z-index: 895; background: rgba(20, 22, 29, 0.25);
+      display: block; position: fixed; inset: 0; z-index: 895; background: rgba(20, 22, 29, 0.25); backdrop-filter: blur(2px);
     }
     .icon-btn.sidebar-drawer-close { display: inline-flex; }
-    .reader-wrap { padding: 14px 12px 72px; scrollbar-gutter: auto; }
+    .reader-wrap { padding: 14px 12px max(96px, calc(env(safe-area-inset-bottom) + 84px)); scrollbar-gutter: auto; }
     .reader-card { border-radius: 12px; }
     .workspace-body.split { flex-direction: column; }
     .split-source { display: none; }
@@ -1037,10 +1102,10 @@
     }
     .viewbar { padding: 0 12px; }
     .settings-modal { inset: 0; margin: 0; width: 100%; height: 100dvh; border-radius: 0; border: 0; }
-    .settings-head { padding: 11px 16px; }
+    .settings-head { padding: max(11px, env(safe-area-inset-top)) 16px 11px; }
     .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    .settings-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--rule); }
-    .settings-nav button { padding-inline: 4px; min-height: 39px; text-align: center; font-size: 13px; }
+    .settings-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--rule); }
+    .settings-nav button { padding-inline: 2px; min-height: 39px; text-align: center; font-size: 12.5px; }
     .settings-pane { --settings-gutter: 16px; padding-top: 16px; padding-bottom: max(22px, env(safe-area-inset-bottom)); }
     .settings-browse-header { top: -16px; padding-top: 16px; margin-top: -16px; }
     .settings-editor-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1048,12 +1113,41 @@
   }
 
   @media (max-width: 600px) {
-    .viewbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 40px auto; gap: 0; height: auto; }
+    .viewbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 48px auto; gap: 0; height: auto; padding: max(0px, env(safe-area-inset-top)) 12px 0; }
     .viewbar-left { display: contents; }
     .sidebar-toggle { grid-row: 1; grid-column: 1; justify-self: start; }
-    .viewbar-right { grid-row: 1; grid-column: 2; }
-    .view-tabs { grid-row: 2; grid-column: 1 / -1; width: 100%; height: 33px; }
+    .viewbar-right { grid-row: 1; grid-column: 2; gap: 6px; }
+    .view-tabs { grid-row: 2; grid-column: 1 / -1; width: calc(100% + 24px); margin-inline: -12px; padding-inline: 12px; height: 40px; border-top: 1px solid var(--rule); gap: 12px; }
     .view-tabs:empty { display: none; }
+    .tools-menu { max-width: calc(100vw - 24px); }
+    .create-menu { right: 0; left: auto; }
+    .audio-bar { flex-wrap: wrap; padding: 8px 12px; gap: 6px 8px; }
+    .audio-bar audio { flex: 1 1 100%; }
+    .audio-bar .seg-group { margin-left: auto; }
+    .reader-card { padding: 20px 16px; border-radius: 12px; }
+    .doc-header { margin-bottom: 18px; padding-bottom: 14px; }
+    .doc-byline { gap: 6px 10px; }
+    .doc-inline-input { width: min(240px, 100%); }
+    .callout { padding: 12px 14px; }
+    .diagram-frame { height: 300px; }
+    .modal { padding: 18px 16px; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 14px; }
+    .generation-dialog, .template-dialog, .ingest-modal { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 20px); border-radius: 16px; }
+    .ingest-head { padding: 14px 16px; }
+    .ingest-form { padding: 16px; gap: 16px; }
+    .ingest-meta { grid-template-columns: 1fr; gap: 12px; }
+    .settings-pane-heading { flex-wrap: wrap; gap: 8px; }
+    .settings-task { grid-template-columns: minmax(0, 1fr); gap: 8px; min-height: 0; padding: 12px 0; }
+    .settings-task > button, .settings-task > .btn { justify-self: start; }
+    .meeting-schedule-grid { grid-template-columns: minmax(0, 1fr); }
+    .toast { bottom: max(80px, calc(env(safe-area-inset-bottom) + 72px)); max-width: calc(100vw - 24px); text-align: center; }
+  }
+
+  @media (max-width: 430px) {
+    .viewbar-right { gap: 4px; }
+    .viewbar-right .btn-sm { padding: 0 8px; gap: 4px; font-size: 12.5px; }
+    #splitBtn .ico { display: none; }
+    .settings-nav { padding: 6px; gap: 2px; }
+    .settings-nav button { font-size: 12px; padding-inline: 1px; }
   }
 
   select:not([multiple]) {
@@ -1164,12 +1258,6 @@
             <svg class="ico dropdown-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
           </button>
           <div class="tools-menu" id="toolsMenu" onclick="event.stopPropagation()">
-            <button class="tm-row" id="refineBtn" onclick="closeToolsMenu();refineTranscript();">
-              <span class="tm-row-left">
-                <svg class="ico" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-                스크립트 정제·화자 구분
-              </span>
-            </button>
             <button class="tm-row" id="editNoteBtn" onclick="closeToolsMenu();toggleEditMode();">
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
@@ -1296,6 +1384,9 @@
         <h2 id="chatTitle">AI 튜터</h2>
         <p class="chat-context" id="chatContext">전체 노트</p>
       </div>
+      <button type="button" class="icon-btn chat-close-btn" id="chatCloseBtn" onclick="toggleChat(false)" aria-label="AI 튜터 닫기" title="닫기">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
     </div>
     <div class="chat-head-nav">
       <div class="chat-tabs" id="chatTabs" role="tablist" aria-label="튜터 보기">
@@ -1316,9 +1407,13 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 6-6 6 6 6m-6-6h12"/></svg>
         <span>대화로</span>
       </button>
-      <div style="display:flex;gap:6px;">
-        <button type="button" class="btn btn-sm" id="chatNewSearchBtn" onclick="startSearchConversation()">새 검색</button>
-        <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
+      <div class="chat-history-new">
+        <button type="button" class="icon-btn" id="chatNewSearchBtn" onclick="startSearchConversation()" aria-label="새 검색" title="새 검색">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="9.5" r="4.5"/><path d="m13 13 4 4m2-11v6m-3-3h6"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="chatNewBtn" onclick="startTutorConversation()" aria-label="새 대화" title="새 대화">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18H8l-4 3v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2m0 3v8m-4-4h8"/></svg>
+        </button>
       </div>
     </div>
     <p class="chat-history-status" id="chatHistoryStatus" role="status"></p>
@@ -1419,6 +1514,10 @@
         <option value="image">이미지</option>
       </select>
     </div>
+    <div class="field">
+      <label for="templateCustomInstruction">추가 강조 요청 <small>선택</small></label>
+      <input id="templateCustomInstruction" name="custom_instruction" maxlength="400" placeholder="예: 실습 명령어 위주로, 영업 관점 시사점 강조" />
+    </div>
     <div class="generation-footer">
       <div class="generation-status" role="status"></div>
       <button type="submit" class="btn btn-primary">생성</button>
@@ -1430,6 +1529,13 @@
   <form id="viewConfirmForm">
     <div class="generation-head"><h2 id="viewConfirmTitle"></h2></div>
     <p class="generation-note" id="viewConfirmMessage"></p>
+    <div class="field" id="viewConfirmWatchQuality" hidden>
+      <label for="viewConfirmQualitySelect">분석 정밀도</label>
+      <select id="viewConfirmQualitySelect" name="watch_quality">
+        <option value="fast">빠른 분석 (Flash-Lite · 기본)</option>
+        <option value="hq">정밀 분석 (Flash · 코드·슬라이드 많은 영상)</option>
+      </select>
+    </div>
     <div class="generation-footer">
       <div class="generation-status" role="status"></div>
       <button type="button" class="btn" id="viewConfirmCancel" autofocus>취소</button>
@@ -2153,7 +2259,6 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   }
   document.getElementById("itemControls").style.display = "flex";
   renderItemList();
-  const meta = data.meta || {};
 
   state.activeView = defaultViewKey(data, preferredView);
   updateChatScope();
@@ -2167,7 +2272,6 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   }
 
   updateAudioView();
-  document.getElementById("refineBtn").style.display = meta.kind === "transcript" && !isGoogleMeet(data) && !missingExternalScript ? "flex" : "none";
   renderViewTabs();
   renderMainContent();
   renderSplitSource();
@@ -2270,6 +2374,26 @@ function canDeleteView(key) {
     && (!Array.isArray(detail.deletable_views) || detail.deletable_views.includes(key));
 }
 
+function canRegenerateWatchNote(key) {
+  const meta = state.detail?.meta;
+  return key === "raw" && meta?.kind === "study" && meta?.source_type === "youtube" && Boolean(meta?.source_ref);
+}
+
+function canRefineScript(key) {
+  const detail = state.detail;
+  return key === "refined" && detail?.meta?.kind === "transcript"
+    && !isGoogleMeetSourceView(detail, key) && Boolean(detail.raw_text?.trim());
+}
+
+function isGeneratedCoreView(key) {
+  return state.detail?.meta?.kind === "transcript"
+    && ["detailed", "brief"].includes(key) && !isGoogleMeetSourceView(state.detail, key);
+}
+
+function canOpenViewMenu(key) {
+  return canDeleteView(key) || canRegenerateWatchNote(key) || canRefineScript(key) || isGeneratedCoreView(key);
+}
+
 function renderViewTabs() {
   closeViewTabMenu();
   const d = state.detail;
@@ -2287,13 +2411,14 @@ function renderViewTabs() {
   const previousKey = previousFocus?.dataset.viewMore || previousFocus?.dataset.viewKey;
   box.innerHTML = [...optionalTabs, ...protectedTabs].map(k => {
     const optional = canDeleteView(k);
+    const menuable = canOpenViewMenu(k);
     const isRec = optional && k === rec;
     const label = escapeHtml(viewLabel(k));
     const key = escapeHtml(k);
     const active = state.activeView === k;
     return `<span class="view-tab-control${k === protectedTabs[0] ? " first-protected" : ""}">
-      <button type="button" class="vtab ${active ? "active" : ""}" data-view-key="${key}" ${active ? 'aria-current="page"' : ""}${optional ? ' aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false"' : ""}>${label}${isRec ? '<span class="rec-dot">추천</span>' : ""}</button>
-      ${active && optional ? `<button type="button" class="icon-btn view-tab-more" data-view-more="${key}" aria-label="${label} 탭 더보기" aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false">
+      <button type="button" class="vtab ${active ? "active" : ""}" data-view-key="${key}" ${active ? 'aria-current="page"' : ""}${menuable ? ' aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false"' : ""}>${label}${isRec ? '<span class="rec-dot">추천</span>' : ""}</button>
+      ${active && menuable ? `<button type="button" class="icon-btn view-tab-more" data-view-more="${key}" aria-label="${label} 탭 더보기" aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
       </button>` : ""}
     </span>`;
@@ -2345,7 +2470,7 @@ noteViewTabs.addEventListener("click", event => {
 noteViewTabs.addEventListener("contextmenu", event => {
   const trigger = event.target.closest("[data-view-key], [data-view-more]");
   const key = trigger?.dataset.viewKey || trigger?.dataset.viewMore;
-  if (!key || !canDeleteView(key)) return;
+  if (!key || !canOpenViewMenu(key)) return;
   event.preventDefault();
   openViewTabMenu(key, trigger, event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : null);
 });
@@ -2353,7 +2478,7 @@ noteViewTabs.addEventListener("keydown", event => {
   if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
   const trigger = event.target.closest("[data-view-key], [data-view-more]");
   const key = trigger?.dataset.viewKey || trigger?.dataset.viewMore;
-  if (!key || !canDeleteView(key)) return;
+  if (!key || !canOpenViewMenu(key)) return;
   event.preventDefault();
   openViewTabMenu(key, trigger);
 });
@@ -2390,12 +2515,15 @@ function splitParagraphFallback(txt) {
 
 function renderFormattedTranscript(rawText) {
   const text = (rawText || "").trim();
-  if (!text) return `<p class="reader-status">아직 스크립트가 없습니다.
-    <button type="button" class="btn btn-sm" onclick="refineTranscript()">스크립트 만들기</button>
-  </p>`;
+  if (!text) {
+    const action = canRefineScript("refined")
+      ? '<button type="button" class="btn btn-sm" onclick="refineTranscript()">스크립트 만들기</button>' : "";
+    return `<p class="reader-status">아직 스크립트가 없습니다. ${action}</p>`;
+  }
 
   const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?)?(?:\s*[:：]\s*(.*))?$/;
   const tsOnlyRe = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/;
+  const timedSpeakerRe = /^\*\*([^\n*]{1,36})\*\*\s*[:：]?\s*(.*)$/;
   const lines = text.split("\n");
   const turns = [];
   let cur = null;
@@ -2410,10 +2538,11 @@ function renderFormattedTranscript(rawText) {
       continue;
     }
     const mTs = t.match(tsOnlyRe);
-    if (mTs && (!cur || (cur.paras.join("").length > 260))) {
+    if (mTs) {
       if (cur && cur.paras.length) turns.push(cur);
-      cur = { speaker: "", ts: mTs[1], paras: [] };
-      if (mTs[2]) cur.paras.push(mTs[2].trim());
+      const speaker = mTs[2].match(timedSpeakerRe);
+      const body = (speaker ? speaker[2] : mTs[2]).trim();
+      cur = { speaker: speaker?.[1].trim() || "", ts: mTs[1], paras: body ? [body] : [] };
       continue;
     }
     if (!cur) cur = { speaker: "", ts: "", paras: [] };
@@ -2422,21 +2551,18 @@ function renderFormattedTranscript(rawText) {
   }
   if (cur && cur.paras.length) turns.push(cur);
 
-  const hasSpeakers = turns.some(t => !!t.speaker);
-  let banner = "";
-  if (!hasSpeakers && state.detail?.meta?.kind === "transcript" && !isGoogleMeet(state.detail)) {
-    banner = `
-      <div class="callout callout-tip" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:0;">
-        <span>화자 구분과 문단 정제를 실행하면 대화 흐름대로 더 읽기 쉽게 정리됩니다.</span>
-        <button class="btn btn-primary btn-sm" onclick="refineTranscript()">지금 정제하기</button>
-      </div>`;
-  }
+  const hasSpeakers = turns.some(turn => turn.speaker && turn.speaker !== "화자 미확인");
+  const hasAudioTimings = turns.some(turn => turn.ts);
+  const banner = !hasSpeakers && hasAudioTimings && canRefineScript("refined")
+    ? '<p class="callout callout-tip">이 스크립트에는 확인된 화자 구분 정보가 없습니다.</p>'
+    : "";
 
   const bodyHtml = turns.map(t => {
     const joined = splitParagraphFallback(t.paras.join("\n"));
     const parasHtml = joined.split(/\n{2,}/).filter(Boolean).map(p => {
-      let safe = escapeHtml(p).replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
-        `<button class="ts-badge" onclick="jumpToTimestamp('${ts}')">${ts}</button>`
+      let safe = escapeHtml(p).replace(
+        /\[(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*[,/]\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)*)\]/g,
+        (_, ts) => renderTimestampButtons(ts)
       );
       return `<p>${safe.replace(/\n/g, "<br/>")}</p>`;
     }).join("");
@@ -2444,12 +2570,24 @@ function renderFormattedTranscript(rawText) {
     const headHtml = (t.speaker || t.ts) ? `
       <div class="turn-head">
         ${t.speaker ? `<span class="spk-dot" style="background:${col};"></span><span class="spk-name">${escapeHtml(t.speaker)}</span>` : ""}
-        ${t.ts ? `<button class="ts-badge" onclick="jumpToTimestamp('${t.ts}')">${t.ts}</button>` : ""}
+        ${t.ts ? renderTimestampButtons(t.ts) : ""}
       </div>` : "";
     return `<div class="turn-block" ${t.ts ? `data-sec="${parseTS(t.ts)}"` : ""} ${t.speaker ? `style="border-left-color:${col}33;"` : ""}>${headHtml}<div class="turn-body">${parasHtml}</div></div>`;
   }).join("");
 
   return banner + `<div class="dialogue-stream">${bodyHtml}</div>`;
+}
+
+function renderTimestampButtons(raw) {
+  const items = String(raw || "").replace(/^\[|\]$/g, "").split(/\s*[,/]\s*/).map(s => s.trim()).filter(Boolean);
+  return items.map(item => {
+    const clean = item.replace(/^\[|\]$/g, "").trim();
+    const m = clean.match(/^(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[~–-]\s*(\d{1,2}:\d{2}(?::\d{2})?))?$/);
+    if (!m) return `[${escapeHtml(clean)}]`;
+    const startTs = m[1];
+    const label = m[2] ? `${m[1]}–${m[2]}` : m[1];
+    return `<button type="button" class="ts-badge" data-timestamp="${escapeHtml(startTs)}">${escapeHtml(label)}</button>`;
+  }).join(" ");
 }
 
 function noteAssetUrl(itemId, group, filename) {
@@ -2491,10 +2629,19 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     idx % 2 === 1 ? seg : seg.replace(/\*\*([^<*\n]+?)\*\*/g, "<strong>$1</strong>")
   ).join("");
   if (timeLinks) {
-    html = html.split(/(<code[\s\S]*?<\/code>|<pre[\s\S]*?<\/pre>)/gi).map((part, index) =>
-      index % 2 === 1 ? part : part.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
-        `<button class="ts-badge" data-timestamp="${ts}">${ts}</button>`)
-    ).join("");
+    const codeTsRe = /^(\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?\]?(?:\s*[,/]\s*)?)+$/;
+    const bracketTsRe = /\[(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*[,/]\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)*)\]/g;
+    html = html.split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/gi).map(seg => {
+      if (/^<pre[\s>]/i.test(seg)) return seg;
+      if (/^<code[\s>]/i.test(seg)) {
+        const inner = seg.replace(/^<code[^>]*>|<\/code>$/gi, "").trim();
+        return codeTsRe.test(inner) ? renderTimestampButtons(inner) : seg;
+      }
+      return seg.split(/(<[^>]+>)/g).map((part, idx) =>
+        idx % 2 === 1 ? part : part.replace(bracketTsRe, (_, ts) => renderTimestampButtons(ts))
+      ).join("");
+    }).join("");
+    html = html.replace(/(<\/button>)\s*[,/]\s*(<button type="button" class="ts-badge")/g, "$1 $2");
   }
   html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
   const options = { ADD_TAGS: ["details", "summary"], ADD_ATTR: ["open"] };
@@ -2703,13 +2850,15 @@ async function renderReaderContent() {
           block.trim() ? `<p>${escapeHtml(block)}</p>` : "").join("")}</div>`
       : `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId)}</div>`;
   } else if (state.activeView === "refined") {
-    bodyHtml = isGoogleMeet(d)
-      ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, "", Boolean(d.has_audio))}</div>`
-      : renderFormattedTranscript(currentMarkdownText());
+    const audioNotice = !d.has_audio
+      ? `<div class="audio-missing-note">${isGoogleMeet(d) ? "Google Meet 텍스트 전사 · 음성 파일 없음" : "음성 파일 없음 · 텍스트 전용 전사"}</div>`
+      : "";
+    bodyHtml = audioNotice + (isGoogleMeet(d)
+      ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, "", true)}</div>`
+      : renderFormattedTranscript(currentMarkdownText()));
   } else {
     const taskView = isGoogleMeetSourceView(d, state.activeView) ? "" : state.activeView;
-    const timeLinks = !isGoogleMeet(d) || Boolean(d.has_audio);
-    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, taskView, timeLinks)}</div>`;
+    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, taskView, true)}</div>`;
   }
 
   let html = headerHtml + `<div class="doc-content" tabindex="0" aria-label="노트 본문" aria-haspopup="menu">${bodyHtml}</div>`;
@@ -2834,7 +2983,7 @@ function renderSplitSource() {
       return;
     }
     box.innerHTML = isGoogleMeet(d)
-      ? `<div class="md-body">${formatEditorialMarkdown(d.refined_text || "", state.currentId, "", Boolean(d.has_audio))}</div>`
+      ? `<div class="md-body">${formatEditorialMarkdown(d.refined_text || "", state.currentId, "", true)}</div>`
       : renderFormattedTranscript(d.refined_text);
     enhanceInlineVisuals(box, "refined");
     renderMermaidBlocks(box);
@@ -2899,25 +3048,46 @@ function parseTS(ts) {
 function jumpToTimestamp(ts) {
   const sec = parseTS(ts);
   const player = document.getElementById("audioPlayer");
-  if (state.detail?.meta?.kind !== "transcript") return;
+  const kind = state.detail?.meta?.kind;
+  if (kind !== "transcript" && kind !== "study") return;
   const splitOpen = document.getElementById("workspaceBody").classList.contains("split");
-  if (!splitOpen && !selectView("refined") && !selectView("raw")) return;
+  if (!splitOpen) {
+    if (kind === "study") {
+      if (!selectView("raw")) return;
+    } else if (!selectView("refined") && !selectView("raw")) {
+      return;
+    }
+  }
   if (audioViewIsActive()) {
     if (player.readyState >= HTMLMediaElement.HAVE_METADATA) player.currentTime = sec;
     else state.pendingAudioSeek = sec;
     player.play().catch(() => {});
   }
   const scopeSelector = splitOpen ? "#splitContent" : "#readerCard";
+  document.querySelectorAll(`${scopeSelector} .pulse, ${scopeSelector} .ts-jump-pulse`).forEach(el => {
+    el.classList.remove("pulse", "ts-jump-pulse");
+  });
   const lines = Array.from(document.querySelectorAll(`${scopeSelector} .turn-block[data-sec]`));
   if (lines.length) {
     let best = lines[0], bestDiff = Infinity;
     for (const ln of lines) {
-      ln.classList.remove("pulse");
       const diff = Math.abs(Number(ln.dataset.sec || 0) - sec);
       if (diff < bestDiff) { bestDiff = diff; best = ln; }
     }
     best.classList.add("pulse");
     best.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  const badges = Array.from(document.querySelectorAll(`${scopeSelector} button.ts-badge[data-timestamp]`));
+  if (badges.length) {
+    let bestBtn = badges[0], bestDiff = Infinity;
+    for (const btn of badges) {
+      const diff = Math.abs(parseTS(btn.dataset.timestamp || "0:00") - sec);
+      if (diff < bestDiff) { bestDiff = diff; bestBtn = btn; }
+    }
+    const target = bestBtn.closest("p, li, tr, h2, h3, blockquote") || bestBtn;
+    target.classList.add("ts-jump-pulse");
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 }
 
@@ -2987,6 +3157,8 @@ function toggleZen() {
 }
 
 let tutorProfileRevision = 0;
+let tutorDefaultMode = "auto";
+let tutorModeUserOverrode = false;
 
 async function refreshTutorIdentity() {
   const revision = ++tutorProfileRevision;
@@ -2996,6 +3168,14 @@ async function refreshTutorIdentity() {
       const title = document.getElementById("chatTitle");
       title.textContent = profile.display_name;
       title.title = profile.display_name;
+      if (profile.default_mode === "auto" || profile.default_mode === "free") {
+        tutorDefaultMode = profile.default_mode;
+        const thread = state.tutorThread;
+        if (!tutorModeUserOverrode && thread && !thread.turns.length && thread.mode !== tutorDefaultMode) {
+          thread.mode = tutorDefaultMode;
+          if (state.chatOpen && state.chatAction !== "search") renderChatState();
+        }
+      }
     }
   } catch {
     // Keep the last successfully loaded name while the backend reconnects.
@@ -3032,9 +3212,15 @@ function updateChatViewport() {
   panel.toggleAttribute("data-keyboard", keyboard);
   trigger.toggleAttribute("data-keyboard", keyboard);
   if (keyboard) {
+    panel.style.setProperty("--chat-viewport-top", `${viewport.offsetTop}px`);
     panel.style.setProperty("--chat-keyboard-inset", `${inset}px`);
     panel.style.setProperty("--chat-visible-height", `${viewport.height}px`);
     trigger.style.setProperty("--chat-keyboard-inset", `${inset}px`);
+  } else {
+    panel.style.removeProperty("--chat-viewport-top");
+    panel.style.removeProperty("--chat-keyboard-inset");
+    panel.style.removeProperty("--chat-visible-height");
+    trigger.style.removeProperty("--chat-keyboard-inset");
   }
 }
 
@@ -3121,7 +3307,7 @@ function openChatSearch(query = "") {
 }
 
 function emptyTutorThread(target = null) {
-  return {target, session: null, clientId: null, initialQuote: "", turns: [], draft: "", quote: "", mode: "auto"};
+  return {target, session: null, clientId: null, initialQuote: "", turns: [], draft: "", quote: "", mode: tutorDefaultMode};
 }
 
 function emptySearchThread() {
@@ -3572,6 +3758,8 @@ async function openTemplatePicker() {
   choices.innerHTML = "<legend>템플릿 선택</legend>";
   document.getElementById("templateLevel").value = templateForView(state.activeView)?.difficulty || "standard";
   document.getElementById("templateVisual").value = "auto";
+  const customInput = document.getElementById("templateCustomInstruction");
+  if (customInput) customInput.value = "";
   updateTemplatePickerButton(form);
   status.textContent = "템플릿 불러오는 중…";
   dialog.showModal();
@@ -3667,7 +3855,10 @@ function submitTemplatePicker(form) {
   const dialog = form.closest("dialog");
   const difficulty = templateKey === "study_guide" ? data.get("difficulty") : "standard";
   const viewKey = templateTargetKey(templateKey, difficulty);
-  const action = { itemId: dialog.dataset.itemId, viewKey, payload: { template_key: templateKey, difficulty, visual: data.get("visual") }, kind: "generate" };
+  const customInstruction = String(data.get("custom_instruction") || "").trim();
+  const payload = { template_key: templateKey, difficulty, visual: data.get("visual") };
+  if (customInstruction) payload.custom_instruction = customInstruction;
+  const action = { itemId: dialog.dataset.itemId, viewKey, payload, kind: "generate" };
   if (Object.hasOwn(state.detail?.views || {}, viewKey)) return confirmViewChange(action, dialog);
   return startViewChangeFromForm(form, action);
 }
@@ -3711,22 +3902,39 @@ function updateViewMenuStatus(target, message = "") {
 }
 
 async function openViewTabMenu(viewKey, trigger, point = null) {
-  if (!state.currentId || !canDeleteView(viewKey)) return;
+  if (!state.currentId || !canOpenViewMenu(viewKey)) return;
   closeNoteMenu();
   closeViewTabMenu();
+  const deletable = canDeleteView(viewKey);
+  const watchNote = canRegenerateWatchNote(viewKey);
+  const refine = canRefineScript(viewKey);
+  const core = isGeneratedCoreView(viewKey);
   const target = {
-    itemId: state.currentId, viewKey, trigger, point, preferMore: trigger.hasAttribute("data-view-more"), payload: null,
+    itemId: state.currentId, viewKey, trigger, point, preferMore: trigger.hasAttribute("data-view-more"),
+    payload: watchNote ? {quality: "fast"} : core ? {template_key: viewKey, difficulty: "standard"} : null,
+    regenerateKind: watchNote ? "regenerate-watch-note" : refine ? "refine" : "generate",
   };
+  const ready = watchNote || refine || core;
   viewMenuTarget = target;
   trigger.setAttribute("aria-expanded", "true");
   const blocked = viewChangeBlockedByEdit(viewKey);
   const busy = pendingViewChanges.has(viewChangeKey(target.itemId, viewKey));
-  viewRegenerateButton.disabled = true;
-  viewDeleteButton.disabled = blocked || busy;
+  viewRegenerateButton.disabled = blocked || busy || !ready;
+  viewDeleteButton.hidden = !deletable;
+  viewDeleteButton.disabled = !deletable || blocked || busy;
   viewContextMenu.hidden = false;
-  updateViewMenuStatus(target, blocked ? "편집을 마친 뒤 이 탭을 변경하세요." : busy ? "이 탭을 갱신하는 중입니다." : "템플릿 확인 중…");
+  updateViewMenuStatus(
+    target,
+    blocked ? "편집을 마친 뒤 이 탭을 변경하세요."
+      : busy ? "이 탭을 갱신하는 중입니다."
+      : ready ? "" : "템플릿 확인 중…",
+  );
   viewContextMenu.focus({preventScroll: true});
-  if (viewDeleteButton.disabled) return;
+  if (blocked || busy) return;
+  if (ready) {
+    if (document.activeElement === viewContextMenu) viewRegenerateButton.focus({preventScroll: true});
+    return;
+  }
   try {
     const result = await reqJson("/api/templates");
     if (viewMenuTarget !== target) return;
@@ -3751,7 +3959,7 @@ function chooseViewMenuAction(kind) {
   confirmViewChange({ itemId, viewKey, kind, payload, reveal: false }, null, { itemId, viewKey, preferMore });
 }
 
-viewRegenerateButton.addEventListener("click", () => chooseViewMenuAction("generate"));
+viewRegenerateButton.addEventListener("click", () => chooseViewMenuAction(viewMenuTarget?.regenerateKind || "generate"));
 viewDeleteButton.addEventListener("click", () => chooseViewMenuAction("delete"));
 viewContextMenu.addEventListener("keydown", event => {
   if (event.key === "Escape" || event.key === "Tab") {
@@ -3763,7 +3971,7 @@ viewContextMenu.addEventListener("keydown", event => {
     return;
   }
   if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-  const options = [...viewContextMenu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+  const options = [...viewContextMenu.querySelectorAll('[role="menuitem"]:not(:disabled):not([hidden])')];
   if (!options.length) return;
   event.preventDefault();
   const index = options.indexOf(document.activeElement);
@@ -3784,7 +3992,12 @@ function confirmViewChange(action, origin = null, focusReturn = null) {
   if (state.currentId !== action.itemId || viewChangeBlockedByEdit(action.viewKey)) return;
   if (pendingViewChanges.has(viewChangeKey(action.itemId, action.viewKey))) return toast("이 탭을 갱신하는 중입니다.");
   const deleting = action.kind === "delete";
-  if (deleting ? !canDeleteView(action.viewKey) : !templateForView(action.viewKey)) return;
+  const watchNote = action.kind === "regenerate-watch-note";
+  const eligible = deleting ? canDeleteView(action.viewKey)
+    : watchNote ? canRegenerateWatchNote(action.viewKey)
+    : action.kind === "refine" ? canRefineScript(action.viewKey)
+    : isGeneratedCoreView(action.viewKey) || templateForView(action.viewKey);
+  if (!eligible) return;
   viewConfirmation = { action, origin, focusReturn, itemRequest: state.itemRequest };
   const label = deleting ? "탭 삭제" : "다시 생성";
   viewConfirmDialog.querySelector(".generation-status").textContent = "";
@@ -3792,7 +4005,15 @@ function confirmViewChange(action, origin = null, focusReturn = null) {
   const target = `‘${state.detail.meta.title || "현재 노트"}’의 ‘${viewLabel(action.viewKey)}’ 탭`;
   document.getElementById("viewConfirmMessage").textContent = deleting
     ? `${target}을 삭제할까요?`
-    : `${target}을 다시 생성하면 기존 내용이 바뀝니다.`;
+    : watchNote
+      ? `${target}을 Gemini로 다시 분석해 생성하면 기존 시청 노트가 바뀝니다.`
+      : `${target}을 다시 생성하면 기존 내용이 바뀝니다.`;
+  const qualityWrap = document.getElementById("viewConfirmWatchQuality");
+  const qualitySelect = document.getElementById("viewConfirmQualitySelect");
+  if (qualityWrap && qualitySelect) {
+    qualityWrap.hidden = !watchNote;
+    qualitySelect.value = action.payload?.quality === "hq" ? "hq" : "fast";
+  }
   document.getElementById("viewConfirmSubmit").textContent = label;
   viewConfirmDialog.returnValue = "";
   viewConfirmDialog.showModal();
@@ -3812,7 +4033,13 @@ viewConfirmDialog.addEventListener("close", () => {
 });
 document.getElementById("viewConfirmForm").addEventListener("submit", event => {
   event.preventDefault();
-  if (viewConfirmation) startViewChangeFromForm(event.currentTarget, viewConfirmation.action, viewConfirmation.origin);
+  if (!viewConfirmation) return;
+  const nextAction = { ...viewConfirmation.action };
+  if (nextAction.kind === "regenerate-watch-note") {
+    const quality = document.getElementById("viewConfirmQualitySelect")?.value === "hq" ? "hq" : "fast";
+    nextAction.payload = { quality };
+  }
+  startViewChangeFromForm(event.currentTarget, nextAction, viewConfirmation.origin);
 });
 
 async function startViewChangeFromForm(form, action, origin = null) {
@@ -3856,9 +4083,14 @@ async function runViewChange(action, accepted = () => {}) {
   if (state.currentId !== itemId || viewChangeBlockedByEdit(viewKey)) throw new Error("편집을 마친 뒤 현재 노트에서 다시 시도하세요.");
   if (pendingViewChanges.has(key)) throw new Error("이 탭을 갱신하는 중입니다.");
   if (kind === "delete" && !canDeleteView(viewKey)) throw new Error("이 탭은 삭제할 수 없습니다.");
-  if (kind === "generate" && !templateDefinition(payload.template_key)) throw new Error("연결된 템플릿을 찾을 수 없습니다.");
+  if (kind === "regenerate-watch-note" && !canRegenerateWatchNote(viewKey)) throw new Error("YouTube 학습 자료만 시청 노트를 다시 생성할 수 있습니다.");
+  if (kind === "refine" && !canRefineScript(viewKey)) throw new Error("정제할 스크립트 원문이 없습니다.");
+  if (kind === "generate" && !isGeneratedCoreView(viewKey) && !templateDefinition(payload?.template_key)) {
+    throw new Error("연결된 템플릿을 찾을 수 없습니다.");
+  }
   const initialRequest = state.itemRequest;
   const initialView = state.activeView;
+  const label = viewLabel(viewKey);
   const path = `/api/items/${encodeURIComponent(itemId)}`;
   pendingViewChanges.add(key);
   try {
@@ -3876,12 +4108,15 @@ async function runViewChange(action, accepted = () => {}) {
       }
       toast("탭을 삭제했습니다.");
     } else {
-      const endpoint = kind === "refine" ? "refine" : "generate";
+      const endpoint = kind === "refine" ? "refine" : kind === "regenerate-watch-note" ? "regenerate-watch-note" : "generate";
       const request = await reqJson(`${path}/${endpoint}`, {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload || {}),
       });
       accepted();
-      const result = await pollJob(request.job_id, kind === "refine" ? "스크립트 정제" : `${viewLabel(viewKey)} 생성`);
+      const pollLabel = kind === "refine" ? "스크립트 정제"
+        : kind === "regenerate-watch-note" ? "시청 노트 다시 생성"
+        : `${label} 생성`;
+      const result = await pollJob(request.job_id, pollLabel);
       if (result?.visual_warning) toast(`텍스트를 저장했습니다. ${result.visual_warning}`, 6000);
       preferred = result?.view_key || viewKey;
     }
@@ -3896,8 +4131,7 @@ async function runViewChange(action, accepted = () => {}) {
         if (Array.isArray(detail.deletable_views)) detail.deletable_views = detail.deletable_views.filter(k => k !== viewKey);
       }
       if (state.editMode) {
-        state.detail.views = detail.views;
-        state.detail.deletable_views = detail.deletable_views;
+        state.detail = detail;
         renderViewTabs();
         return;
       }
@@ -3920,7 +4154,7 @@ async function runViewChange(action, accepted = () => {}) {
 }
 
 function refineTranscript() {
-  if (!state.currentId || state.editMode || isGoogleMeet(state.detail)) return;
+  if (!state.currentId || !canRefineScript("refined")) return;
   runViewChange({ itemId: state.currentId, viewKey: "refined", kind: "refine" })
     .catch(error => toast(error.message, 6000));
 }
@@ -4937,7 +5171,10 @@ document.getElementById("chatMode").addEventListener("change", event => {
   if (event.target.value === "note-edit") {
     event.target.value = activeChatThread().mode;
     startTutorNoteEdit();
-  } else activeChatThread().mode = event.target.value;
+  } else {
+    tutorModeUserOverrode = true;
+    activeChatThread().mode = event.target.value;
+  }
 });
 document.getElementById("chatSearchCategory").addEventListener("change", event => { activeChatThread().category = event.target.value; });
 document.getElementById("chatMessages").addEventListener("click", event => {
@@ -5016,21 +5253,37 @@ async function triggerRagReindex() {
 
 // Settings
 const settingsSections = {
+  general: {label: "일반"},
+  glossary: {label: "사전"},
+  templates: {label: "템플릿"},
+  connections: {label: "AI 연결"},
+  integrations: {label: "외부 연동"},
+};
+const glossarySubSections = {
   terms: {label: "용어", fields: {term: "용어", domain: "분야", context: "사용 맥락"}},
   people: {label: "인물", fields: {name: "이름", role: "역할", org: "소속", aliases: "다른 이름", context: "관련 맥락"}},
   organizations: {label: "조직·제품", fields: {name: "이름", category: "업종·유형", aliases: "다른 표기", context: "관련 맥락"}},
   active_contexts: {label: "맥락", fields: {topic: "주제", who: "관련 인물", summary: "요약"}},
   corrections: {label: "발음 교정", fields: {wrong: "잘못 인식되는 표현", right: "바른 표기"}},
-  templates: {label: "템플릿"},
-  tutor: {label: "AI 튜터"},
-  connections: {label: "연결"},
-  mcp: {label: "외부 연결"},
-  meetings: {label: "회의 앱"},
-  search: {label: "검색·동기화"},
 };
-let activeSettings = "terms";
+let activeSettings = "general";
+let activeGlossarySection = "terms";
+let activeIntegrationTab = "meetings";
 let selectedGlossaryKey = null;
 let settingsLoad = 0;
+
+function resolveSettingsTarget(section) {
+  if (Object.hasOwn(glossarySubSections, section)) {
+    activeGlossarySection = section;
+    return "glossary";
+  }
+  if (section === "tutor" || section === "search") return "general";
+  if (section === "meetings" || section === "mcp") {
+    activeIntegrationTab = section;
+    return "integrations";
+  }
+  return Object.hasOwn(settingsSections, section) ? section : activeSettings;
+}
 
 async function settingsJson(url, opts = {}) {
   const readOnly = (opts.method || "GET") === "GET";
@@ -5064,9 +5317,10 @@ async function settingsJson(url, opts = {}) {
 }
 
 function openSettings(section = activeSettings) {
+  const targetSection = resolveSettingsTarget(section);
   const modal = document.getElementById("settingsModal");
   if (!modal.open) modal.showModal();
-  return showSettingsSection(Object.hasOwn(settingsSections, section) ? section : activeSettings);
+  return showSettingsSection(targetSection);
 }
 
 function settingsMessage(message, error = false, status = document.getElementById("settingsStatus")) {
@@ -5076,40 +5330,39 @@ function settingsMessage(message, error = false, status = document.getElementByI
 }
 
 async function showSettingsSection(section) {
+  const targetSection = resolveSettingsTarget(section);
   const request = ++settingsLoad;
-  activeSettings = section;
+  activeSettings = targetSection;
   document.getElementById("settingsNavigation").innerHTML = Object.entries(settingsSections).map(([key, def]) => `
-    <button type="button" data-settings="${key}" ${key === section ? 'aria-current="true"' : ""}>${def.label}</button>`).join("");
+    <button type="button" data-settings="${key}" ${key === targetSection ? 'aria-current="true"' : ""}>${def.label}</button>`).join("");
   const card = document.getElementById("settingsContent");
   resetConnectionRequests(card);
   card.scrollTop = 0;
-  if (section === "search") {
-    renderSearchSettings();
-    return Promise.all([refreshSearchStatus(), refreshWorkspacePreferences()]);
-  }
   card.innerHTML = '<p role="status">설정을 불러오는 중…</p>';
   try {
-    if (section === "tutor") {
-      const profile = await settingsJson("/api/settings/tutor");
-      if (request === settingsLoad) renderTutorSettings(card, profile);
+    if (targetSection === "general") {
+      const [profile, prefs, tplData, connData] = await Promise.all([
+        settingsJson("/api/settings/tutor"),
+        settingsJson("/api/settings/preferences"),
+        settingsJson("/api/templates"),
+        settingsJson("/api/settings/connections").catch(() => null),
+      ]);
+      if (request !== settingsLoad) return;
+      state.templates = tplData.templates;
+      renderGeneralSettings(card, profile, prefs, connData);
+      refreshSearchStatus();
       return;
     }
-    if (section === "connections") {
+    if (targetSection === "connections") {
       const connections = await settingsJson("/api/settings/connections");
       if (request === settingsLoad) renderConnectionSettings(card, connections);
       return;
     }
-    if (section === "mcp") {
-      const {connections} = await settingsJson("/api/settings/mcp");
-      if (request === settingsLoad) renderMcpSettings(card, connections);
+    if (targetSection === "integrations") {
+      await renderIntegrationsSettings(card, request);
       return;
     }
-    if (section === "meetings") {
-      const data = await settingsJson("/api/settings/meeting-connectors");
-      if (request === settingsLoad) renderMeetingSettings(card, data);
-      return;
-    }
-    if (section === "templates") {
+    if (targetSection === "templates") {
       const data = await settingsJson("/api/templates");
       if (request !== settingsLoad) return;
       state.templates = data.templates;
@@ -5123,7 +5376,7 @@ async function showSettingsSection(section) {
   } catch (error) {
     if (request !== settingsLoad) return;
     card.innerHTML = `<p role="alert">${escapeHtml(error.message)}</p><button type="button" class="btn btn-sm" id="settingsRetry">다시 불러오기</button>`;
-    card.querySelector("#settingsRetry").onclick = () => showSettingsSection(section);
+    card.querySelector("#settingsRetry").onclick = () => showSettingsSection(targetSection);
   }
 }
 
@@ -5143,7 +5396,7 @@ const mcpSettingsPath = "/api/settings/mcp";
 function renderMcpSettings(card, connections) {
   card.innerHTML = `<section data-mcp-settings aria-labelledby="mcpHeading">
     <div class="settings-pane-heading">
-      <h3 id="mcpHeading">MCP 연결</h3>
+      <h3 id="mcpHeading">MCP 도구</h3>
       <button type="button" class="btn btn-primary btn-sm" id="mcpAdd">연결 추가</button>
     </div>
     <p class="settings-note">MCP 서버를 등록하고 제공하는 도구 목록을 확인할 수 있습니다.</p>
@@ -5426,13 +5679,46 @@ function meetingLastResult(last, timezone) {
   return [date, detail].filter(Boolean).join(" · ");
 }
 
-function renderMeetingSettings(card, data) {
+function renderGoogleMeetCardMarkup(connData) {
+  const syncGroup = connectionGroups.find(g => g.key === "sync");
+  const meetFields = (syncGroup?.fields || []).filter(([key]) => key !== "NOTES_DESK_JEV");
+  const composioGroup = connectionGroups.find(g => g.key === "composio");
+  return `<article class="meeting-app" data-google-meet-card aria-labelledby="meeting-google-meet">
+    <div class="meeting-app-header">
+      <h4 id="meeting-google-meet">Google Meet</h4>
+      <span class="settings-note">Google Workspace · Composio</span>
+    </div>
+    <p class="settings-note meeting-app-status">Google Meet 회의록과 스크립트를 전사 탭으로 가져옵니다.</p>
+    <details class="meeting-app-editor">
+      <summary>동기화 설정</summary>
+      <form id="googleMeetSettingsForm" autocomplete="off">
+        <div class="settings-editor-grid">${meetFields.map(field => connectionFieldMarkup(field, connData)).join("")}</div>
+        ${composioGroup ? `<details class="connection-group">
+          <summary>${composioGroup.title}</summary>
+          ${composioGroup.hint ? `<p class="form-note">${composioGroup.hint}</p>` : ""}
+          <div class="settings-editor-grid connection-fields">
+            ${composioGroup.fields.map(field => connectionFieldMarkup(field, connData)).join("")}
+          </div>
+        </details>` : ""}
+        <p class="connection-test-status" id="googleMeetStatus" role="status" aria-live="polite"></p>
+        <div class="connection-actions">
+          <button type="submit" class="btn btn-primary btn-sm">저장</button>
+        </div>
+      </form>
+    </details>
+  </article>`;
+}
+
+function renderMeetingSettings(card, data, connData = null) {
   const timezones = [...new Set(["Asia/Seoul", "Asia/Tokyo", "UTC", ...(Intl.supportedValuesOf?.("timeZone") || [])])];
   card.innerHTML = `<section data-meeting-settings aria-labelledby="meetingHeading">
     <div class="settings-pane-heading"><h3 id="meetingHeading">회의 앱</h3></div>
     <p class="settings-note">새 회의만 전사 탭으로 가져옵니다.</p>
     <datalist id="meetingTimezones">${timezones.map(zone => `<option value="${escapeHtml(zone)}">`).join("")}</datalist>
-    <div class="meeting-apps">${Object.entries(meetingProviders).map(([provider, info]) => meetingAppMarkup(provider, info)).join("")}</div>
+    <div class="meeting-apps">
+      ${Object.entries(meetingProviders).map(([provider, info]) => meetingAppMarkup(provider, info)).join("")}
+      ${connData ? renderGoogleMeetCardMarkup(connData) : ""}
+    </div>
   </section>`;
   const panel = card.querySelector("[data-meeting-settings]");
   const modal = document.getElementById("settingsModal");
@@ -5611,48 +5897,81 @@ function renderMeetingSettings(card, data) {
     };
     paint(true);
   }
+
+  const gmeetForm = panel.querySelector("#googleMeetSettingsForm");
+  if (gmeetForm && connData) {
+    const gmeetStatus = panel.querySelector("#googleMeetStatus");
+    for (const clear of gmeetForm.querySelectorAll("[data-connection-clear]")) {
+      clear.addEventListener("change", () => {
+        const input = gmeetForm.elements[clear.dataset.connectionClear];
+        if (input) {
+          input.disabled = clear.checked;
+          if (clear.checked) input.value = "";
+        }
+      });
+    }
+    gmeetForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (gmeetForm.dataset.saving) return;
+      const values = {};
+      const clear = [...gmeetForm.querySelectorAll("[data-connection-clear]:checked")].map(input => input.dataset.connectionClear);
+      for (const input of gmeetForm.querySelectorAll("[name]")) {
+        if (input.matches(":disabled")) continue;
+        const val = input.value.trim();
+        if (input.hasAttribute("data-connection-secret")) {
+          if (val) values[input.name] = val;
+        } else if (val !== String(connData.values?.[input.name] ?? "")) {
+          if (!val && optionalConnectionFields.has(input.name)) clear.push(input.name);
+          else values[input.name] = val;
+        }
+      }
+      if (!Object.keys(values).length && !clear.length) {
+        settingsMessage("변경 사항이 없습니다.", false, gmeetStatus);
+        return;
+      }
+      gmeetForm.dataset.saving = "true";
+      settingsMessage("저장 중…", false, gmeetStatus);
+      try {
+        const saved = await settingsJson("/api/settings/connections", {
+          method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({values, clear}),
+        });
+        if (!current()) return;
+        connData = saved;
+        settingsMessage("Google Meet 설정을 저장했습니다.", false, gmeetStatus);
+      } catch (error) {
+        if (current()) settingsMessage(error.message, true, gmeetStatus);
+      } finally {
+        delete gmeetForm.dataset.saving;
+      }
+    });
+  }
 }
 
-function renderTutorSettings(card, profile) {
-  card.innerHTML = `
-    <div class="settings-pane-heading">
-      <h3>AI 튜터</h3>
-      <button type="button" class="btn btn-sm" id="tutorConnectionsBtn">연결 설정</button>
+async function renderIntegrationsSettings(card, request) {
+  card.innerHTML = `<div class="settings-pane-heading"><h3>외부 연동</h3></div>
+    <div class="settings-subtabs" role="tablist" aria-label="외부 연동 항목">
+      <button type="button" role="tab" data-integration-tab="meetings" aria-selected="${activeIntegrationTab === "meetings" ? "true" : "false"}">회의 앱</button>
+      <button type="button" role="tab" data-integration-tab="mcp" aria-selected="${activeIntegrationTab === "mcp" ? "true" : "false"}">MCP 도구</button>
     </div>
-    <div class="field tutor-connection-field">
-      <label for="tutorBackend">답변을 생성할 서비스</label>
-      <select id="tutorBackend">
-        <option value="model">일반 모델 API</option>
-        <option value="hermes" ${profile.hermes_available ? "" : "disabled"}>Hermes${profile.hermes_name === "Hermes" ? "" : " · " + escapeHtml(profile.hermes_name)}</option>
-      </select>
-      <p class="form-note">${profile.hermes_available
-        ? "다음 질문과 최근 대화가 선택한 서비스로 전달됩니다."
-        : "Hermes를 사용하려면 서버의 게이트웨이 연결과 로그인 계정 설정을 확인하세요."}</p>
-      <p role="status" class="form-note" id="tutorSettingsStatus"></p>
-    </div>`;
-  const select = card.querySelector("#tutorBackend");
-  const status = card.querySelector("#tutorSettingsStatus");
-  card.querySelector("#tutorConnectionsBtn").onclick = () => showSettingsSection("connections");
-  select.value = profile.backend;
-  select.onchange = async () => {
-    select.disabled = true;
-    status.textContent = "저장 중…";
-    try {
-      const saved = await settingsJson("/api/settings/tutor", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({backend: select.value})});
-      ++tutorProfileRevision;
-      const title = document.getElementById("chatTitle");
-      title.textContent = saved.display_name;
-      title.title = saved.display_name;
-      profile = saved;
-      settingsMessage("저장했습니다.", false, status);
-    } catch (error) {
-      select.value = profile.backend;
-      settingsMessage(error.message, true, status);
-    } finally {
-      select.disabled = false;
-    }
-  };
+    <div id="integrationBody"><p role="status">설정을 불러오는 중…</p></div>`;
+  const body = card.querySelector("#integrationBody");
+  for (const btn of card.querySelectorAll("[data-integration-tab]")) {
+    btn.onclick = () => {
+      if (btn.dataset.integrationTab === activeIntegrationTab) return;
+      activeIntegrationTab = btn.dataset.integrationTab;
+      showSettingsSection("integrations");
+    };
+  }
+  if (activeIntegrationTab === "mcp") {
+    const {connections} = await settingsJson("/api/settings/mcp");
+    if (request === settingsLoad) renderMcpSettings(body, connections);
+    return;
+  }
+  const [meetingData, connData] = await Promise.all([
+    settingsJson("/api/settings/meeting-connectors"),
+    settingsJson("/api/settings/connections").catch(() => null),
+  ]);
+  if (request === settingsLoad) renderMeetingSettings(body, meetingData, connData);
 }
 
 const connectionGroups = [
@@ -5781,8 +6100,10 @@ function connectionPrimaryMarkup({key, title, fields}, active, data) {
   </fieldset>`;
 }
 
+const connectionSettingGroups = new Set(["model", "hermes", "embedding", "transcription"]);
+
 function connectionAdvancedMarkup(data) {
-  const groups = connectionGroups.map(group => primaryConnectionFields[group.key] ? {
+  const groups = connectionGroups.filter(({key}) => connectionSettingGroups.has(key)).map(group => primaryConnectionFields[group.key] ? {
     ...group,
     title: group.key === "model" ? "용도별 일반 모델" : "Hermes 추가 설정",
     fields: group.fields.filter(([key]) => !primaryConnectionFields[group.key].includes(key)),
@@ -6012,7 +6333,7 @@ function renderConnectionSettings(card, data) {
   resetConnectionRequests(card);
   const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
   card.innerHTML = `
-    <div class="settings-pane-heading"><h3>연결</h3></div>
+    <div class="settings-pane-heading"><h3>AI 연결</h3></div>
     <form class="settings-editor" id="connectionSettingsForm" autocomplete="off">
       <div class="field">
         <label for="connectionTutorBackend">AI 튜터 기본 제공자</label>
@@ -6117,7 +6438,7 @@ document.getElementById("settingsModal").addEventListener("close", event => {
 });
 
 function glossaryRows() {
-  return state.glossary.settings?.[activeSettings] || [];
+  return state.glossary.settings?.[activeGlossarySection] || [];
 }
 
 const settingsBackButton = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>';
@@ -6139,16 +6460,20 @@ function confirmSettingsDeletion(name) {
 }
 
 function glossaryEntryName(row) {
-  const {fields} = settingsSections[activeSettings];
-  return activeSettings === "corrections" ? `${row.wrong} → ${row.right}` : row[Object.keys(fields)[0]];
+  const {fields} = glossarySubSections[activeGlossarySection];
+  return activeGlossarySection === "corrections" ? `${row.wrong} → ${row.right}` : row[Object.keys(fields)[0]];
 }
 
 function renderGlossarySettings() {
   const card = document.getElementById("settingsContent");
-  const {label} = settingsSections[activeSettings];
+  const {label} = glossarySubSections[activeGlossarySection];
   selectedGlossaryKey = null;
+  const subtabs = Object.entries(glossarySubSections).map(([key, def]) =>
+    `<button type="button" role="tab" data-glossary-tab="${key}" aria-selected="${key === activeGlossarySection ? "true" : "false"}">${def.label}</button>`
+  ).join("");
   card.innerHTML = `
     <div class="settings-browse-header">
+      <div class="settings-subtabs" role="tablist" aria-label="개인 사전 분류">${subtabs}</div>
       <div class="settings-pane-heading">
         <h3>${label}</h3>
         <button type="button" class="btn btn-primary btn-sm" id="glossaryNew" ${showDeletedGlossary ? "hidden" : ""}>+ 항목 추가</button>
@@ -6161,6 +6486,17 @@ function renderGlossarySettings() {
       ${settingsStatusMarkup}
     </div>
     <div class="settings-list" id="glossaryList" aria-label="${label} 목록"></div>`;
+  for (const tab of card.querySelectorAll("[data-glossary-tab]")) {
+    tab.onclick = () => {
+      if (tab.dataset.glossaryTab === activeGlossarySection) return;
+      activeGlossarySection = tab.dataset.glossaryTab;
+      selectedGlossaryKey = null;
+      glossaryQuery = "";
+      glossaryScroll = 0;
+      showDeletedGlossary = false;
+      renderGlossarySettings();
+    };
+  }
   card.querySelector("#glossaryFilter").oninput = event => {
     glossaryQuery = event.target.value;
     renderGlossaryList();
@@ -6190,7 +6526,7 @@ function renderGlossarySettings() {
 }
 
 function renderGlossaryList() {
-  const {fields} = settingsSections[activeSettings];
+  const {fields} = glossarySubSections[activeGlossarySection];
   const filter = glossaryQuery.trim().toLocaleLowerCase();
   const rows = glossaryRows()
     .filter(row => Boolean(row.hidden) === showDeletedGlossary)
@@ -6200,7 +6536,7 @@ function renderGlossaryList() {
     const title = escapeHtml(glossaryEntryName(row));
     const key = escapeHtml(row.key);
     const verb = row.hidden ? "복원" : "삭제";
-    const description = {terms: row.domain, people: [row.role, row.org].filter(Boolean).join(" · "), organizations: row.category, active_contexts: row.who}[activeSettings];
+    const description = {terms: row.domain, people: [row.role, row.org].filter(Boolean).join(" · "), organizations: row.category, active_contexts: row.who}[activeGlossarySection];
     return `<div class="settings-list-row">
       <button type="button" class="settings-row-open" data-glossary-key="${key}">
         <span><strong>${title}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</span>
@@ -6220,7 +6556,7 @@ function selectGlossaryEntry(key) {
 
 function renderGlossaryEntry() {
   const area = document.getElementById("settingsContent");
-  const {fields, label} = settingsSections[activeSettings];
+  const {fields, label} = glossarySubSections[activeGlossarySection];
   const row = glossaryRows().find(entry => entry.key === selectedGlossaryKey);
   const groups = Object.entries(fields);
   const extra = groups.filter(([field]) => field === "aliases" || field === "context");
@@ -6302,7 +6638,7 @@ async function changeGlossaryVisibility(button, action, key) {
 }
 
 async function saveGlossaryEntry(source, action, changes, key) {
-  const section = activeSettings;
+  const section = activeGlossarySection;
   const request = settingsLoad;
   const isEditor = source instanceof HTMLFormElement;
   const controls = (isEditor ? [...source.elements] : [source]).map(control => [control, control.disabled]);
@@ -6336,10 +6672,48 @@ async function saveGlossaryEntry(source, action, changes, key) {
   }
 }
 
-function renderTemplateSettings(editKey = null) {
+function renderBuiltinTemplatePreview(groupKey, tplKey) {
+  const card = document.getElementById("settingsContent");
+  const entry = state.templates[groupKey]?.[tplKey];
+  if (!entry) return renderTemplateSettings();
+  const groupLabel = groupKey === "transcript" ? "전사" : "자료";
+  card.innerHTML = `
+    <button type="button" class="btn btn-sm settings-back" id="builtinTemplateBack">${settingsBackButton}목록으로</button>
+    <div class="settings-pane-heading">
+      <div><h3>${escapeHtml(entry.name || tplKey)}</h3><p class="settings-note">${groupLabel} 기본 템플릿 · ${escapeHtml(entry.description || "")}</p></div>
+      <button type="button" class="btn btn-primary btn-sm" id="builtinTemplateFork">복제해서 내 템플릿 만들기</button>
+    </div>
+    <div class="template-builtin-preview">${escapeHtml(entry.prompt || "")}</div>`;
+  card.scrollTop = 0;
+  card.querySelector("#builtinTemplateBack").onclick = () => renderTemplateSettings();
+  card.querySelector("#builtinTemplateFork").onclick = () => {
+    const baseKey = `${tplKey}_custom`.slice(0, 40);
+    let uniqueKey = baseKey;
+    let seq = 2;
+    while (Object.values(state.templates).some(group => Object.hasOwn(group || {}, uniqueKey))) {
+      uniqueKey = `${baseKey}_${seq++}`;
+    }
+    renderTemplateSettings("", {
+      key: uniqueKey,
+      name: `${entry.name || tplKey} (맞춤)`,
+      target: groupKey === "transcript" ? "transcript" : "study",
+      description: entry.description || "",
+      prompt: entry.prompt || "",
+    });
+  };
+}
+
+function renderTemplateSettings(editKey = null, forkDraft = null) {
   const card = document.getElementById("settingsContent");
   const templates = Object.entries(state.templates.custom || {});
   if (editKey === null) {
+    const builtinList = (groupKey, groupLabel) => Object.entries(state.templates[groupKey] || {}).map(([key, entry]) => `
+      <div class="settings-list-row">
+        <button type="button" class="settings-row-open" data-builtin-group="${groupKey}" data-builtin-key="${escapeHtml(key)}">
+          <span><strong>${escapeHtml(entry.name || key)}</strong><small>${escapeHtml(entry.picker_hint || entry.description || "")}</small></span>
+          <small>${groupLabel}</small>${settingsNextIcon}
+        </button>
+      </div>`).join("");
     card.innerHTML = `
       <div class="settings-pane-heading">
         <h3>맞춤 템플릿</h3>
@@ -6350,12 +6724,19 @@ function renderTemplateSettings(editKey = null) {
         ${templates.length ? templates.map(([key, entry]) => `
           <div class="settings-list-row">
             <button type="button" class="settings-row-open settings-template-item" data-template-edit="${escapeHtml(key)}">
-              <span><strong>${escapeHtml(entry.name)}</strong></span>${settingsNextIcon}
+              <span><strong>${escapeHtml(entry.name)}</strong><small>${entry.target === "transcript" ? "전사" : entry.target === "study" ? "자료" : "공통"}</small></span>${settingsNextIcon}
             </button>
             <button type="button" class="settings-row-action settings-danger" data-template-delete="${escapeHtml(key)}"
               aria-label="${escapeHtml(entry.name)} 삭제">삭제</button>
-          </div>`).join("") : '<p class="settings-empty">아직 등록된 템플릿이 없습니다.</p>'}
-      </div>`;
+          </div>`).join("") : '<p class="settings-empty">아직 등록된 맞춤 템플릿이 없습니다.</p>'}
+      </div>
+      <details class="template-builtin-group">
+        <summary>기본 템플릿 보기·복제 (${Object.keys(state.templates.transcript || {}).length + Object.keys(state.templates.study || {}).length}종)</summary>
+        <div class="settings-list" style="margin-top:10px;" aria-label="기본 템플릿 목록">
+          ${builtinList("transcript", "전사")}
+          ${builtinList("study", "자료")}
+        </div>
+      </details>`;
     card.querySelector("#settingsTemplateNew").onclick = () => renderTemplateSettings("");
     card.querySelectorAll("[data-template-edit]").forEach(button => {
       button.onclick = () => renderTemplateSettings(button.dataset.templateEdit);
@@ -6363,21 +6744,45 @@ function renderTemplateSettings(editKey = null) {
     card.querySelectorAll("[data-template-delete]").forEach(button => {
       button.onclick = () => deleteCustomTpl(button.dataset.templateDelete, button);
     });
+    card.querySelectorAll("[data-builtin-key]").forEach(button => {
+      button.onclick = () => renderBuiltinTemplatePreview(button.dataset.builtinGroup, button.dataset.builtinKey);
+    });
     return;
   }
 
   const template = state.templates.custom[editKey];
+  const directPrompt = Boolean(template || forkDraft);
+  const initialKey = forkDraft ? forkDraft.key : editKey;
+  const initialName = template?.name || forkDraft?.name || "";
+  const initialTarget = template?.target || forkDraft?.target || "both";
+  const initialPrompt = template?.prompt || forkDraft?.prompt || "";
   card.innerHTML = `
     <button type="button" class="btn btn-sm settings-back" id="settingsTemplateBack">${settingsBackButton}목록으로</button>
-    <div class="settings-pane-heading"><h3 tabindex="-1">템플릿 ${template ? "편집" : "추가"}</h3></div>
+    <div class="settings-pane-heading"><h3 tabindex="-1">템플릿 ${template ? "편집" : forkDraft ? "복제 추가" : "추가"}</h3></div>
     <form id="settingsTemplateForm" class="settings-editor">
       <div class="settings-editor-grid">
-        <div class="field"><label for="ctName">템플릿 이름</label><input id="ctName" value="${escapeHtml(template?.name || "")}" placeholder="예: 회의 한눈에 보기" required/></div>
-        <div class="field"><label for="ctKey">템플릿 ID</label><input id="ctKey" value="${escapeHtml(editKey)}" ${template ? "readonly" : 'placeholder="예: meeting_brief" required'}/></div>
+        <div class="field"><label for="ctName">템플릿 이름</label><input id="ctName" value="${escapeHtml(initialName)}" placeholder="예: 회의 한눈에 보기" required/></div>
+        <div class="field"><label for="ctKey">템플릿 ID</label><input id="ctKey" value="${escapeHtml(initialKey)}" ${template ? "readonly" : 'placeholder="예: meeting_brief" required'}/></div>
+        <div class="field"><label for="ctTarget">적용 대상</label>
+          <select id="ctTarget">
+            <option value="both" ${initialTarget === "both" ? "selected" : ""}>공통 (전사 · 자료)</option>
+            <option value="transcript" ${initialTarget === "transcript" ? "selected" : ""}>전사 전용</option>
+            <option value="study" ${initialTarget === "study" ? "selected" : ""}>자료 전용</option>
+          </select>
+        </div>
       </div>
-      ${template ? `<div class="field"><label for="ctPrompt">작성 지시</label><textarea id="ctPrompt" rows="7" required>${escapeHtml(template.prompt || "")}</textarea></div>` : `
+      ${template ? "" : `<div class="settings-subtabs" role="tablist" aria-label="작성 방식">
+        <button type="button" role="tab" id="ctModeSections" aria-selected="${directPrompt ? "false" : "true"}">섹션으로 구성</button>
+        <button type="button" role="tab" id="ctModePrompt" aria-selected="${directPrompt ? "true" : "false"}">작성 지시 직접 쓰기</button>
+      </div>`}
+      <div id="ctSectionWrap" ${directPrompt ? "hidden" : ""}>
         <div id="ctSections"></div>
-        <p><button type="button" class="btn btn-sm" onclick="addSectionRow()">+ 섹션 추가</button></p>`}
+        <p><button type="button" class="btn btn-sm" onclick="addSectionRow()">+ 섹션 추가</button></p>
+      </div>
+      <div class="field" id="ctPromptWrap" ${directPrompt ? "" : "hidden"}>
+        <label for="ctPrompt">작성 지시</label>
+        <textarea id="ctPrompt" rows="8" ${directPrompt ? "required" : ""}>${escapeHtml(initialPrompt)}</textarea>
+      </div>
       <div class="settings-footer">
         ${settingsStatusMarkup}
         ${template ? '<button type="button" class="btn btn-sm settings-danger" id="settingsTemplateDelete">삭제</button>' : ""}
@@ -6396,6 +6801,20 @@ function renderTemplateSettings(editKey = null) {
   } else {
     addSectionRow("핵심 인사이트", "bullet");
     addSectionRow("실행 액션", "action");
+    const secTab = card.querySelector("#ctModeSections");
+    const prTab = card.querySelector("#ctModePrompt");
+    const secWrap = card.querySelector("#ctSectionWrap");
+    const prWrap = card.querySelector("#ctPromptWrap");
+    const promptArea = card.querySelector("#ctPrompt");
+    const setPromptMode = usePrompt => {
+      secTab.setAttribute("aria-selected", String(!usePrompt));
+      prTab.setAttribute("aria-selected", String(usePrompt));
+      secWrap.hidden = usePrompt;
+      prWrap.hidden = !usePrompt;
+      promptArea.required = usePrompt;
+    };
+    secTab.onclick = () => setPromptMode(false);
+    prTab.onclick = () => setPromptMode(true);
   }
   card.querySelector(template ? "h3" : "#ctName").focus({preventScroll: true});
 }
@@ -6406,87 +6825,196 @@ function returnToTemplateList(key) {
   (row || document.getElementById("settingsTemplateNew")).focus();
 }
 
-function renderSearchSettings() {
-  document.getElementById("settingsContent").innerHTML = `
-    <div class="settings-pane-heading"><h3>검색·동기화</h3></div>
-    <div class="settings-task-list">
-      <div class="settings-task">
-        <div><h4>검색 색인</h4><div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
-        <p class="settings-status" role="status" aria-live="polite"></p></div>
-        <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
-      </div>
-      <div class="settings-task">
-        <div><h4>Obsidian 볼트</h4><p class="settings-note">볼트의 문서와 전사본을 가져옵니다.</p>
-        <p class="settings-status" role="status" aria-live="polite"></p></div>
-        <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
-      </div>
-      <div class="settings-task">
-        <div><h4>사전 학습</h4><p class="settings-note">노트에서 새 인물과 용어를 찾아 사전에 추가합니다.</p>
-        <p class="settings-status" role="status" aria-live="polite"></p></div>
-        <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
-      </div>
-      <div class="settings-task">
-        <div>
-          <h4><label for="recommendRecordingTemplate">새 녹음에 추천 템플릿 추가</label></h4>
-          <p class="settings-note" id="recommendRecordingDescription">녹음 분류에 맞는 보조 탭 하나를 자동으로 만듭니다.</p>
-          <p class="settings-status" id="workspacePreferenceStatus" role="status"></p>
-          <button type="button" class="btn btn-sm" id="workspacePreferenceRetry" onclick="refreshWorkspacePreferences()" hidden>다시 시도</button>
-        </div>
-        <input type="checkbox" id="recommendRecordingTemplate" aria-describedby="recommendRecordingDescription" disabled>
-      </div>
-    </div>`;
-  document.getElementById("recommendRecordingTemplate").onchange = saveWorkspacePreferences;
-}
-
-let workspacePreferenceSave = null;
-
-async function refreshWorkspacePreferences() {
-  const checkbox = document.getElementById("recommendRecordingTemplate");
-  if (!checkbox) return;
-  const status = document.getElementById("workspacePreferenceStatus");
-  const retry = document.getElementById("workspacePreferenceRetry");
-  checkbox.disabled = true;
-  retry.hidden = true;
-  settingsMessage("설정을 불러오는 중…", false, status);
-  try {
-    if (workspacePreferenceSave) await workspacePreferenceSave.catch(() => {});
-    const data = await settingsJson("/api/settings/preferences");
-    if (!checkbox.isConnected) return;
-    checkbox.checked = data.recommend_recording_template === true;
-    checkbox.disabled = false;
-    settingsMessage("", false, status);
-  } catch (error) {
-    if (!checkbox.isConnected) return;
-    settingsMessage(error.message, true, status);
-    retry.hidden = false;
+function templateDefaultChoices(groupKey, selectedList) {
+  const selected = new Set(selectedList || []);
+  const options = new Map();
+  for (const [k, def] of Object.entries(state.templates.study || {})) options.set(k, def.name || k);
+  for (const [k, def] of Object.entries(state.templates.custom || {})) {
+    if (def.target === "study" || def.target === "both") options.set(k, def.name || k);
   }
+  return [...options.entries()].map(([k, label]) =>
+    `<label><input type="checkbox" data-default-group="${groupKey}" value="${escapeHtml(k)}" ${selected.has(k) ? "checked" : ""}/>${escapeHtml(label)}</label>`
+  ).join("");
 }
 
-async function saveWorkspacePreferences(event) {
-  const checkbox = event.currentTarget;
-  if (workspacePreferenceSave) return;
-  const status = document.getElementById("workspacePreferenceStatus");
-  const retry = document.getElementById("workspacePreferenceRetry");
-  const enabled = checkbox.checked;
-  checkbox.disabled = true;
-  settingsMessage("저장 중…", false, status);
-  workspacePreferenceSave = settingsJson("/api/settings/preferences", {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({recommend_recording_template: enabled}),
-  });
-  try {
-    const data = await workspacePreferenceSave;
-    if (!checkbox.isConnected) return;
-    checkbox.checked = data.recommend_recording_template === true;
-    checkbox.disabled = false;
-    settingsMessage("저장했습니다.", false, status);
-  } catch (error) {
-    if (!checkbox.isConnected) return;
-    checkbox.checked = !enabled;
-    settingsMessage(error.message, true, status);
-    retry.hidden = false;
-  } finally {
-    workspacePreferenceSave = null;
+function renderGeneralSettings(card, profile, prefs, connData) {
+  const jevEnabled = connData?.values?.NOTES_DESK_JEV === "1";
+  card.innerHTML = `
+    <div class="settings-pane-heading"><h3>일반</h3></div>
+
+    <section class="settings-group-card" aria-labelledby="genTutorHeading">
+      <div class="settings-pane-heading" style="margin-bottom:10px;">
+        <h4 id="genTutorHeading" style="margin:0;">AI 튜터</h4>
+        <button type="button" class="btn btn-sm" id="tutorConnectionsBtn">AI 연결 설정</button>
+      </div>
+      <div class="settings-editor-grid">
+        <div class="field">
+          <label for="tutorBackend">답변 서비스</label>
+          <select id="tutorBackend">
+            <option value="model">일반 모델 API</option>
+            <option value="hermes" ${profile.hermes_available ? "" : "disabled"}>Hermes${profile.hermes_name === "Hermes" ? "" : " · " + escapeHtml(profile.hermes_name)}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="tutorDefaultMode">기본 질문 모드</label>
+          <select id="tutorDefaultMode">
+            <option value="auto">자동 (일반)</option>
+            <option value="free">상세 설명</option>
+          </select>
+        </div>
+      </div>
+      <p class="form-note" style="margin-top:8px;">${profile.hermes_available
+        ? "설정은 다음 질문과 새 대화부터 즉시 적용됩니다."
+        : "Hermes를 사용하려면 서버 게이트웨이 연결과 로그인 계정 설정을 확인하세요."}</p>
+      <p role="status" class="settings-status" id="tutorSettingsStatus" aria-live="polite"></p>
+    </section>
+
+    <section class="settings-group-card" aria-labelledby="genDefaultsHeading">
+      <h4 id="genDefaultsHeading">자동 생성 기본값</h4>
+      <label class="settings-toggle-row">
+        <input type="checkbox" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
+        <span><strong>새 녹음에 추천 템플릿 추가</strong><br/><span class="settings-note">녹음 분류에 맞는 보조 탭 하나를 자동으로 만듭니다.</span></span>
+      </label>
+      <div class="template-defaults-grid">
+        <div>
+          <strong style="font-size:var(--text-sm);">YouTube 기본 템플릿</strong>
+          <div class="template-defaults-checks">${templateDefaultChoices("default_youtube_templates", prefs.default_youtube_templates)}</div>
+        </div>
+        <div>
+          <strong style="font-size:var(--text-sm);">문서·웹 기본 템플릿</strong>
+          <div class="template-defaults-checks">${templateDefaultChoices("default_study_templates", prefs.default_study_templates)}</div>
+        </div>
+      </div>
+      <div class="connection-actions" style="margin-top:12px;">
+        <button type="button" class="btn btn-primary btn-sm" id="saveWorkspaceDefaultsBtn">기본값 저장</button>
+        <span class="settings-status" id="workspacePreferenceStatus" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="settings-group-card" aria-labelledby="genSyncHeading" style="margin-bottom:0;">
+      <h4 id="genSyncHeading">검색·동기화</h4>
+      <div style="margin-bottom:12px;">
+        <label class="settings-toggle-row">
+          <input type="checkbox" id="workspaceJevToggle" ${jevEnabled ? "checked" : ""} ${connData ? "" : "disabled"}>
+          <span><strong>JEV 자동 보정 (분류·검색·분량)</strong><br/><span class="settings-note">분류 경계 판별, 검색 결과 재정렬, 원문 정보 밀도별 노트 분량 조절에 JEV를 활용합니다.</span></span>
+        </label>
+        <p class="settings-status" id="workspaceJevStatus" role="status" aria-live="polite" style="margin:4px 0 0;"></p>
+      </div>
+      <div class="settings-task-list">
+        <div class="settings-task">
+          <div><h4>검색 색인</h4><div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
+          <p class="settings-status" role="status" aria-live="polite"></p></div>
+          <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
+        </div>
+        <div class="settings-task">
+          <div><h4>Obsidian 볼트</h4><p class="settings-note">볼트의 문서와 전사본을 가져옵니다.</p>
+          <p class="settings-status" role="status" aria-live="polite"></p></div>
+          <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
+        </div>
+        <div class="settings-task">
+          <div><h4>사전 학습</h4><p class="settings-note">노트에서 새 인물과 용어를 찾아 사전에 추가합니다.</p>
+          <p class="settings-status" role="status" aria-live="polite"></p></div>
+          <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
+        </div>
+      </div>
+    </section>`;
+
+  const backendSelect = card.querySelector("#tutorBackend");
+  const modeSelect = card.querySelector("#tutorDefaultMode");
+  const tutorStatus = card.querySelector("#tutorSettingsStatus");
+  card.querySelector("#tutorConnectionsBtn").onclick = () => showSettingsSection("connections");
+  backendSelect.value = profile.backend;
+  modeSelect.value = profile.default_mode || "auto";
+
+  async function saveTutorPref(payload, revertFn) {
+    backendSelect.disabled = true;
+    modeSelect.disabled = true;
+    settingsMessage("저장 중…", false, tutorStatus);
+    try {
+      const saved = await settingsJson("/api/settings/tutor", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+      });
+      ++tutorProfileRevision;
+      const title = document.getElementById("chatTitle");
+      title.textContent = saved.display_name;
+      title.title = saved.display_name;
+      if (saved.default_mode === "auto" || saved.default_mode === "free") {
+        tutorDefaultMode = saved.default_mode;
+        const active = state.tutorThread;
+        if (!tutorModeUserOverrode && active && !active.turns.length) {
+          active.mode = tutorDefaultMode;
+          if (state.chatOpen && state.chatAction !== "search") renderChatState();
+        }
+      }
+      profile = saved;
+      settingsMessage("저장했습니다.", false, tutorStatus);
+    } catch (error) {
+      revertFn();
+      settingsMessage(error.message, true, tutorStatus);
+    } finally {
+      backendSelect.disabled = false;
+      modeSelect.disabled = false;
+    }
+  }
+  backendSelect.onchange = () => {
+    const prev = profile.backend;
+    saveTutorPref({backend: backendSelect.value}, () => { backendSelect.value = prev; });
+  };
+  modeSelect.onchange = () => {
+    const prev = profile.default_mode || "auto";
+    saveTutorPref({default_mode: modeSelect.value}, () => { modeSelect.value = prev; });
+  };
+
+  const defaultsBtn = card.querySelector("#saveWorkspaceDefaultsBtn");
+  const defaultsStatus = card.querySelector("#workspacePreferenceStatus");
+  defaultsBtn.onclick = async () => {
+    const collect = grp => [...card.querySelectorAll(`[data-default-group="${grp}"]:checked`)].map(el => el.value);
+    const yt = collect("default_youtube_templates");
+    const st = collect("default_study_templates");
+    if (yt.length > 4 || st.length > 4) {
+      settingsMessage("기본 템플릿은 각 4개 이하로 선택하세요.", true, defaultsStatus);
+      return;
+    }
+    defaultsBtn.disabled = true;
+    settingsMessage("저장 중…", false, defaultsStatus);
+    try {
+      await settingsJson("/api/settings/preferences", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          recommend_recording_template: card.querySelector("#recommendRecordingTemplate").checked,
+          default_youtube_templates: yt,
+          default_study_templates: st,
+        }),
+      });
+      settingsMessage("저장했습니다.", false, defaultsStatus);
+    } catch (error) {
+      settingsMessage(error.message, true, defaultsStatus);
+    } finally {
+      defaultsBtn.disabled = false;
+    }
+  };
+
+  const jevToggle = card.querySelector("#workspaceJevToggle");
+  const jevStatus = card.querySelector("#workspaceJevStatus");
+  if (jevToggle && connData) {
+    jevToggle.onchange = async () => {
+      const enabled = jevToggle.checked;
+      jevToggle.disabled = true;
+      settingsMessage("저장 중…", false, jevStatus);
+      try {
+        await settingsJson("/api/settings/connections", {
+          method: "PUT", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({values: {NOTES_DESK_JEV: enabled ? "1" : "0"}, clear: []}),
+        });
+        settingsMessage(enabled ? "JEV 자동 보정을 켰습니다." : "JEV 자동 보정을 껐습니다.", false, jevStatus);
+      } catch (error) {
+        jevToggle.checked = !enabled;
+        settingsMessage(error.message, true, jevStatus);
+      } finally {
+        jevToggle.disabled = false;
+      }
+    };
   }
 }
 
@@ -6559,8 +7087,10 @@ async function saveCustomTemplate() {
   const form = document.getElementById("settingsTemplateForm");
   const key = document.getElementById("ctKey").value.trim();
   const name = document.getElementById("ctName").value.trim();
-  const editor = document.getElementById("ctPrompt");
-  const current = editor ? state.templates.custom[key] : null;
+  const target = document.getElementById("ctTarget")?.value || "both";
+  const promptArea = document.getElementById("ctPrompt");
+  const usePrompt = Boolean(promptArea && !document.getElementById("ctPromptWrap")?.hidden);
+  const current = state.templates.custom[key] || null;
   if (!/^[a-z0-9_-]+$/.test(key) || !name) return settingsMessage("영문 소문자·숫자로 된 ID와 이름을 입력하세요.", true);
   if (!current && Object.values(state.templates).some(group => Object.hasOwn(group, key))) {
     return settingsMessage("이미 사용 중인 템플릿 ID입니다.", true);
@@ -6570,7 +7100,7 @@ async function saveCustomTemplate() {
     const ins = r.querySelectorAll("input, select");
     return ins[0].value.trim() ? [`## ${ins[0].value.trim()} (${ins[1].value})\n- 지시: ${ins[2].value.trim()}`] : [];
   }).join("\n\n");
-  const prompt = editor ? editor.value.trim() : (sections && `제공된 자료를 바탕으로 아래 지정된 섹션 순서와 형식대로 한국어 노트를 작성하라.\n\n${sections}`);
+  const prompt = usePrompt ? promptArea.value.trim() : (sections && `제공된 자료를 바탕으로 아래 지정된 섹션 순서와 형식대로 한국어 노트를 작성하라.\n\n${sections}`);
   if (!prompt) return settingsMessage("작성 지시나 섹션을 입력하세요.", true);
   const request = settingsLoad;
   const button = form.querySelector('[type="submit"]');
@@ -6579,7 +7109,7 @@ async function saveCustomTemplate() {
   try {
     const {template} = await settingsJson("/api/templates", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({key, name, icon: current?.icon || "", description: current?.description || name, target: current?.target || "both", prompt}),
+      body: JSON.stringify({key, name, icon: current?.icon || "", description: current?.description || name, target, prompt}),
     });
     state.templates.custom[template.key] = template;
     if (request === settingsLoad && form.isConnected) {
