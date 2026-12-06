@@ -167,6 +167,27 @@ class ConnectionSettingsTest(unittest.TestCase):
             self.assertEqual(history, calls)
         self.assertFalse(self.state.exists())
 
+    def test_model_discovery_accepts_large_catalog_metadata_and_flags_a_capped_list(self):
+        data = [{"id": f"model-{index}", "description": "large provider catalog metadata " * 14}
+                for index in range(11_046)]
+        self.assertGreater(len(json.dumps({"data": data}).encode()), 5_000_000)
+        addr, calls = self.model_fixture(lambda path: (200, {"data": data}, {}))
+        web = self.listen(server.NotesHandler)
+        body = {"provider": "model", "values": {"LLM_BASE_URL": addr, "LLM_API_KEY": "catalog-fixture-key"}}
+        status, result = self.request(web, "owner@example.org", body, discover=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"ok": True, "provider": "model", "models": [row["id"] for row in data]})
+        with patch.object(settings, "_MODELS_MAX_RESULTS", 512):
+            status, result = self.request(web, "owner@example.org", body, discover=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["models"], [f"model-{index}" for index in range(512)])
+        self.assertTrue(result["truncated"])
+        with patch.object(settings, "_MODELS_MAX_RESULT_BYTES", 22):
+            status, result = self.request(web, "owner@example.org", body, discover=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(result, {"ok": True, "provider": "model", "models": ["model-0", "model-1"], "truncated": True})
+        self.assertEqual([path for path, _ in calls], ["/v1/models"] * 3)
+
     def test_model_discovery_leaves_manual_input_available_on_provider_errors(self):
         web = self.listen(server.NotesHandler)
         target, redirected = self.model_fixture(lambda path: (200, {"data": [{"id": "leaked"}]}, {}))

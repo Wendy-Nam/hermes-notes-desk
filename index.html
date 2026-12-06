@@ -760,7 +760,8 @@
   .connection-model-picker { display: flex; align-items: stretch; flex-wrap: wrap; gap: 6px; }
   .connection-model-picker input { flex: 1 1 130px; min-width: 0; }
   .connection-model-picker select { flex: 1 1 100px; min-width: 0; max-width: 100%; }
-  .connection-model-picker select[hidden] { display: none; }
+  .connection-model-picker [hidden] { display: none; }
+  .connection-model-picker [data-model-show-all] { flex: 0 0 auto; }
 
   .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .settings-pane [hidden] { display: none; }
@@ -5089,6 +5090,7 @@ const modelChoicesProviders = {
   NOTES_DESK_VISION_MODEL: "model", NOTES_DESK_IMAGE_MODEL: "model", OPENAI_EMBEDDING_MODEL: "model",
   NOTES_DESK_HERMES_MODEL: "hermes",
 };
+const modelChoiceLimit = 200;
 const connectionRequestResets = new WeakMap();
 
 function resetConnectionRequests(container) {
@@ -5108,15 +5110,17 @@ function connectionFieldMarkup([key, label, type = "text", options = ""], data) 
     </div>`;
   }
   if (type !== "secret") {
+    const provider = modelChoicesProviders[key];
     const constraint = type === "number" ? ` min="${options[0]}" max="${options[1]}" step="1" inputmode="numeric"` : "";
     const input = `<input id="${id}" name="${key}" type="${type}" value="${escapeHtml(value)}"
              placeholder="${typeof options === "string" ? options : ""}" spellcheck="false" autocomplete="off"
+             ${provider ? `aria-describedby="connectionModelStatus-${provider}"` : ""}
              ${optionalConnectionFields.has(key) ? "" : "required"}${constraint} />`;
-    const provider = modelChoicesProviders[key];
     return `<div class="field ${type === "url" ? "wide" : ""}">
       <label for="${id}">${label}</label>
-      ${provider ? `<div class="connection-model-picker">${input}<select aria-label="${label} 목록에서 선택"
-        data-model-field="${key}" data-model-provider="${provider}" hidden disabled></select></div>` : input}
+      ${provider ? `<div class="connection-model-picker">${input}<select id="${id}-choices" aria-label="${label} 목록에서 선택"
+        aria-describedby="connectionModelStatus-${provider}" data-model-field="${key}" data-model-provider="${provider}" hidden disabled></select>
+        <button type="button" class="btn btn-sm" data-model-show-all aria-controls="${id}-choices" hidden>처음 목록</button></div>` : input}
     </div>`;
   }
   const configured = Boolean(data.configured?.[key]);
@@ -5202,17 +5206,44 @@ function connectionDraft(provider, {address, key, clearKey}) {
 function bindConnectionModels(form, button) {
   const provider = button.dataset.modelListLoad;
   const controls = connectionDraftControls(form, button, provider);
-  const selects = [...form.querySelectorAll(`[data-model-provider="${provider}"]`)];
+  const pickers = [...form.querySelectorAll(`[data-model-provider="${provider}"]`)].map(select => ({
+    select, input: form.elements[select.dataset.modelField], showAll: select.parentElement.querySelector("[data-model-show-all]"),
+  }));
   const status = form.querySelector(`#connectionModelStatus-${provider}`);
   let pending = null;
+  let models = [];
+  let modelIds = new Set();
+
+  function renderChoices({select, input, showAll}, query = "") {
+    const matches = [];
+    for (const {id, folded} of models) {
+      if (folded.includes(query)) matches.push(id);
+      if (matches.length === modelChoiceLimit) break;
+    }
+    const current = input.value;
+    const hasCurrent = modelIds.has(current);
+    if (hasCurrent && !matches.includes(current)) {
+      if (matches.length === modelChoiceLimit) matches.pop();
+      matches.unshift(current);
+    }
+    select.replaceChildren(new Option(matches.length ? "목록에서 선택" : "일치하는 모델 없음", ""),
+      ...matches.map(id => new Option(id, id)));
+    select.value = hasCurrent ? current : "";
+    select.hidden = !models.length;
+    select.disabled = !models.length;
+    showAll.hidden = !query;
+  }
 
   function invalidate() {
     pending?.abort();
     pending = null;
-    for (const select of selects) {
+    models = [];
+    modelIds.clear();
+    for (const {select, showAll} of pickers) {
       select.replaceChildren();
       select.hidden = true;
       select.disabled = true;
+      showAll.hidden = true;
     }
     button.removeAttribute("aria-busy");
     settingsMessage("", false, status);
@@ -5224,16 +5255,21 @@ function bindConnectionModels(form, button) {
   }
   connectionRequestResets.set(button, invalidate);
 
-  for (const select of selects) {
-    const input = form.elements[select.dataset.modelField];
+  for (const picker of pickers) {
+    const {select, input, showAll} = picker;
     select.addEventListener("change", () => {
       if (!select.value) return;
       input.value = select.value;
       input.dispatchEvent(new Event("input", {bubbles: true}));
+      if (models.length > modelChoiceLimit) renderChoices(picker);
     });
     input.addEventListener("input", () => {
-      select.value = input.value;
-      if (!select.value) select.value = "";
+      if (models.length > modelChoiceLimit) renderChoices(picker, input.value.trim().toLowerCase());
+      else select.value = modelIds.has(input.value) ? input.value : "";
+    });
+    showAll.addEventListener("click", () => {
+      renderChoices(picker);
+      select.focus();
     });
   }
 
@@ -5253,15 +5289,16 @@ function bindConnectionModels(form, button) {
         body: JSON.stringify(connectionDraft(provider, controls)),
       });
       if (!isCurrent()) return;
-      const models = result.models;
-      for (const select of selects) {
-        select.replaceChildren(new Option("목록에서 선택", ""), ...models.map(model => new Option(model, model)));
-        const current = form.elements[select.dataset.modelField].value;
-        select.value = models.includes(current) ? current : "";
-        select.hidden = !models.length;
-        select.disabled = !models.length;
+      models = result.models.map(id => ({id, folded: id.toLowerCase()}));
+      modelIds = new Set(result.models);
+      for (const picker of pickers) renderChoices(picker);
+      let message = models.length ? `모델 ${models.length.toLocaleString("ko-KR")}개를 불러왔습니다.`
+        : "목록이 비어 있습니다. 모델 ID를 직접 입력할 수 있습니다.";
+      if (models.length > modelChoiceLimit) {
+        message += ` 목록에는 최대 ${modelChoiceLimit}개가 표시됩니다. 모델 이름으로 검색하거나 ID를 직접 입력할 수 있습니다.`;
       }
-      settingsMessage(models.length ? `모델 ${models.length}개를 찾았습니다.` : "목록이 비어 있습니다. 모델 ID를 직접 입력할 수 있습니다.", false, status);
+      if (result.truncated) message += " 일부 모델은 목록 한도로 생략되었습니다.";
+      settingsMessage(message, false, status);
     } catch (error) {
       if (!isCurrent()) return;
       const message = error.name === "AbortError" ? "모델 목록 응답 시간이 초과되었습니다."

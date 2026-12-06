@@ -69,9 +69,10 @@ _HERMES_PROBE_TIMEOUT = 90
 _PROBE_MAX_BYTES = 128 * 1024
 _STREAM_DONE = re.compile(rb"(?m)^data:[ \t]*\[DONE\][ \t]*\r?$")
 _MODELS_TIMEOUT = 20
-_MODELS_MAX_BYTES = 1024 * 1024
+_MODELS_MAX_BYTES = 8 * 1024 * 1024
 _MODELS_MAX_PAGES = 5
-_MODELS_MAX_RESULTS = 2048
+_MODELS_MAX_RESULTS = 16_384
+_MODELS_MAX_RESULT_BYTES = 2 * 1024 * 1024
 
 
 class ConnectionConflict(ValueError):
@@ -421,8 +422,11 @@ def _discover_models(state_dir: Path, baseline: Mapping[str, str], payload: dict
                          and not any(secret in value for secret in credentials)) else ""
 
     models: dict[str, None] = {}
+    output_bytes = 0
+    truncated = False
     cursors = set()
     suffix = "/models"
+    has_more = False
     deadline = time.monotonic() + _MODELS_TIMEOUT
     for _ in range(_MODELS_MAX_PAGES):
         try:
@@ -436,8 +440,17 @@ def _discover_models(state_dir: Path, baseline: Mapping[str, str], payload: dict
         except ValueError:
             raise ProbeFailure(502, "모델 API가 목록을 제공하지 않습니다. 모델 이름을 직접 입력할 수 있습니다.") from None
         ids = [value for row in rows if isinstance(row, dict) and (value := model_id(row.get("id")))]
-        models.update(dict.fromkeys(ids))
-        if page.get("has_more") is not True or len(models) >= _MODELS_MAX_RESULTS:
+        for value in ids:
+            if value in models:
+                continue
+            size = len(json.dumps(value, ensure_ascii=False).encode("utf-8")) + 2
+            if len(models) >= _MODELS_MAX_RESULTS or output_bytes + size > _MODELS_MAX_RESULT_BYTES:
+                truncated = True
+                break
+            models[value] = None
+            output_bytes += size
+        has_more = page.get("has_more") is True
+        if truncated or not has_more or len(models) >= _MODELS_MAX_RESULTS:
             break
         # Only an opaque cursor becomes a query parameter on the same /models endpoint.
         cursor = model_id(page.get("last_id") or page.get("next_cursor") or (ids[-1] if ids else ""))
@@ -445,7 +458,10 @@ def _discover_models(state_dir: Path, baseline: Mapping[str, str], payload: dict
             break
         cursors.add(cursor)
         suffix = "/models?" + urlencode({"after": cursor})
-    return {"provider": provider, "models": list(models)[:_MODELS_MAX_RESULTS]}
+    result = {"provider": provider, "models": list(models)}
+    if truncated or has_more:
+        result["truncated"] = True
+    return result
 
 
 def service_settings(login: str, local_admin: bool, *, payload: dict | None = None,
