@@ -289,7 +289,8 @@ class NotesHandler(BaseHTTPRequestHandler):
             query = (q.get("q") or [""])[0]
             kind = (q.get("kind") or [""])[0]
             cat = (q.get("category") or [""])[0]
-            items = ne.search_items(query=query, kind=kind, category=cat, limit=-1)
+            source_category = (q.get("source_category") or [""])[0]
+            items = ne.search_items(query=query, kind=kind, category=cat, limit=-1, source_category=source_category)
             for item in items:
                 _add_audio_availability(item, item)
             return self.send_json(200, {"ok": True, "items": items})

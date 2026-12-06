@@ -29,6 +29,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 import yaml
 
@@ -3143,7 +3144,72 @@ def rag_ask(
 # Search & Action Aggregation
 # ---------------------------------------------------------------------------
 
-def search_items(query: str = "", kind: str = "", category: str = "", limit: int = 80) -> list[dict[str, Any]]:
+MATERIAL_SOURCE_TYPES = {
+    "document": {"doc", "docx", "odt", "rtf", "word"},
+    "slides": {"ppt", "pptx", "odp", "slides", "presentation"},
+    "pdf": {"pdf"},
+    "text": {"md", "txt", "markdown", "text", "plain_text"},
+    "video": {"youtube", "video", "mp4", "mov", "webm", "vimeo"},
+    "repo": {"github", "gitlab", "repo", "repository", "git"},
+    "web": {"web", "html", "htm", "article", "url"},
+    "rollup": {"series_rollup", "rollup", "compiled"},
+}
+
+
+def _material_category(row: sqlite3.Row) -> str:
+    item_id = row["id"]
+    if item_id.startswith("series_"):
+        return "rollup"
+    safe_id = re.sub(r"[^a-zA-Z0-9._-]+", "_", item_id)
+    try:
+        meta = json.loads((ITEMS_DIR / safe_id / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    source_type = str(meta.get("source_type") or "").lower().strip() if isinstance(meta, dict) else ""
+    if source_type not in {"", "markdown", "text", "document"}:
+        for name, aliases in MATERIAL_SOURCE_TYPES.items():
+            if source_type in aliases:
+                return name
+
+    reference = row["source_ref"] or ""
+    try:
+        url = urlsplit(reference)
+        host = (url.hostname or "").removeprefix("www.")
+        if host in {"youtube.com", "m.youtube.com", "youtu.be", "vimeo.com", "player.vimeo.com"}:
+            return "video"
+        if host in {"github.com", "gitlab.com", "bitbucket.org"}:
+            return "repo"
+        suffix = Path(unquote(url.path)).suffix.lower().lstrip(".")
+        for name, aliases in MATERIAL_SOURCE_TYPES.items():
+            if suffix in aliases:
+                return name
+        if host and url.scheme in {"https", "http"}:
+            return "web"
+    except ValueError:
+        pass
+    if source_type in {"markdown", "text"}:
+        return "text"
+    if not source_type and Path(row["md_path"] or "").suffix.lower() == ".md":
+        return "text"
+    return "document"
+
+
+def _item_summaries(rows, source_category: str, limit: int) -> list[dict[str, Any]]:
+    results = []
+    for row in rows:
+        if limit >= 0 and len(results) >= limit:
+            break
+        material = _material_category(row) if row["kind"] == "study" else ""
+        if source_category and material != source_category:
+            continue
+        item = _row_to_summary(row)
+        if material:
+            item["source_category"] = material
+        results.append(item)
+    return results
+
+
+def search_items(query: str = "", kind: str = "", category: str = "", limit: int = 80, *, source_category: str = "") -> list[dict[str, Any]]:
     conn = get_db()
     try:
         clauses: list[str] = []
@@ -3154,6 +3220,9 @@ def search_items(query: str = "", kind: str = "", category: str = "", limit: int
         if category:
             clauses.append("i.category = ?")
             params.append(category)
+        if source_category and not kind:
+            clauses.append("i.kind = 'study'")
+        row_limit = -1 if source_category else limit
 
         q = query.strip()
         if q:
@@ -3170,9 +3239,9 @@ def search_items(query: str = "", kind: str = "", category: str = "", limit: int
                     {where}
                     ORDER BY i.recorded_at DESC, bm25(items_fts) LIMIT ?
                     """,
-                    (*params, fts_q, limit),
+                    (*params, fts_q, row_limit),
                 ).fetchall()
-                return [_row_to_summary(r) for r in rows]
+                return _item_summaries(rows, source_category, limit)
             except sqlite3.OperationalError:
                 pass
 
@@ -3183,9 +3252,9 @@ def search_items(query: str = "", kind: str = "", category: str = "", limit: int
             params.extend([like, like])
         rows = conn.execute(
             f"SELECT i.*, '' as raw_snip, '' as view_snip FROM items i {where} ORDER BY i.recorded_at DESC, i.updated_at DESC LIMIT ?",
-            (*params, limit),
+            (*params, row_limit),
         ).fetchall()
-        return [_row_to_summary(r) for r in rows]
+        return _item_summaries(rows, source_category, limit)
     finally:
         conn.close()
 

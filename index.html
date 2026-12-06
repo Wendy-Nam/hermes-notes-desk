@@ -114,8 +114,6 @@
     background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px;
     transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
   }
-  .search-box.materials .search-category, .search-box.materials .search-divider { display: none; }
-  .search-box.materials .search-row { padding-left: 12px; }
   .search-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
   .search-input {
     flex: 1; border: none; background: transparent; padding: 9px 0; font-size: var(--text-sm); outline: none; min-width: 0;
@@ -589,41 +587,84 @@
     border-radius: 16px; padding: 24px 26px; box-shadow: 0 20px 54px rgba(0, 0, 0, 0.18);
   }
   .settings-modal {
-    width: min(900px, calc(100vw - 32px)); max-width: none; height: min(720px, calc(100dvh - 32px));
+    width: min(840px, calc(100vw - 32px)); max-width: none; height: min(690px, calc(100dvh - 32px));
     max-height: none; padding: 0; overflow: hidden; background: var(--surface); color: var(--ink);
   }
   .settings-modal[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
   .settings-modal::backdrop { background: rgba(20, 22, 29, 0.35); backdrop-filter: blur(4px); }
   .settings-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; border-bottom: 1px solid var(--rule); }
   .settings-head h2 { margin: 0; font-size: var(--text-heading); }
-  .settings-layout { display: grid; grid-template-columns: 174px minmax(0, 1fr); min-height: 0; }
+  .settings-layout { display: grid; grid-template-columns: 158px minmax(0, 1fr); min-height: 0; }
   .settings-nav { display: flex; flex-direction: column; gap: 4px; overflow: auto; padding: 12px; background: var(--canvas); border-right: 1px solid var(--rule); }
   .settings-nav button {
     display: block; min-height: 39px; padding: 7px 10px; border: 0; border-radius: 7px; text-align: left;
     background: transparent; font: inherit; color: var(--muted); cursor: pointer; white-space: nowrap;
   }
   .settings-nav button:hover { background: var(--surface); }
-  .settings-nav [aria-current="true"] { background: var(--accent-tint); color: var(--ink-strong); font-weight: 700; }
-  .settings-pane { min-width: 0; overflow: auto; padding: 20px 24px 30px; }
-  .settings-pane h3 { margin: 0 0 7px; font-size: var(--text-heading); color: var(--ink-strong); }
-  .settings-pane p { margin: 0 0 14px; }
-  .settings-note, .settings-list small { color: var(--muted); font-size: var(--text-sm); }
-  .settings-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-  .settings-toolbar input { flex: 1 1 130px; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--rule-strong); font: inherit; }
-  .settings-list { display: grid; gap: 4px; max-height: 180px; overflow: auto; border: 1px solid var(--rule); border-radius: 9px; padding: 5px; }
-  .settings-list button {
-    min-height: 36px; padding: 5px 9px; display: flex; justify-content: space-between; gap: 8px; align-items: center;
-    border: 0; border-radius: 6px; background: transparent; text-align: left; color: var(--ink); cursor: pointer;
+  .settings-nav button[aria-current="true"] { background: var(--accent-tint); color: var(--ink-strong); font-weight: 700; }
+  .settings-pane {
+    --settings-gutter: 26px;
+    min-width: 0; overflow: auto; padding: 22px var(--settings-gutter) 28px;
   }
-  .settings-list button span { overflow-wrap: anywhere; }
-  .settings-list small { flex-shrink: 0; }
-  .settings-list button:hover, .settings-list [aria-pressed="true"] { background: var(--canvas); }
-  .settings-list [aria-pressed="true"] { box-shadow: inset 3px 0 var(--accent); }
-  .settings-entry { margin-top: 16px; }
-  .settings-template-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .settings-entry label, .settings-pane input, .settings-pane textarea { overflow-wrap: anywhere; }
-  .settings-entry-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .settings-status { margin-top: 10px !important; color: var(--muted); font-size: var(--text-sm); }
+  .settings-pane h3 { margin: 0; font-size: var(--text-heading); color: var(--ink-strong); }
+  .settings-note, .settings-list small, .settings-status { color: var(--muted); font-size: var(--text-sm); }
+  .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .settings-browse-header {
+    position: sticky; top: -22px; z-index: 1; padding: 20px var(--settings-gutter) 10px;
+    margin: -22px calc(-1 * var(--settings-gutter)) 0; background: var(--surface);
+  }
+  .settings-search-field {
+    display: flex; gap: 8px; align-items: center; padding: 0 10px; min-height: 42px;
+    border: 1px solid var(--rule-strong); border-radius: 8px; color: var(--muted);
+  }
+  .settings-search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint); }
+  .settings-search-field input {
+    width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit;
+  }
+  .settings-list { display: grid; border-top: 1px solid var(--rule); }
+  .settings-list button {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; align-items: center; gap: 10px;
+    min-height: 50px; padding: 9px 9px; color: var(--ink); background: transparent;
+    border: 0; border-bottom: 1px solid var(--rule); text-align: left; font: inherit; cursor: pointer;
+  }
+  .settings-list button:hover, .settings-list button:focus-visible { background: var(--canvas); }
+  .settings-list .settings-template-item { grid-template-columns: minmax(0, 1fr) 14px; }
+  .settings-list button span { min-width: 0; overflow-wrap: anywhere; }
+  .settings-list button strong { font-size: 14px; font-weight: 650; }
+  .settings-list small { display: block; color: var(--muted); font-size: 12px; }
+  .settings-list .ico { width: 14px; height: 14px; color: var(--muted); }
+  .settings-empty { padding: 18px 8px; margin: 0; color: var(--muted); font-size: var(--text-sm); }
+  .settings-back { margin: 0 0 14px; padding-inline: 0; border-color: transparent; box-shadow: none; }
+  .settings-back .ico { margin-right: 4px; }
+  .settings-editor { max-width: 540px; }
+  .settings-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
+  .settings-editor-grid .wide { grid-column: 1 / -1; }
+  .settings-optional {
+    margin: 0 0 10px; padding: 10px 0; border: 0; border-top: 1px solid var(--rule);
+    border-radius: 0; background: transparent; color: var(--muted);
+  }
+  .settings-optional summary { width: fit-content; cursor: pointer; font-size: var(--text-sm); }
+  .settings-optional[open] summary { margin-bottom: 12px; }
+  .settings-footer {
+    position: sticky; bottom: -28px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+    padding: 12px 0; border-top: 1px solid var(--rule); background: var(--surface);
+  }
+  .settings-footer .settings-status { margin: 0 auto 0 0; }
+  .settings-status { margin: 8px 0; overflow-wrap: anywhere; }
+  .settings-status:empty { display: none; }
+  .settings-status[role="alert"] { color: #a23b20; }
+  .settings-pane .btn:disabled { opacity: 0.5; cursor: default; }
+  .settings-management { margin-top: 16px; }
+  .settings-management .btn { margin-right: 6px; }
+  .settings-task-list { display: grid; border-top: 1px solid var(--rule); }
+  .settings-task {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
+    min-height: 76px; padding: 12px 0; border-bottom: 1px solid var(--rule);
+  }
+  .settings-task h4 { margin: 0 0 4px; font-size: 14px; }
+  .settings-task p { margin: 0; }
+  .settings-task .settings-status { margin-top: 6px; }
+  #settingsSearchStatus .btn { margin-top: 6px; }
   .generation-dialog {
     width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px);
     padding: clamp(14px, 4vw, 24px); overflow-y: auto; color: var(--ink); background: var(--surface);
@@ -770,8 +811,12 @@
     .settings-modal { inset: 0; margin: 0; width: 100%; height: 100dvh; border-radius: 0; border: 0; }
     .settings-head { padding: 11px 16px; }
     .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    .settings-nav { flex-direction: row; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--rule); }
-    .settings-pane { padding: 16px 14px max(22px, env(safe-area-inset-bottom)); }
+    .settings-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--rule); }
+    .settings-nav button { padding-inline: 4px; min-height: 39px; text-align: center; font-size: 13px; }
+    .settings-pane { --settings-gutter: 16px; padding-top: 16px; padding-bottom: max(22px, env(safe-area-inset-bottom)); }
+    .settings-browse-header { top: -16px; padding-top: 16px; margin-top: -16px; }
+    .settings-editor-grid { grid-template-columns: minmax(0, 1fr); }
+    .settings-footer { bottom: -22px; }
   }
 
   select:not([multiple]) {
@@ -819,13 +864,7 @@
     <div class="search-box" id="searchBox">
       <form class="search-row" role="search" aria-label="노트 목록 검색" onsubmit="event.preventDefault(); loadItems()">
         <select class="search-category" id="itemCategory" aria-label="분류" onchange="loadItems()">
-          <option value="">분류</option>
-          <option value="lecture">강의</option>
-          <option value="coaching_in">코칭</option>
-          <option value="tutoring_out">수업 일지</option>
-          <option value="sales">세일즈</option>
-          <option value="meeting">미팅</option>
-          <option value="memo">메모</option>
+          <option value="">전체</option>
         </select>
         <span class="search-divider" aria-hidden="true"></span>
         <input class="search-input" id="searchInput" type="search" placeholder="제목·내용 검색" aria-label="제목·내용 검색"/>
@@ -1018,7 +1057,7 @@
         <option value="quiz">복습 퀴즈</option>
       </select>
       <select id="chatSearchCategory" class="btn btn-sm" aria-label="검색할 노트 분류" hidden>
-        <option value="">분류</option>
+        <option value="">전체</option>
         <option value="lecture">강의</option>
         <option value="coaching_in">코칭</option>
         <option value="tutoring_out">수업 일지</option>
@@ -1155,6 +1194,10 @@ const CAT_NAMES = {
   lecture: "강의", coaching_in: "코칭", tutoring_out: "수업 일지",
   sales: "세일즈", meeting: "미팅", memo: "메모", study: "교재"
 };
+const MATERIAL_TYPES = {
+  document: "문서", slides: "슬라이드", pdf: "PDF", text: "텍스트", video: "영상",
+  repo: "저장소", web: "웹 글", rollup: "통합 노트",
+};
 const DIAGRAM_TYPES = {
   auto: "자동 선택", architecture: "구성도", flowchart: "의사결정 흐름도", layers: "계층도",
   timeline: "타임라인", swimlane: "역할별 흐름도", delta: "전후 비교", tree: "개념 트리",
@@ -1250,21 +1293,31 @@ function closeToolsMenu() {
 document.addEventListener("click", () => closeToolsMenu());
 
 // Navigation & Sidebar
-const libraryQueries = {transcript: "", study: ""};
+const libraryFilters = {
+  transcript: { query: "", category: "", options: Object.entries(CAT_NAMES).filter(([key]) => key !== "study") },
+  study: { query: "", category: "", options: Object.entries(MATERIAL_TYPES) },
+};
 
 function setLibraryNav(nav) {
   const input = document.getElementById("searchInput");
-  if (state.nav in libraryQueries) libraryQueries[state.nav] = input.value;
+  const select = document.getElementById("itemCategory");
+  if (state.nav in libraryFilters) {
+    libraryFilters[state.nav].query = input.value;
+    libraryFilters[state.nav].category = select.value;
+  }
   state.nav = nav;
-  const showsItems = nav in libraryQueries;
-  if (showsItems) input.value = libraryQueries[nav];
+  const showsItems = nav in libraryFilters;
+  if (showsItems) {
+    const filter = libraryFilters[nav];
+    input.value = filter.query;
+    select.replaceChildren(new Option("전체", ""), ...filter.options.map(([key, label]) => new Option(label, key)));
+    select.value = filter.category;
+  }
   document.querySelectorAll(".sidebar-nav [data-nav]").forEach(tab => {
     if (tab.dataset.nav === nav) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   });
-  const search = document.getElementById("searchBox");
-  search.hidden = !showsItems;
-  search.classList.toggle("materials", nav === "study");
+  document.getElementById("searchBox").hidden = !showsItems;
   document.getElementById("itemList").hidden = !showsItems;
 }
 
@@ -1276,7 +1329,7 @@ async function switchNav(nav, itemId = null, preferredView = null, discover = fa
   const request = ++state.navigationRequest;
   const itemRequest = ++state.itemRequest;
   ++state.listRequest;
-  const showsItems = nav in libraryQueries;
+  const showsItems = nav in libraryFilters;
   setLibraryNav(nav);
   state.currentId = null;
   state.detail = null;
@@ -1292,7 +1345,7 @@ async function switchNav(nav, itemId = null, preferredView = null, discover = fa
     const loaded = await list;
     if (request !== state.navigationRequest || state.itemRequest !== itemRequest) return;
     if (!loaded) showWorkspaceStatus("노트 목록을 표시할 수 없습니다.", "다시 불러오기", () => switchNav(nav));
-    else if (state.items.length) return openItem(state.items[0].id);
+    else if (state.items.length) return openItem(state.items[0].id, null, { closeSidebar: false });
     else if (discover && nav === "transcript") return switchNav("study");
     else if (nav === "study") showWorkspaceStatus(state.listStatus, "자료 추가", openIngestModal);
     else showWorkspaceStatus(state.listStatus);
@@ -1309,19 +1362,21 @@ async function switchNav(nav, itemId = null, preferredView = null, discover = fa
 }
 
 async function loadItems() {
-  if (!(state.nav in libraryQueries)) return false;
+  if (!(state.nav in libraryFilters)) return false;
   const request = ++state.listRequest;
   const q = document.getElementById("searchInput").value.trim();
   const kind = state.nav;
-  const cat = kind === "transcript" ? document.getElementById("itemCategory").value : "";
+  const category = document.getElementById("itemCategory").value;
+  const categoryParam = kind === "study" ? "source_category" : "category";
+  const params = new URLSearchParams({ q, kind, [categoryParam]: category });
   state.listStatus = "노트 목록 불러오는 중…";
   state.listError = false;
   renderItemList();
   try {
-    const data = await reqJson(`/api/items?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&category=${encodeURIComponent(cat)}`);
+    const data = await reqJson(`/api/items?${params}`);
     if (request !== state.listRequest) return false;
     state.items = data.items;
-    state.listStatus = data.items.length ? "" : (q || cat ? "검색 조건에 맞는 노트가 없습니다." : kind === "study" ? "등록된 자료가 없습니다." : "등록된 전사가 없습니다.");
+    state.listStatus = data.items.length ? "" : (q || category ? "검색 조건에 맞는 노트가 없습니다." : kind === "study" ? "등록된 자료가 없습니다." : "등록된 전사가 없습니다.");
   } catch (e) {
     if (request !== state.listRequest) return false;
     state.listError = true;
@@ -1336,7 +1391,7 @@ async function syncIndex() {
     method: "POST", headers: {"Content-Type": "application/json"}, body: '{"async":true}',
   });
   const res = response.job_id ? await pollJob(response.job_id, "Obsidian 동기화", settingsJson) : response;
-  if (state.nav in libraryQueries) await loadItems();
+  if (state.nav in libraryFilters) await loadItems();
   return `Obsidian 노트 ${res.imported}건을 동기화했습니다.`;
 }
 
@@ -1354,8 +1409,9 @@ function renderItemList() {
     const checked = state.selectedMulti.has(it.id) ? "checked" : "";
     const snip = escapeHtml(it.view_snip || it.raw_snip).replace(/&lt;(\/?mark)&gt;/g, "<$1>");
     const dt = (it.recorded_at || "").slice(5, 16);
+    const categoryLabel = it.kind === "study" ? MATERIAL_TYPES[it.source_category] || "자료" : CAT_NAMES[it.category] || it.category;
     const metaParts = [
-      `<span class="cat-txt">${escapeHtml(CAT_NAMES[it.category] || it.category)}</span>`,
+      `<span class="cat-txt">${escapeHtml(categoryLabel)}</span>`,
       it.series ? escapeHtml(it.series) : "",
       dt ? escapeHtml(dt) : "",
       it.duration ? escapeHtml(it.duration) : "",
@@ -1401,7 +1457,7 @@ async function runMultiRollup() {
 }
 
 // Open Item & Render Views
-async function openItem(itemId, preferredView = null) {
+async function openItem(itemId, preferredView = null, { closeSidebar = true } = {}) {
   if (!itemId) return false;
   const request = ++state.itemRequest;
   if (state.currentId !== itemId) {
@@ -1412,7 +1468,7 @@ async function openItem(itemId, preferredView = null) {
   state.detail = null;
   state.editMode = false;
   updateAudioView();
-  closeMobileSidebar();
+  if (closeSidebar) closeMobileSidebar();
 
   let data;
   try {
@@ -1428,7 +1484,7 @@ async function openItem(itemId, preferredView = null) {
         switchNav(state.nav);
       });
     } else {
-      showWorkspaceStatus(`노트를 불러오지 못했습니다. ${e.message}`, "다시 불러오기", () => openItem(itemId, preferredView));
+      showWorkspaceStatus(`노트를 불러오지 못했습니다. ${e.message}`, "다시 불러오기", () => openItem(itemId, preferredView, { closeSidebar }));
     }
     return false;
   }
@@ -2668,8 +2724,7 @@ function openSettings() {
   return showSettingsSection(activeSettings);
 }
 
-function settingsMessage(message, error = false) {
-  const status = document.getElementById("settingsStatus");
+function settingsMessage(message, error = false, status = document.getElementById("settingsStatus")) {
   if (!status) return;
   status.setAttribute("role", error ? "alert" : "status");
   status.textContent = message;
@@ -2710,6 +2765,8 @@ document.getElementById("settingsNavigation").addEventListener("click", event =>
   const button = event.target.closest("[data-settings]");
   if (!button || button.dataset.settings === activeSettings) return;
   selectedGlossaryKey = null;
+  glossaryQuery = "";
+  glossaryScroll = 0;
   showSettingsSection(button.dataset.settings);
   document.querySelector(`[data-settings="${activeSettings}"]`).focus();
 });
@@ -2718,101 +2775,141 @@ function glossaryRows() {
   return state.glossary.settings?.[activeSettings] || [];
 }
 
+const settingsBackButton = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>';
+const settingsNextIcon = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
+const settingsStatusMarkup = '<p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>';
+let glossaryQuery = "";
+let glossaryScroll = 0;
+
 function renderGlossarySettings() {
   const card = document.getElementById("settingsContent");
-  const def = settingsSections[activeSettings];
-  const rows = glossaryRows();
-  if (selectedGlossaryKey !== "" && !rows.some(row => row.key === selectedGlossaryKey)) {
-    selectedGlossaryKey = rows.find(row => !row.hidden)?.key ?? "";
-  }
+  const {label} = settingsSections[activeSettings];
+  selectedGlossaryKey = null;
   card.innerHTML = `
-    <h3>${def.label}</h3>
-    <p class="settings-note">편집한 내용은 개인 사전에 저장되고 새 전사와 정제에 반영됩니다.</p>
-    <div class="settings-toolbar">
-      <input type="search" id="glossaryFilter" placeholder="${def.label} 찾기" aria-label="${def.label} 찾기"/>
-      <button type="button" class="btn btn-sm" id="glossaryNew">+ 항목 추가</button>
+    <div class="settings-browse-header">
+      <div class="settings-pane-heading">
+        <h3>${label}</h3>
+        <button type="button" class="btn btn-primary btn-sm" id="glossaryNew">+ 항목 추가</button>
+      </div>
+      <label class="settings-search-field">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+        <input type="search" id="glossaryFilter" value="${escapeHtml(glossaryQuery)}" placeholder="${label} 찾기" aria-label="${label} 찾기"/>
+      </label>
+      ${settingsStatusMarkup}
     </div>
-    <div class="settings-list" id="glossaryList" aria-label="${def.label} 목록"></div>
-    <div class="settings-entry" id="glossaryEntry"></div>
-    <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>`;
-  const filter = card.querySelector("#glossaryFilter");
-  filter.oninput = renderGlossaryList;
+    <div class="settings-list" id="glossaryList" aria-label="${label} 목록"></div>`;
+  card.querySelector("#glossaryFilter").oninput = event => {
+    glossaryQuery = event.target.value;
+    renderGlossaryList();
+  };
   card.querySelector("#glossaryNew").onclick = () => selectGlossaryEntry("");
   card.querySelector("#glossaryList").onclick = event => {
     const button = event.target.closest("[data-glossary-key]");
     if (button) selectGlossaryEntry(button.dataset.glossaryKey);
   };
   renderGlossaryList();
-  renderGlossaryEntry();
+  card.scrollTop = glossaryScroll;
 }
 
 function renderGlossaryList() {
   const {fields} = settingsSections[activeSettings];
   const labelField = Object.keys(fields)[0];
-  const filter = document.getElementById("glossaryFilter").value.trim().toLocaleLowerCase();
-  const rows = glossaryRows().filter(row => Object.keys(fields).some(field => String(row[field] ?? "").toLocaleLowerCase().includes(filter)));
+  const filter = glossaryQuery.trim().toLocaleLowerCase();
+  const rows = glossaryRows()
+    .filter(row => Object.keys(fields).some(field => String(row[field] ?? "").toLocaleLowerCase().includes(filter)))
+    .sort((a, b) => Number(Boolean(a.hidden)) - Number(Boolean(b.hidden)));
   document.getElementById("glossaryList").innerHTML = rows.length ? rows.map(row => {
-    const source = row.hidden ? "숨김" : (row.customized || row.source === "local" ? "개인 사전" : row.source === "learned" ? "자동 학습" : "기본");
+    const source = row.hidden ? "숨김" : (row.customized || row.source === "local" ? "개인" : row.source === "learned" ? "학습" : "기본");
     const title = activeSettings === "corrections" ? `${row.wrong} → ${row.right}` : row[labelField];
-    return `<button type="button" data-glossary-key="${escapeHtml(row.key)}" aria-pressed="${row.key === selectedGlossaryKey}">
-      <span>${escapeHtml(title)}</span><small>${source}</small></button>`;
-  }).join("") : '<div class="settings-note">표시할 항목이 없습니다.</div>';
+    const description = {terms: row.domain, people: [row.role, row.org].filter(Boolean).join(" · "), organizations: row.category, active_contexts: row.who}[activeSettings];
+    return `<button type="button" data-glossary-key="${escapeHtml(row.key)}">
+      <span><strong>${escapeHtml(title)}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</span>
+      <small>${source}</small>${settingsNextIcon}</button>`;
+  }).join("") : `<p class="settings-empty">${filter ? "검색 결과가 없습니다." : "아직 등록된 항목이 없습니다."}</p>`;
 }
 
 function selectGlossaryEntry(key) {
+  glossaryScroll = document.getElementById("settingsContent").scrollTop;
   selectedGlossaryKey = key;
-  document.querySelectorAll("[data-glossary-key]").forEach(button => {
-    button.setAttribute("aria-pressed", button.dataset.glossaryKey === key);
-  });
   renderGlossaryEntry();
-  settingsMessage("");
-  if (!key) document.querySelector("#glossaryEntry input")?.focus();
 }
 
 function renderGlossaryEntry() {
-  const area = document.getElementById("glossaryEntry");
-  const {fields} = settingsSections[activeSettings];
+  const area = document.getElementById("settingsContent");
+  const {fields, label} = settingsSections[activeSettings];
   const row = glossaryRows().find(entry => entry.key === selectedGlossaryKey);
-  const inputFields = Object.entries(fields);
+  const groups = Object.entries(fields);
+  const extra = groups.filter(([field]) => field === "aliases" || field === "context");
+  const main = groups.filter(([field]) => !extra.some(([key]) => field === key));
+
+  function fieldMarkup([field, title]) {
+    const value = field === "aliases" ? (row?.aliases || []).join(", ") : (row?.[field] ?? "");
+    const id = `glossary-field-${field}`;
+    const required = field === groups[0][0] || field === "right" ? " required" : "";
+    const long = field === "context" || field === "summary";
+    const input = long
+      ? `<textarea id="${id}" name="${field}" rows="3" maxlength="2000">${escapeHtml(String(value))}</textarea>`
+      : `<input id="${id}" name="${field}" value="${escapeHtml(String(value))}" maxlength="${field === "aliases" ? 1000 : 240}"${required}${field === "aliases" ? ' placeholder="쉼표로 구분"' : ""}/>`;
+    return `<div class="field${long ? " wide" : ""}"><label for="${id}">${title}</label>${input}</div>`;
+  }
+
+  const visibility = row && row.source !== "custom"
+    ? `<button type="button" class="btn btn-sm" data-entry-action="${row.hidden ? "restore" : "hide"}">${row.hidden ? "다시 사용" : "숨기기"}</button>`
+    : "";
+  const reset = row?.customized
+    ? `<button type="button" class="btn btn-sm" data-entry-action="reset">${row.source === "custom" ? "삭제" : "편집 초기화"}</button>`
+    : "";
   area.innerHTML = `
-    <form id="glossaryEntryForm">
-      ${inputFields.map(([field, label], index) => {
-        const value = field === "aliases" ? (row?.aliases || []).join(", ") : (row?.[field] ?? "");
-        const id = `glossary-field-${field}`;
-        const required = !index || field === "right" ? " required" : "";
-        const input = ["context", "summary"].includes(field)
-          ? `<textarea id="${id}" name="${field}" rows="3" maxlength="2000">${escapeHtml(String(value))}</textarea>`
-          : `<input id="${id}" name="${field}" value="${escapeHtml(String(value))}" maxlength="${field === "aliases" ? 1000 : 240}"${required}${field === "aliases" ? ' placeholder="쉼표로 구분"' : ""}/>`;
-        return `<div class="field"><label for="${id}">${label}</label>${input}</div>`;
-      }).join("")}
-      <div class="settings-entry-actions">
-        <button type="submit" class="btn btn-primary btn-sm">저장</button>
-        ${row && row.source !== "custom" ? `<button type="button" class="btn btn-sm" data-entry-action="${row.hidden ? "restore" : "hide"}">${row.hidden ? "다시 사용" : "숨기기"}</button>` : ""}
-        ${row?.customized ? `<button type="button" class="btn btn-sm" data-entry-action="reset">${row.source === "custom" ? "삭제" : "편집 초기화"}</button>` : ""}
+    <button type="button" class="btn btn-sm settings-back" id="glossaryBack">${settingsBackButton}목록으로</button>
+    <div class="settings-pane-heading"><h3 tabindex="-1">${label} ${row ? "편집" : "추가"}</h3></div>
+    <form id="glossaryEntryForm" class="settings-editor">
+      <div class="settings-editor-grid">${main.map(fieldMarkup).join("")}</div>
+      ${extra.length ? `<details class="settings-optional"><summary>추가 정보</summary>${extra.map(fieldMarkup).join("")}</details>` : ""}
+      <div class="settings-footer">
+        ${settingsStatusMarkup}
+        <button type="submit" class="btn btn-primary btn-sm" disabled>저장</button>
       </div>
+      ${visibility || reset ? `<details class="settings-optional settings-management"><summary>항목 관리</summary>${visibility}${reset}</details>` : ""}
     </form>`;
+  area.scrollTop = 0;
   const form = area.querySelector("form");
-  form.onsubmit = event => {
-    event.preventDefault();
+  const save = form.querySelector('[type="submit"]');
+
+  function fieldChanges() {
     const changes = {};
     for (const [field, value] of new FormData(form)) {
       const after = field === "aliases" ? value.split(",").map(alias => alias.trim()).filter(Boolean) : value.trim();
       const before = row?.[field] ?? (field === "aliases" ? [] : "");
       if (JSON.stringify(after) !== JSON.stringify(before)) changes[field] = after;
     }
-    if (Object.keys(changes).length) saveGlossaryEntry(form, "save", changes);
+    return changes;
+  }
+
+  form.oninput = () => { save.disabled = !Object.keys(fieldChanges()).length; };
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!save.disabled) saveGlossaryEntry(form, "save", fieldChanges());
   };
   form.querySelectorAll("[data-entry-action]").forEach(button => {
     button.onclick = () => saveGlossaryEntry(form, button.dataset.entryAction);
   });
+  area.querySelector("#glossaryBack").onclick = returnToGlossaryList;
+  (row ? area.querySelector("h3") : form.elements[0]).focus({preventScroll: true});
+}
+
+function returnToGlossaryList() {
+  const key = selectedGlossaryKey;
+  renderGlossarySettings();
+  const row = [...document.querySelectorAll("[data-glossary-key]")].find(button => button.dataset.glossaryKey === key);
+  (row || document.getElementById("glossaryFilter")).focus({preventScroll: true});
 }
 
 async function saveGlossaryEntry(form, action, changes = {}) {
   const section = activeSettings;
   const key = selectedGlossaryKey;
   const request = settingsLoad;
-  const controls = [...form.elements];
-  controls.forEach(control => { control.disabled = true; });
+  const controls = [...form.elements].map(control => [control, control.disabled]);
+  controls.forEach(([control]) => { control.disabled = true; });
   settingsMessage("저장 중…");
   try {
     const data = await settingsJson(`/api/glossary/sections/${section}`, {
@@ -2822,74 +2919,99 @@ async function saveGlossaryEntry(form, action, changes = {}) {
     if (request !== settingsLoad) return;
     state.glossary = data.glossary;
     if (selectedGlossaryKey !== key) {
-      renderGlossaryList();
+      if (selectedGlossaryKey === null) renderGlossaryList();
       return;
     }
     selectedGlossaryKey = data.key;
-    const filter = document.getElementById("glossaryFilter").value;
-    renderGlossarySettings();
-    document.getElementById("glossaryFilter").value = filter;
-    renderGlossaryList();
+    returnToGlossaryList();
     settingsMessage("변경 사항을 저장했습니다.");
   } catch (error) {
-    if (request === settingsLoad) settingsMessage(error.message, true);
+    if (request === settingsLoad && form.isConnected) settingsMessage(error.message, true);
   } finally {
-    controls.forEach(control => { control.disabled = false; });
+    controls.forEach(([control, disabled]) => { control.disabled = disabled; });
   }
 }
 
-function renderTemplateSettings(editKey = "") {
+function renderTemplateSettings(editKey = null) {
   const card = document.getElementById("settingsContent");
   const templates = Object.entries(state.templates.custom || {});
-  const template = editKey ? state.templates.custom[editKey] : null;
+  if (editKey === null) {
+    card.innerHTML = `
+      <div class="settings-pane-heading">
+        <h3>맞춤 템플릿</h3>
+        <button type="button" class="btn btn-primary btn-sm" id="settingsTemplateNew">+ 템플릿 추가</button>
+      </div>
+      ${settingsStatusMarkup}
+      <div class="settings-list" aria-label="등록된 템플릿">
+        ${templates.length ? templates.map(([key, entry]) => `
+          <button type="button" class="settings-template-item" data-template-edit="${escapeHtml(key)}">
+            <span><strong>${escapeHtml(entry.name)}</strong></span>${settingsNextIcon}
+          </button>`).join("") : '<p class="settings-empty">아직 등록된 템플릿이 없습니다.</p>'}
+      </div>`;
+    card.querySelector("#settingsTemplateNew").onclick = () => renderTemplateSettings("");
+    card.querySelectorAll("[data-template-edit]").forEach(button => {
+      button.onclick = () => renderTemplateSettings(button.dataset.templateEdit);
+    });
+    return;
+  }
+
+  const template = state.templates.custom[editKey];
   card.innerHTML = `
-    <h3>맞춤 템플릿</h3>
-    <div class="settings-template-fields">
-      <div class="field"><label for="ctKey">템플릿 ID</label><input id="ctKey" value="${escapeHtml(editKey)}" ${template ? "readonly" : 'placeholder="예: meeting_brief"'}/></div>
-      <div class="field"><label for="ctName">템플릿 이름</label><input id="ctName" value="${escapeHtml(template?.name || "")}" placeholder="예: 회의 한눈에 보기"/></div>
-    </div>
-    ${template ? `<div class="field"><label for="ctPrompt">작성 지시</label><textarea id="ctPrompt" rows="7">${escapeHtml(template.prompt || "")}</textarea></div>` : '<div id="ctSections"></div>'}
-    <div class="settings-toolbar">
-      ${template ? '<button type="button" class="btn btn-sm" onclick="renderTemplateSettings()">새 템플릿 만들기</button>' : '<button type="button" class="btn btn-sm" onclick="addSectionRow()">+ 섹션 추가</button>'}
-      <button type="button" class="btn btn-primary btn-sm" onclick="saveCustomTemplate()">템플릿 저장</button>
-    </div>
-    <h3>등록된 템플릿</h3>
-    ${templates.length ? templates.map(([key, entry]) => `
-      <div class="settings-toolbar"><strong>${escapeHtml(entry.name)}</strong>
-      <button type="button" class="btn btn-sm" data-template-edit="${escapeHtml(key)}">편집</button>
-      <button type="button" class="btn btn-sm" data-template-delete="${escapeHtml(key)}">삭제</button></div>`).join("") : '<p class="settings-note">등록된 템플릿이 없습니다.</p>'}
-    <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>`;
-  card.querySelectorAll("[data-template-delete]").forEach(button => {
-    button.onclick = () => deleteCustomTpl(button.dataset.templateDelete);
-  });
-  card.querySelectorAll("[data-template-edit]").forEach(button => {
-    button.onclick = () => renderTemplateSettings(button.dataset.templateEdit);
-  });
-  if (!template) {
+    <button type="button" class="btn btn-sm settings-back" id="settingsTemplateBack">${settingsBackButton}목록으로</button>
+    <div class="settings-pane-heading"><h3 tabindex="-1">템플릿 ${template ? "편집" : "추가"}</h3></div>
+    <form id="settingsTemplateForm" class="settings-editor">
+      <div class="settings-editor-grid">
+        <div class="field"><label for="ctName">템플릿 이름</label><input id="ctName" value="${escapeHtml(template?.name || "")}" placeholder="예: 회의 한눈에 보기" required/></div>
+        <div class="field"><label for="ctKey">템플릿 ID</label><input id="ctKey" value="${escapeHtml(editKey)}" ${template ? "readonly" : 'placeholder="예: meeting_brief" required'}/></div>
+      </div>
+      ${template ? `<div class="field"><label for="ctPrompt">작성 지시</label><textarea id="ctPrompt" rows="7" required>${escapeHtml(template.prompt || "")}</textarea></div>` : `
+        <div id="ctSections"></div>
+        <p><button type="button" class="btn btn-sm" onclick="addSectionRow()">+ 섹션 추가</button></p>`}
+      <div class="settings-footer">${settingsStatusMarkup}<button type="submit" class="btn btn-primary btn-sm">템플릿 저장</button></div>
+      ${template ? '<details class="settings-optional settings-management"><summary>템플릿 관리</summary><button type="button" class="btn btn-sm" id="settingsTemplateDelete">삭제</button></details>' : ""}
+    </form>`;
+  card.scrollTop = 0;
+  card.querySelector("#settingsTemplateBack").onclick = () => returnToTemplateList(editKey);
+  const form = card.querySelector("form");
+  form.onsubmit = event => {
+    event.preventDefault();
+    saveCustomTemplate();
+  };
+  if (template) {
+    card.querySelector("#settingsTemplateDelete").onclick = () => deleteCustomTpl(editKey);
+  } else {
     addSectionRow("핵심 인사이트", "bullet");
     addSectionRow("실행 액션", "action");
   }
+  card.querySelector(template ? "h3" : "#ctName").focus({preventScroll: true});
+}
+
+function returnToTemplateList(key) {
+  renderTemplateSettings();
+  const row = [...document.querySelectorAll("[data-template-edit]")].find(button => button.dataset.templateEdit === key);
+  (row || document.getElementById("settingsTemplateNew")).focus();
 }
 
 function renderSearchSettings() {
-  const card = document.getElementById("settingsContent");
-  card.innerHTML = `
-    <h3>구간검색 관리</h3>
-    <div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
-    <div class="settings-toolbar">
-      <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
-    </div>
-    <h3>Obsidian 동기화</h3>
-    <p class="settings-note">볼트의 새 문서와 전사본을 노트 목록으로 가져옵니다.</p>
-    <div class="settings-toolbar">
-      <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)">Obsidian 볼트 동기화</button>
-    </div>
-    <h3>사전 자동 학습</h3>
-    <p class="settings-note">누적 노트에서 새 용어, 인물, 조직과 맥락을 학습합니다.</p>
-    <div class="settings-toolbar">
-      <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)">누적 노트에서 자동 학습</button>
-    </div>
-    <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>`;
+  document.getElementById("settingsContent").innerHTML = `
+    <div class="settings-pane-heading"><h3>검색·동기화</h3></div>
+    <div class="settings-task-list">
+      <div class="settings-task">
+        <div><h4>검색 색인</h4><div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
+        <p class="settings-status" role="status" aria-live="polite"></p></div>
+        <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
+      </div>
+      <div class="settings-task">
+        <div><h4>Obsidian 볼트</h4><p class="settings-note">볼트의 문서와 전사본을 가져옵니다.</p>
+        <p class="settings-status" role="status" aria-live="polite"></p></div>
+        <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
+      </div>
+      <div class="settings-task">
+        <div><h4>사전 학습</h4><p class="settings-note">노트에서 새 인물과 용어를 찾아 사전에 추가합니다.</p>
+        <p class="settings-status" role="status" aria-live="polite"></p></div>
+        <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
+      </div>
+    </div>`;
 }
 
 async function refreshSearchStatus() {
@@ -2916,15 +3038,16 @@ async function refreshSearchStatus() {
 
 async function runSettingsTask(button, task) {
   const request = settingsLoad;
+  const status = button.closest(".settings-task").querySelector(".settings-status");
   button.disabled = true;
-  settingsMessage("작업 중…");
+  settingsMessage("작업 중…", false, status);
   try {
     const message = await task();
     if (request !== settingsLoad) return;
-    settingsMessage(message);
+    settingsMessage(message, false, status);
     if (task === triggerRagReindex) await refreshSearchStatus();
   } catch (error) {
-    if (request === settingsLoad) settingsMessage(error.message, true);
+    if (request === settingsLoad) settingsMessage(error.message, true, status);
   } finally {
     button.disabled = false;
   }
@@ -2941,22 +3064,23 @@ function addSectionRow(title = "", style = "bullet", desc = "") {
   const row = document.createElement("div");
   row.className = "ct-sec-row";
   row.innerHTML = `
-    <input placeholder="섹션 제목" value="${escapeHtml(title)}"/>
-    <select>
+    <input placeholder="섹션 제목" aria-label="섹션 제목" value="${escapeHtml(title)}"/>
+    <select aria-label="섹션 형식">
       <option value="summary" ${style==="summary"?"selected":""}>핵심 요약</option>
       <option value="bullet" ${style==="bullet"?"selected":""}>BLUF 불릿</option>
       <option value="table" ${style==="table"?"selected":""}>비교 표</option>
       <option value="quote" ${style==="quote"?"selected":""}>원문 인용</option>
       <option value="action" ${style==="action"?"selected":""}>체크리스트</option>
     </select>
-    <input placeholder="섹션 작성 지시" value="${escapeHtml(desc)}"/>
-    <button class="ct-del-btn" onclick="this.parentElement.remove()" aria-label="섹션 삭제">
+    <input placeholder="섹션 작성 지시" aria-label="섹션 작성 지시" value="${escapeHtml(desc)}"/>
+    <button type="button" class="ct-del-btn" onclick="this.parentElement.remove()" aria-label="섹션 삭제">
       <svg class="ico" viewBox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
     </button>`;
   wrap.appendChild(row);
 }
 
 async function saveCustomTemplate() {
+  const form = document.getElementById("settingsTemplateForm");
   const key = document.getElementById("ctKey").value.trim();
   const name = document.getElementById("ctName").value.trim();
   const editor = document.getElementById("ctPrompt");
@@ -2973,32 +3097,42 @@ async function saveCustomTemplate() {
   const prompt = editor ? editor.value.trim() : (sections && `제공된 자료를 바탕으로 아래 지정된 섹션 순서와 형식대로 한국어 노트를 작성하라.\n\n${sections}`);
   if (!prompt) return settingsMessage("작성 지시나 섹션을 입력하세요.", true);
   const request = settingsLoad;
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  settingsMessage("저장 중…");
   try {
     const {template} = await settingsJson("/api/templates", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({key, name, icon: current?.icon || "", description: current?.description || name, target: current?.target || "both", prompt}),
     });
     state.templates.custom[template.key] = template;
-    if (request === settingsLoad) {
-      renderTemplateSettings(template.key);
+    if (request === settingsLoad && form.isConnected) {
+      returnToTemplateList(template.key);
       settingsMessage("템플릿을 저장했습니다.");
     }
   } catch (error) {
-    if (request === settingsLoad) settingsMessage(error.message, true);
+    if (request === settingsLoad && form.isConnected) settingsMessage(error.message, true);
+  } finally {
+    button.disabled = false;
   }
 }
 
 async function deleteCustomTpl(key) {
   const request = settingsLoad;
+  const button = document.getElementById("settingsTemplateDelete");
+  button.disabled = true;
+  settingsMessage("삭제 중…");
   try {
     await settingsJson(`/api/templates/${encodeURIComponent(key)}`, { method: "DELETE" });
     delete state.templates.custom[key];
-    if (request === settingsLoad) {
-      renderTemplateSettings();
+    if (request === settingsLoad && button.isConnected) {
+      returnToTemplateList("");
       settingsMessage("템플릿을 삭제했습니다.");
     }
   } catch (error) {
-    if (request === settingsLoad) settingsMessage(error.message, true);
+    if (request === settingsLoad && button.isConnected) settingsMessage(error.message, true);
+  } finally {
+    button.disabled = false;
   }
 }
 
