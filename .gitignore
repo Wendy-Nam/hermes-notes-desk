@@ -1,0 +1,31 @@
+# Secrets & private credentials
+.env
+.env.*
+!.env.example
+
+# Private local & auto-learned overlays (personal names, client names, tutor persona)
+*.local.yaml
+*.learned.yaml
+glossary.yaml
+templates.custom.yaml
+
+# Runtime data, audio, databases, generated outputs
+state/
+items/
+uploads/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.mp3
+*.wav
+*.m4a
+*.pdf
+*.png
+*.log
+
+# Python & OS caches
+__pycache__/
+*.py[cod]
+.DS_Store
+.pytest_cache/

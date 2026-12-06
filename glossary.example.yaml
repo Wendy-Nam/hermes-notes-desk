@@ -1,0 +1,59 @@
+# Domain vocabulary hints injected into Whisper prompt and transcript refinement.
+# Copy to glossary.local.yaml (gitignored) to add your private names/clients/projects.
+terms:
+  - LoRA
+  - QLoRA
+  - SFT
+  - RLHF
+  - DPO
+  - RAG
+  - Reranking
+  - Chunking
+  - Embedding
+  - Tokenizer
+  - Transformer
+  - Attention
+  - Fine-tuning
+  - Synthetic Data
+  - HuggingFace
+  - Unsloth
+  - vLLM
+  - Ollama
+  - Gemma
+  - Qwen
+  - Claude
+  - Gemini
+  - GPT
+  - MCP
+  - n8n
+  - LangGraph
+  - FastAPI
+  - Tailscale
+  - Obsidian
+  - SQLite
+  - FTS5
+  - B2B
+  - GTM
+  - RevOps
+  - Sales Ops
+  - AX
+  - SaaS
+  - CRM
+  - KPI
+  - ROI
+  - PoC
+
+corrections:
+  로라 튜닝: LoRA 튜닝
+  로라: LoRA
+  큐로라: QLoRA
+  라그: RAG
+  허깅 페이스: HuggingFace
+  허깅페이스: HuggingFace
+  언슬로스: Unsloth
+  토크나이저: Tokenizer
+  큐웬: Qwen
+  젬마: Gemma
+  파인 튜닝: Fine-tuning
+  네이블즈: labels
+  프라이드 펑션: prepare_function

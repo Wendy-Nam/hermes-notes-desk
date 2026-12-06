@@ -1,0 +1,721 @@
+#!/usr/bin/env python3
+"""plaud_sync.py (v2) — Plaud Note Pro auto-sync & high-accuracy Groq Whisper + notes-desk pipeline.
+
+Designed for zero-agent cron polling (`*/5 * * * *`).
+Features:
+  1) whisper-large-v3 default with automatic fallback to whisper-large-v3-turbo
+  2) ffmpeg speech-clarity preprocessing (16kHz mono + highpass/lowpass + loudnorm)
+  3) Silence-aware chunking (~10-12m target, ffmpeg silencedetect + ffprobe cumulative offsets)
+  4) Groq verbose_json timestamps + dynamic glossary & prev-chunk tail prompt conditioning
+  5) Telemetry hallucination filtering (no_speech_prob, avg_logprob, compression_ratio)
+  6) KST timestamp fix + notes_engine v2 Map-Reduce classification & structured notes + FTS5 index
+
+CLI:
+  plaud_sync.py --check            List recordings & new count
+  plaud_sync.py --dry-run          Dry-run new detection
+  plaud_sync.py                    Sync & process new recordings
+  plaud_sync.py --limit 1          Process at most 1 new recording
+  plaud_sync.py --mark-seen        Mark current recordings done without transcribing
+  plaud_sync.py --retry-all        Ignore seen state and reprocess all
+  plaud_sync.py --reprocess PATH   Reprocess an existing Markdown note with notes_engine v2
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+KST = timezone(timedelta(hours=9))
+
+HOME = os.path.expanduser("~")
+DATA_DIR = os.environ.get("NOTES_DESK_DATA_DIR", "/opt/data")
+APP_DIR = os.environ.get("NOTES_DESK_APP_DIR", os.path.join(DATA_DIR, "apps", "notes-desk"))
+if APP_DIR not in sys.path:
+    sys.path.insert(0, APP_DIR)
+
+TOKEN_PATH = os.environ.get("PLAUD_TOKEN_PATH", os.path.join(DATA_DIR, "home", ".plaud", "tokens-mcp.json"))
+if not os.path.exists(TOKEN_PATH):
+    TOKEN_PATH = os.path.join(HOME, ".plaud", "tokens-mcp.json")
+
+STATE_DIR = os.environ.get("PLAUD_STATE_DIR", os.path.join(DATA_DIR, "data", "state"))
+STATE_PATH = os.path.join(STATE_DIR, "plaud-seen.json")
+LOCK_PATH = os.path.join(STATE_DIR, "plaud-sync.lock")
+LOG_PATH = os.path.join(STATE_DIR, "plaud-sync.log")
+INBOX_DIR = os.environ.get("NOTES_DESK_INBOX_DIR", os.path.join(DATA_DIR, "vaults", "work-wiki", "02_work", "plaud-inbox"))
+AUDIO_DIR = os.environ.get("NOTES_DESK_AUDIO_DIR", os.path.join(DATA_DIR, "vaults", "work-wiki", "04_assets", "plaud-audio"))
+ENV_PATH = os.environ.get("NOTES_DESK_ENV_PATH", os.path.join(DATA_DIR, ".env"))
+
+API_BASE = "https://platform.plaud.ai/developer/api/open/third-party"
+REFRESH_URL = "https://platform.plaud.ai/developer/api/oauth/third-party/access-token/refresh"
+GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_MODEL = os.environ.get("PLAUD_GROQ_MODEL", "whisper-large-v3")
+GROQ_FALLBACK_MODEL = os.environ.get("PLAUD_GROQ_FALLBACK_MODEL", "whisper-large-v3-turbo")
+
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+MAX_SINGLE_MB = 20.0
+CHUNK_TARGET_SEC = 660.0  # ~11 min per chunk for optimal Whisper context & speed
+LOCK_STALE_SEC = 90 * 60
+
+INBOX_URL = os.environ.get("PLAUD_INBOX_URL", "http://127.0.0.1:8644/webhooks/inbox")
+INBOX_SUBS = os.environ.get("PLAUD_WEBHOOK_SUBS", os.path.join(DATA_DIR, "webhook_subscriptions.json"))
+NOTES_WEB_PATH = os.environ.get("NOTES_DESK_WEB_PATH", "/notes")
+EXCERPT_CHARS = 1200
+
+GHOST_PHRASES = (
+    "mbc 뉴스", "sbs 뉴스", "kbs 뉴스", "시청해 주셔서 감사합니다",
+    "구독과 좋아요", "자막 제공", "영상 편집", "수고하셨습니다.",
+)
+
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def log(msg: str) -> None:
+    line = f"{datetime.now(KST):%Y-%m-%d %H:%M:%S} {msg}"
+    if os.environ.get("PLAUD_VERBOSE"):
+        print(line)
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def out(msg: str) -> None:
+    print(msg)
+
+
+def _load_notes_engine():
+    try:
+        import notes_engine  # type: ignore
+        return notes_engine
+    except Exception as e:
+        log(f"notes_engine import warn: {e}")
+        return None
+
+
+def groq_key() -> str:
+    key = os.environ.get("GROQ_API_KEY")
+    if key:
+        return key.strip()
+    if os.path.exists(ENV_PATH):
+        with open(ENV_PATH, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("GROQ_API_KEY="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    raise RuntimeError("GROQ_API_KEY not found")
+
+
+# ---------------------------------------------------------------------------
+# Audio Preprocessing & Silence-Aware Chunking
+# ---------------------------------------------------------------------------
+
+def _probe_duration(path: str) -> float:
+    try:
+        res = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+            capture_output=True, text=True, check=True, timeout=30,
+        )
+        return float(res.stdout.strip() or 0.0)
+    except Exception:
+        return 0.0
+
+
+def preprocess_speech_audio(src_path: str, dst_path: str) -> None:
+    """Normalize speech loudness and filter AC hum/high hiss (16kHz mono MP3)."""
+    af = "highpass=f=80,lowpass=f=7600,loudnorm=I=-16:TP=-1.5:LRA=11"
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error", "-i", src_path,
+                "-vn", "-ac", "1", "-ar", "16000", "-af", af,
+                "-c:a", "libmp3lame", "-b:a", "64k", dst_path,
+            ],
+            check=True, timeout=600,
+        )
+    except Exception:
+        # Fallback without loudnorm filter if audio filter fails on exotic codec
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error", "-i", src_path,
+                "-vn", "-ac", "1", "-ar", "16000",
+                "-c:a", "libmp3lame", "-b:a", "64k", dst_path,
+            ],
+            check=True, timeout=600,
+        )
+
+
+def _detect_silences(path: str) -> list[float]:
+    """Return midpoints (in seconds) of silent pauses >= 0.6s."""
+    try:
+        res = subprocess.run(
+            ["ffmpeg", "-i", path, "-af", "silencedetect=noise=-35dB:d=0.6", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=180,
+        )
+        text = res.stderr or ""
+        starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)", text)]
+        ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)", text)]
+        mids: list[float] = []
+        for s, e in zip(starts, ends):
+            mids.append((s + e) / 2.0)
+        return mids
+    except Exception:
+        return []
+
+
+def split_audio_silence_aware(clean_path: str, chunk_dir: str) -> list[tuple[str, float]]:
+    """Split clean 16kHz mono audio at silence boundaries near CHUNK_TARGET_SEC.
+    Returns list of (chunk_path, start_offset_sec).
+    """
+    dur = _probe_duration(clean_path)
+    size_mb = os.path.getsize(clean_path) / 1024 / 1024
+    if dur <= CHUNK_TARGET_SEC + 60 and size_mb < MAX_SINGLE_MB:
+        return [(clean_path, 0.0)]
+
+    silences = _detect_silences(clean_path)
+    cut_points = [0.0]
+    cur = 0.0
+    while dur - cur > CHUNK_TARGET_SEC + 90:
+        ideal = cur + CHUNK_TARGET_SEC
+        # Pick silence closest to ideal within [ideal - 120, ideal + 120]
+        cands = [s for s in silences if (ideal - 120.0) <= s <= (ideal + 120.0)]
+        nxt = min(cands, key=lambda s: abs(s - ideal)) if cands else ideal
+        if nxt <= cur + 30:
+            nxt = cur + CHUNK_TARGET_SEC
+        cut_points.append(nxt)
+        cur = nxt
+    cut_points.append(dur)
+
+    chunks: list[tuple[str, float]] = []
+    cum_offset = 0.0
+    for idx in range(len(cut_points) - 1):
+        st = cut_points[idx]
+        en = cut_points[idx + 1]
+        cpath = os.path.join(chunk_dir, f"chunk_{idx:03d}.mp3")
+        cmd = [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-ss", f"{st:.3f}", "-t", f"{max(1.0, en - st):.3f}",
+            "-i", clean_path, "-c:a", "libmp3lame", "-b:a", "64k", cpath,
+        ]
+        subprocess.run(cmd, check=True, timeout=180)
+        real_dur = _probe_duration(cpath) or max(0.0, en - st)
+        chunks.append((cpath, cum_offset))
+        cum_offset += real_dur
+    return chunks
+
+
+# ---------------------------------------------------------------------------
+# Groq Whisper Transcription (verbose_json + prompt conditioning + filtering)
+# ---------------------------------------------------------------------------
+
+GROQ_RETRIES = 3
+GROQ_RETRY_SECONDS = 45
+
+
+def _filter_segment(seg: dict) -> bool:
+    """Return True if segment is genuine speech, False if Whisper silence hallucination."""
+    txt = str(seg.get("text") or "").strip()
+    if not txt:
+        return False
+    nsp = float(seg.get("no_speech_prob") or 0.0)
+    lp = float(seg.get("avg_logprob") or 0.0)
+    cr = float(seg.get("compression_ratio") or 1.0)
+    if nsp > 0.78 and lp < -0.95:
+        return False
+    if cr > 2.6:
+        return False
+    low = txt.lower()
+    if nsp > 0.45 and any(g in low for g in GHOST_PHRASES):
+        return False
+    return True
+
+
+def transcribe_verbose(buf: bytes, filename: str, key: str, *, prompt: str = "") -> tuple[str, list[dict]]:
+    models = [GROQ_MODEL]
+    if GROQ_FALLBACK_MODEL and GROQ_FALLBACK_MODEL not in models:
+        models.append(GROQ_FALLBACK_MODEL)
+
+    last_err: Exception | None = None
+    for mdl in models:
+        boundary = "----formboundary" + str(int(time.time() * 1000))
+        fields = [
+            ("model", mdl),
+            ("language", os.environ.get("PLAUD_LANG", "ko")),
+            ("response_format", "verbose_json"),
+            ("temperature", "0"),
+        ]
+        if prompt.strip():
+            fields.append(("prompt", prompt.strip()[:800]))
+
+        parts = []
+        for name, val in fields:
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{val}\r\n'.encode("utf-8"))
+        head = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+            f'filename="{filename}"\r\nContent-Type: audio/mpeg\r\n\r\n'
+        ).encode("utf-8")
+        tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
+        payload = b"".join(parts) + head + buf + tail
+
+        for attempt in range(GROQ_RETRIES + 1):
+            req = urllib.request.Request(
+                GROQ_URL, data=payload,
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": f"multipart/form-data; boundary={boundary}",
+                    "User-Agent": UA,
+                },
+            )
+            try:
+                with _DIRECT_OPENER.open(req, timeout=600) as r:
+                    data = json.load(r)
+                raw_segs = data.get("segments") or []
+                clean_segs: list[dict] = []
+                for s in raw_segs:
+                    if _filter_segment(s):
+                        clean_segs.append(
+                            {
+                                "start": round(float(s.get("start") or 0.0), 2),
+                                "end": round(float(s.get("end") or 0.0), 2),
+                                "text": str(s.get("text") or "").strip(),
+                                "avg_logprob": round(float(s.get("avg_logprob") or 0.0), 3),
+                                "no_speech_prob": round(float(s.get("no_speech_prob") or 0.0), 3),
+                            }
+                        )
+                text = " ".join(s["text"] for s in clean_segs) if clean_segs else str(data.get("text") or "").strip()
+                return text, clean_segs
+            except urllib.error.HTTPError as e:
+                last_err = e
+                if e.code == 404 or (e.code == 429 and mdl != models[-1] and attempt >= 1):
+                    log(f"Groq {mdl} HTTP {e.code}, switching model")
+                    break
+                if e.code not in (429, 500, 502, 503, 504) or attempt == GROQ_RETRIES:
+                    if mdl != models[-1]:
+                        break
+                    raise
+                log(f"Groq {mdl} HTTP {e.code}, retry {attempt + 1}/{GROQ_RETRIES}")
+                time.sleep(GROQ_RETRY_SECONDS)
+            except Exception as e:
+                last_err = e
+                if attempt == GROQ_RETRIES:
+                    if mdl != models[-1]:
+                        break
+                    raise
+                time.sleep(10)
+    raise RuntimeError(f"Groq transcription failed: {last_err}")
+
+
+def transcribe_file(path: str, key: str, *, context_hint: str = "") -> tuple[str, list[dict]]:
+    ne = _load_notes_engine()
+    tmp_dir = tempfile.mkdtemp(prefix="plaud_proc_")
+    try:
+        clean_mp3 = os.path.join(tmp_dir, "clean.mp3")
+        preprocess_speech_audio(path, clean_mp3)
+        chunks = split_audio_silence_aware(clean_mp3, tmp_dir)
+
+        all_segs: list[dict] = []
+        texts: list[str] = []
+        prev_tail = ""
+        for idx, (cpath, offset) in enumerate(chunks, 1):
+            prompt = ne.load_glossary_prompt(800, prev_tail, context_hint=context_hint) if ne else prev_tail[-140:]
+            with open(cpath, "rb") as f:
+                ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, prompt=prompt)
+            for s in csegs:
+                s_shifted = dict(s)
+                s_shifted["start"] = round(s["start"] + offset, 2)
+                s_shifted["end"] = round(s["end"] + offset, 2)
+                all_segs.append(s_shifted)
+            if ctext.strip():
+                texts.append(ctext.strip())
+                prev_tail = ctext.strip()[-160:]
+            log(f"chunk {idx}/{len(chunks)} offset={offset:.1f}s segs={len(csegs)}")
+
+        if ne and all_segs:
+            formatted = ne.format_segments_transcript(all_segs, "\n\n".join(texts))
+        else:
+            formatted = "\n\n".join(texts)
+        return formatted, all_segs
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Plaud API, State, Note Writing & Webhook Delivery
+# ---------------------------------------------------------------------------
+
+def load_state() -> dict:
+    try:
+        with open(STATE_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"done": {}}
+
+
+def save_state(state: dict) -> None:
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = STATE_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STATE_PATH)
+
+
+def load_token() -> dict:
+    with open(TOKEN_PATH, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_token(tok: dict) -> None:
+    with open(TOKEN_PATH, "w", encoding="utf-8") as f:
+        json.dump(tok, f, indent=2)
+    os.chmod(TOKEN_PATH, 0o600)
+
+
+def refresh_token(tok: dict) -> dict:
+    body = urllib.parse.urlencode({"refresh_token": tok["refresh_token"]}).encode()
+    req = urllib.request.Request(
+        REFRESH_URL, data=body,
+        headers={"Content-Type": "application/x-www-form-urlencoded",
+                 "Accept": "application/json", "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.load(r)
+    tok = dict(tok)
+    tok["access_token"] = data["access_token"]
+    tok["refresh_token"] = data.get("refresh_token") or tok["refresh_token"]
+    tok["token_type"] = data.get("token_type", "bearer")
+    if data.get("expires_in"):
+        tok["expires_at"] = int(time.time() * 1000) + int(data["expires_in"]) * 1000
+    save_token(tok)
+    log("token refreshed")
+    return tok
+
+
+def ensure_token(force: bool = False) -> dict:
+    tok = load_token()
+    exp = tok.get("expires_at") or 0
+    if force or exp - time.time() * 1000 < 3600 * 1000:
+        try:
+            tok = refresh_token(tok)
+        except Exception as e:
+            body = ""
+            if isinstance(e, urllib.error.HTTPError):
+                try:
+                    body = e.read().decode()[:200]
+                except Exception:
+                    pass
+            raise RuntimeError(f"token refresh failed: {e} {body}") from e
+    return tok
+
+
+def api_get(tok: dict, path: str):
+    req = urllib.request.Request(
+        f"{API_BASE}/{path}",
+        headers={"Authorization": f"Bearer {tok['access_token']}",
+                 "Accept": "application/json", "User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
+def list_files(tok: dict, limit: int = 50):
+    data = api_get(tok, f"files?limit={limit}")
+    if isinstance(data, dict):
+        for key in ("data", "files", "items", "list"):
+            if isinstance(data.get(key), list):
+                return data[key]
+        return []
+    return data or []
+
+
+def fmt_dur(ms) -> str:
+    if not ms:
+        return "?"
+    m = int(ms) // 60000
+    return f"{m // 60}시간 {m % 60}분" if m >= 60 else f"{m}분"
+
+
+def safe_name(name: str) -> str:
+    keep = "".join(c if c.isalnum() or c in "-_()[]" else "-" for c in name)
+    while "--" in keep:
+        keep = keep.replace("--", "-")
+    return keep.strip("-")[:90] or "plaud"
+
+
+def _resolve_kst_stamp(meta: dict) -> tuple[str, str]:
+    """Resolve KST stamp & day, preferring Plaud local-time title when start_at had UTC drift."""
+    started = meta.get("start_at") or meta.get("created_at") or ""
+    title = str(meta.get("name") or "").strip()
+    stamp, day = started, datetime.now(KST).strftime("%Y-%m-%d")
+    try:
+        dt = datetime.fromisoformat(started.replace("Z", "+00:00")).astimezone(KST)
+        stamp = dt.strftime("%Y-%m-%d %H:%M")
+        day = dt.strftime("%Y-%m-%d")
+    except (ValueError, AttributeError):
+        pass
+
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?$", title)
+    if m:
+        title_dt = datetime.strptime(f"{m.group(1)} {m.group(2)}", "%Y-%m-%d %H:%M")
+        try:
+            cur_dt = datetime.strptime(stamp[:16], "%Y-%m-%d %H:%M")
+            if abs((title_dt - cur_dt).total_seconds() - 9 * 3600) < 300:
+                stamp = f"{m.group(1)} {m.group(2)}"
+                day = m.group(1)
+        except Exception:
+            stamp = f"{m.group(1)} {m.group(2)}"
+            day = m.group(1)
+    return stamp, day
+
+
+def write_note(meta: dict, transcript: str, audio_path: str) -> str:
+    os.makedirs(INBOX_DIR, exist_ok=True)
+    stamp, day = _resolve_kst_stamp(meta)
+    title = meta.get("name") or meta["id"]
+    fname = f"{day}_{safe_name(title)}_{meta['id'][-6:]}.md"
+    path = os.path.join(INBOX_DIR, fname)
+    chars = len(transcript)
+    body = f"""---
+title: {title}
+type: transcript
+tags: [plaud, transcript]
+private: true
+created: {datetime.now(KST):%Y-%m-%d}
+updated: {datetime.now(KST):%Y-%m-%d}
+source: plaud
+plaud_id: {meta['id']}
+recorded_at: {stamp} KST
+duration: {fmt_dur(meta.get('duration'))}
+audio: {audio_path}
+chars: {chars}
+summarized: false
+---
+
+# {title}
+
+- 녹음: {stamp} KST · {fmt_dur(meta.get('duration'))}
+- 원본: `{audio_path}`
+- 전사: Groq {GROQ_MODEL} ({chars:,}자)
+
+## 전사본
+
+{transcript}
+"""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(body)
+    return path
+
+
+def post_inbox(event: dict) -> bool:
+    try:
+        with open(INBOX_SUBS, encoding="utf-8") as f:
+            subs = json.load(f)
+        route = subs.get("inbox") or (subs.get("routes") or {}).get("inbox") or {}
+        secret = route["secret"]
+        body = json.dumps(event, ensure_ascii=False).encode("utf-8")
+        ts = str(int(time.time()))
+        sig = hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+        req = urllib.request.Request(INBOX_URL, data=body, method="POST", headers={
+            "Content-Type": "application/json", "X-Webhook-Timestamp": ts, "X-Webhook-Signature-V2": sig})
+        with _DIRECT_OPENER.open(req, timeout=15) as r:
+            ok = 200 <= r.status < 300
+        log(f"inbox {'ok' if ok else 'http' + str(r.status)} {event.get('id')}")
+        return ok
+    except Exception as e:
+        log(f"inbox fail {event.get('id')}: {e}")
+        return False
+
+
+def acquire_lock() -> bool:
+    os.makedirs(STATE_DIR, exist_ok=True)
+    if os.path.exists(LOCK_PATH):
+        try:
+            age = time.time() - os.path.getmtime(LOCK_PATH)
+            if age > LOCK_STALE_SEC:
+                os.unlink(LOCK_PATH)
+        except OSError:
+            pass
+    try:
+        fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return True
+    except FileExistsError:
+        return False
+
+
+def release_lock() -> None:
+    try:
+        os.unlink(LOCK_PATH)
+    except OSError:
+        pass
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if "--reprocess" in args:
+        idx = args.index("--reprocess")
+        target_path = args[idx + 1]
+        ne = _load_notes_engine()
+        if not ne:
+            raise RuntimeError("notes_engine unavailable")
+        res = ne.reprocess_existing_file(target_path)
+        out(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    check = "--check" in args
+    dry = "--dry-run" in args
+    mark = "--mark-seen" in args
+    retry_all = "--retry-all" in args
+    limit = None
+    if "--limit" in args:
+        limit = int(args[args.index("--limit") + 1])
+
+    tok = ensure_token()
+    try:
+        files = list_files(tok)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            tok = ensure_token(force=True)
+            files = list_files(tok)
+        else:
+            raise
+    files.sort(key=lambda f: f.get("created_at") or "", reverse=True)
+
+    state = load_state()
+    done = {} if retry_all else state.setdefault("done", {})
+    new = [f for f in files if f["id"] not in done]
+
+    if check:
+        out(f"플라우드 {len(files)}건 중 신규 {len(new)}건")
+        for f in files[:8]:
+            flag = "NEW " if f["id"] in {n["id"] for n in new} else "    "
+            out(f"{flag}{f.get('created_at', '')[:16]} · {fmt_dur(f.get('duration'))} · {f.get('name')}")
+        return 0
+
+    if dry or mark:
+        if mark:
+            for f in new:
+                done[f["id"]] = {"marked": True, "at": int(time.time())}
+            state["done"] = done
+            save_state(state)
+            out(f"신규 {len(new)}건을 처리 완료로 표시")
+        else:
+            out(f"신규 {len(new)}건 (전사 안 함)")
+        return 0
+
+    if not new:
+        return 0
+
+    if not acquire_lock():
+        log("lock busy, skip")
+        return 0
+
+    key = groq_key()
+    os.makedirs(AUDIO_DIR, exist_ok=True)
+    processed, failed = [], []
+    todo = new if limit is None else new[:limit]
+    try:
+        for f in todo:
+            fid = f["id"]
+            try:
+                meta = api_get(tok, f"files/{fid}")
+                url = meta.get("presigned_url") or meta.get("presignedUrl")
+                if not url:
+                    raise RuntimeError("no presigned_url")
+                with urllib.request.urlopen(
+                        urllib.request.Request(url, headers={"User-Agent": UA}), timeout=300) as r:
+                    audio = r.read()
+                audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
+                with open(audio_path, "wb") as fh:
+                    fh.write(audio)
+                transcript, segments = transcribe_file(audio_path, key, context_hint=str(meta.get("name") or ""))
+                if not transcript.strip():
+                    raise RuntimeError("empty transcript")
+                note = write_note(meta, transcript, audio_path)
+                done[fid] = {
+                    "note": note, "at": int(time.time()),
+                    "chars": len(transcript), "segments": len(segments),
+                    "name": meta.get("name"),
+                }
+                state["done"] = done
+                save_state(state)
+                processed.append((meta, fmt_dur(meta.get("duration")), len(transcript),
+                                  fid, note, audio_path, transcript, segments))
+                log(f"ok {fid} {len(transcript)}chars segs={len(segments)} -> {note}")
+            except Exception as e:
+                failed.append((f.get("name") or fid, str(e)[:120]))
+                log(f"fail {fid}: {e}")
+    finally:
+        release_lock()
+
+    ne = _load_notes_engine()
+    unsent = []
+    for meta, dur, chars, fid, note, audio_path, transcript, segments in processed:
+        name = meta.get("name") or fid
+        rel = f"02_work/plaud-inbox/{os.path.basename(note)}"
+        res = None
+        if ne:
+            try:
+                res = ne.process_plaud_note(note, meta, transcript, segments=segments, audio_path=audio_path)
+            except Exception as e:
+                log(f"notes_engine fail {fid}: {e}")
+
+        if res:
+            if chars < 800 and res.get("category") == "memo":
+                log(f"trivial recording, no event {fid}")
+                continue
+            item_id = res["item_id"]
+            web_ref = f"{NOTES_WEB_PATH}?id={item_id}"
+            body = (
+                f"분류: {res['category']}"
+                + (f" · 시리즈: {res['series']}" if res.get("series") else "")
+                + f"\n{res['short_summary']}\n노트: {rel}\n웹 보기: {web_ref}"
+            )
+            event = {
+                "id": f"plaud-{fid}",
+                "source": "plaud",
+                "kind": f"recording_summary:{res['category']}",
+                "priority": "high" if res["category"] in ("sales", "coaching_in", "tutoring_out") else "normal",
+                "title": f"녹음 정리: {res['title']} ({dur})",
+                "summary": body[:1450],
+            }
+        else:
+            event = {
+                "id": f"plaud-{fid}",
+                "source": "plaud",
+                "kind": "recording_transcribed",
+                "priority": "normal",
+                "title": f"녹음 전사 완료: {name} ({dur}, {chars:,}자)",
+                "summary": f"노트: {rel}\n전사 앞부분:\n{transcript[:EXCERPT_CHARS]}",
+            }
+        if not post_inbox(event):
+            unsent.append((name, dur, chars))
+
+    if unsent:
+        lines = [f"🎙️ 플라우드 신규 {len(unsent)}건 전사 완료"]
+        for name, dur, chars in unsent:
+            lines.append(f"· {name} ({dur}, {chars:,}자)")
+        lines.append("→ `02_work/plaud-inbox/`")
+        out("\n".join(lines))
+    if failed:
+        out("⚠️ 실패: " + " / ".join(f"{n} ({e})" for n, e in failed))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        log(f"fatal: {exc}")
+        out(f"⚠️ 플라우드 동기화 실패: {str(exc)[:200]}")
+        sys.exit(1)
