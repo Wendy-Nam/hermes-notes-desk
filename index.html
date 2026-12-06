@@ -2063,7 +2063,7 @@ function updateChatScope(remember = false) {
   context.textContent = isNote ? state.detail?.meta?.title || "현재 노트" : "전체 노트";
   context.title = context.textContent;
   const input = document.getElementById("chatInput");
-  input.placeholder = isSearch ? "노트에서 찾고 싶은 내용을 입력하세요" : "궁금한 내용을 입력하세요";
+  input.placeholder = isSearch ? "검색어를 입력하세요" : "궁금한 내용을 입력하세요";
   input.setAttribute("aria-label", isSearch ? "노트 검색어" : "AI에게 질문");
   const submit = document.getElementById("chatSendBtn");
   submit.setAttribute("aria-label", isSearch ? "검색 실행" : "질문 보내기");
