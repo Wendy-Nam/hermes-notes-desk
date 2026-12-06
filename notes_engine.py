@@ -910,6 +910,36 @@ def _fallback_models(primary: str, settings: dict[str, str]) -> list[str]:
     return chain
 
 
+def _read_chat_text(response) -> str:
+    # Some compatible endpoints return a single completion despite stream=True.
+    if response.headers.get_content_type() == "application/json":
+        limit = 2 * 1024 * 1024
+        body = response.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError("모델 응답이 너무 큽니다.")
+        completion = json.loads(body)
+        choice = (completion.get("choices") or [{}])[0]
+        content = (choice.get("message") or {}).get("content")
+        return content.strip() if isinstance(content, str) else ""
+
+    parts = []
+    for raw_line in response:
+        line = raw_line.decode("utf-8", "ignore").strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            choice = (json.loads(data).get("choices") or [{}])[0]
+            content = (choice.get("delta") or choice.get("message") or {}).get("content")
+            if isinstance(content, str):
+                parts.append(content)
+        except (AttributeError, TypeError, ValueError, IndexError):
+            continue
+    return "".join(parts).strip()
+
+
 def llm_chat(
     messages: list[dict[str, Any]],
     *,
@@ -945,25 +975,8 @@ def llm_chat(
         for attempt in range(2):
             req = urllib.request.Request(f"{endpoint}/chat/completions", data=payload, headers=headers)
             try:
-                parts: list[str] = []
-                with _DIRECT_OPENER.open(req, timeout=timeout) as r:
-                    for raw_line in r:
-                        line = raw_line.decode("utf-8", "ignore").strip()
-                        if not line or not line.startswith("data: "):
-                            continue
-                        data_str = line[6:].strip()
-                        if data_str == "[DONE]":
-                            break
-                        try:
-                            obj = json.loads(data_str)
-                            ch0 = (obj.get("choices") or [{}])[0]
-                            delta = ch0.get("delta") or ch0.get("message") or {}
-                            c = delta.get("content")
-                            if c:
-                                parts.append(c)
-                        except Exception:
-                            pass
-                txt = "".join(parts).strip()
+                with _DIRECT_OPENER.open(req, timeout=timeout) as response:
+                    txt = _read_chat_text(response)
                 if txt:
                     return txt, m
                 last_err = RuntimeError(f"Empty content from {m}")

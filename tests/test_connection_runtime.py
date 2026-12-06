@@ -46,7 +46,7 @@ class ConnectionRuntimeTest(unittest.TestCase):
         status, response = service_settings("", True, payload=payload, write=True)
         self.assertEqual(status, 200, response)
 
-    def api_provider(self, *, redirect_to=""):
+    def api_provider(self, *, redirect_to="", single_completion=False):
         calls = []
         png = io.BytesIO()
         Image.new("RGB", (2, 2), color="green").save(png, format="PNG")
@@ -71,6 +71,11 @@ class ConnectionRuntimeTest(unittest.TestCase):
                     self.end_headers()
                     return
                 self.send_response(200)
+                if single_completion:
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(b'{"choices":[{"message":{"content":"single reply"}}]}')
+                    return
                 session_id = self.headers.get("X-Hermes-Session-Id")
                 if session_id:
                     self.send_header("X-Hermes-Session-Id", session_id)
@@ -89,6 +94,14 @@ class ConnectionRuntimeTest(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return f"http://127.0.0.1:{server.server_port}/v1", calls
+
+    def test_model_api_returning_one_json_reply_to_stream_request(self):
+        base, calls = self.api_provider(single_completion=True)
+        self.save({"LLM_BASE_URL": base, "NOTES_DESK_FAST_MODEL": "json-model"})
+        self.assertEqual(engine.llm_chat([{"role": "user", "content": "hello"}], allow_fallback=False),
+                         ("single reply", "json-model"))
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0][2]["stream"])
 
     def test_saved_model_transport_and_images_use_current_endpoint_model_and_key(self):
         base, calls = self.api_provider()

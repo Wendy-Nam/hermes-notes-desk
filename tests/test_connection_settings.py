@@ -3,9 +3,10 @@ import os
 import stat
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -43,13 +44,16 @@ class ConnectionSettingsTest(unittest.TestCase):
             context.start()
             self.addCleanup(context.stop)
 
-    def request(self, listener, login=None, payload=None, *, content_type="application/json"):
+    def request(self, listener, login=None, payload=None, *, content_type="application/json", probe=False):
         url = f"http://127.0.0.1:{listener.server_port}/api/settings/connections"
+        if probe:
+            url += "/test"
         headers = {"Content-Type": content_type}
         if login is not None:
             headers["Tailscale-User-Login"] = login
         body = json.dumps(payload).encode() if payload is not None else None
-        request = Request(url, data=body, headers=headers, method="PUT" if body is not None else "GET")
+        request = Request(url, data=body, headers=headers,
+                          method="POST" if probe else ("PUT" if body is not None else "GET"))
         try:
             with urlopen(request, timeout=5) as response:
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
@@ -57,6 +61,137 @@ class ConnectionSettingsTest(unittest.TestCase):
         except HTTPError as error:
             with error:
                 return error.code, json.load(error)
+
+    def listen(self, handler):
+        listener = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=listener.serve_forever, daemon=True).start()
+        self.addCleanup(listener.server_close)
+        self.addCleanup(listener.shutdown)
+        return listener
+
+    def probe_fixture(self, reply, status=200, headers=None, delay=0):
+        requests = []
+
+        class Provider(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                requests.append((self.path, self.headers, body))
+                time.sleep(delay)
+                self.send_response(status)
+                for name, value in (headers or {"Content-Type": "application/json; charset=UTF-8"}).items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                try:
+                    self.wfile.write(reply)
+                except BrokenPipeError:
+                    pass
+
+            def log_message(self, *_args):
+                pass
+
+        listener = self.listen(Provider)
+        return f"http://127.0.0.1:{listener.server_port}/v1", requests
+
+    def test_model_probe_uses_exact_draft_stream_model_redacts_response_and_never_saves(self):
+        sse = (
+            'data: {"model":"reported-model","choices":[{"delta":{"content":"draft-key-value"}}]}\n\n'
+            'data: {"model":"reported-model","choices":[{"delta":{"content":" old-llm-fixture-key 응답."}}]}\n\n'
+            'data: [DONE]\n\n'
+        ).encode()
+        addr, provider_calls = self.probe_fixture(sse, headers={"Content-Type": "text/event-stream"})
+        listener = self.listen(server.NotesHandler)
+        selected = "NOTES_DESK_DETAIL_MODEL"
+        body = {"provider": "model", "model_field": selected, "values": {
+            "LLM_BASE_URL": addr, "LLM_API_KEY": "draft-key-value", selected: "target-model",
+        }}
+        self.assertEqual(self.request(listener, "unbound@example.org", body, probe=True)[0], 403)
+        self.assertEqual(self.request(listener, "owner@example.org", body, probe=True, content_type="text/plain")[0], 415)
+        self.assertEqual(provider_calls, [])
+        status, result = self.request(listener, "owner@example.org", body, probe=True)
+        self.assertEqual(status, 200)
+        self.assertEqual((result["model"], result["response_model"]), ("target-model", "reported-model"))
+        self.assertIn("[가림]", result["reply"])
+        self.assertNotIn("old-llm-fixture-key", str(result))
+        self.assertNotIn("draft-key-value", str(result))
+        self.assertEqual(len(provider_calls), 1)
+        path, headers, payload = provider_calls[0]
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(headers["Authorization"], "Bearer draft-key-value")
+        self.assertEqual((payload["model"], payload["stream"]), ("target-model", True))
+        self.assertEqual(len(payload["messages"]), 1)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.env_file.read_text(), self.env_data)
+
+    def test_probe_blocks_stale_endpoint_key_and_honors_clear_without_writing(self):
+        addr, provider_calls = self.probe_fixture(b'{"choices":[{"message":{"content":"Connection OK"}}]}')
+        listener = self.listen(server.NotesHandler)
+        owner = "owner@example.org"
+        self.assertEqual(self.request(listener, owner, {"values": {"LLM_BASE_URL": "https://other.example.org/v1",
+                                                                   "LLM_API_KEY": "new-operator-key"}})[0], 200)
+        saved = (self.state / settings.SETTINGS_FILE).read_bytes()
+        body = {"provider": "model", "values": {"LLM_BASE_URL": addr, "LLM_API_KEY": ""}}
+        self.assertEqual(self.request(listener, owner, body, probe=True)[0], 409)
+        self.assertEqual(self.request(listener, owner, {"provider": "model", "values": {}}, probe=True)[0], 400)
+        self.assertEqual(provider_calls, [])
+        status, result = self.request(listener, owner, {**body, "clear": ["LLM_API_KEY"]}, probe=True)
+        self.assertEqual((status, result["reply"]), (200, "Connection OK"))
+        self.assertNotIn("Authorization", provider_calls[0][1])
+        self.assertEqual((self.state / settings.SETTINGS_FILE).read_bytes(), saved)
+
+    def test_hermes_probe_requires_fresh_key_for_a_different_operator_and_isolates_session(self):
+        response = b'{"model":"native-model","choices":[{"message":{"content":"Hermes test OK"}}]}'
+        addr, provider_calls = self.probe_fixture(response)
+        listener = self.listen(server.NotesHandler)
+        env = {"NOTES_DESK_SETTINGS_ADMIN_LOGIN": "operator@example.org", "NOTES_DESK_HERMES_BASE_URL": addr,
+               "NOTES_DESK_HERMES_API_KEY": "inherited-private-key"}
+        body = {"provider": "hermes", "values": {"NOTES_DESK_HERMES_BASE_URL": addr, "NOTES_DESK_HERMES_MODEL": "hermes-demo"}}
+        with patch.dict(os.environ, env):
+            self.assertEqual(self.request(listener, "operator@example.org", body, probe=True)[0], 403)
+            self.assertEqual(provider_calls, [])
+            body["values"]["NOTES_DESK_HERMES_API_KEY"] = "candidate-key"
+            for _ in range(2):
+                status, result = self.request(listener, "operator@example.org", body, probe=True)
+                self.assertEqual((status, result["model"], result["response_model"]), (200, "hermes-demo", "native-model"))
+        sessions = []
+        for _, headers, payload in provider_calls:
+            self.assertEqual(headers["Authorization"], "Bearer candidate-key")
+            sessions.append(headers["X-Hermes-Session-Id"])
+            self.assertNotIn("X-Hermes-Session-Key", headers)
+            self.assertFalse(payload["stream"])
+            self.assertFalse(payload["store"])
+        self.assertEqual(len(set(sessions)), 2)
+        self.assertTrue(all(session.startswith("notes-desk-probe-") for session in sessions))
+        self.assertFalse(self.state.exists())
+
+        failing, _ = self.probe_fixture(response, headers={"Content-Type": "application/json",
+                                                            "X-Hermes-Completed": "false"})
+        body["values"]["NOTES_DESK_HERMES_BASE_URL"] = failing
+        status, result = self.request(listener, "owner@example.org", body, probe=True)
+        self.assertEqual(status, 502)
+        self.assertNotIn("Hermes test OK", str(result))
+
+    def test_probe_rejects_redirect_incomplete_response_invalid_auth_and_timeout(self):
+        listener = self.listen(server.NotesHandler)
+        target, redirected = self.probe_fixture(b'{"choices":[{"message":{"content":"unexpected redirect"}}]}')
+        cases = (
+            (b"", 307, {"Location": target + "/chat/completions"}, 0, 502),
+            (b'{"error":"secret candidate-key"}', 401, None, 0, 502),
+            (b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n', 200,
+             {"Content-Type": "text/event-stream"}, 0, 502),
+            (b'{"choices":[{"message":{"content":"provider response"}}]}', 200, None, 0.3, 504),
+        )
+        for response, code, headers, delay, expected in cases:
+            with self.subTest(code=code, headers=headers, delay=delay):
+                address, requests = self.probe_fixture(response, code, headers, delay)
+                draft = {"provider": "model", "values": {"LLM_BASE_URL": address, "LLM_API_KEY": "candidate-key"}}
+                with patch.object(settings, "_PROBE_TIMEOUT", 0.15 if delay else 1):
+                    status, result = self.request(listener, "owner@example.org", draft, probe=True)
+                self.assertEqual(status, expected, result)
+                self.assertNotIn("candidate-key", str(result))
+                self.assertEqual(len(requests), 1)
+        self.assertEqual(redirected, [])
+        self.assertFalse(self.state.exists())
 
     def test_http_settings_require_owner_and_redact_api_keys(self):
         listener = ThreadingHTTPServer(("127.0.0.1", 0), server.NotesHandler)

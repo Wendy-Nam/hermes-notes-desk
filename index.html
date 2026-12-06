@@ -724,6 +724,14 @@
   .connection-key-status { margin: 6px 0; color: var(--muted); font-size: var(--text-sm); }
   .connection-clear .connection-clear-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
   .connection-clear input { width: auto; accent-color: var(--accent); }
+  .connection-test {
+    padding: 10px 12px 12px; border-top: 1px solid var(--rule);
+  }
+  .connection-test-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+  .connection-test-actions .field { flex: 1 1 170px; margin: 0; }
+  .connection-test-status { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .connection-test-status:empty { display: none; }
+  .connection-test-status[role="alert"] { color: #a22620; }
 
   .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .settings-pane-heading button[hidden] { display: none; }
@@ -4484,6 +4492,7 @@ async function showSettingsSection(section) {
   document.getElementById("settingsNavigation").innerHTML = Object.entries(settingsSections).map(([key, def]) => `
     <button type="button" data-settings="${key}" ${key === section ? 'aria-current="true"' : ""}>${def.label}</button>`).join("");
   const card = document.getElementById("settingsContent");
+  resetConnectionTests(card);
   card.scrollTop = 0;
   if (section === "search") {
     renderSearchSettings();
@@ -4620,6 +4629,14 @@ const optionalConnectionFields = new Set([
   "NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID", "NOTES_DESK_COMPOSIO_USER_ID",
 ]);
 const connectionKeyEndpoints = {LLM_API_KEY: "LLM_BASE_URL", NOTES_DESK_HERMES_API_KEY: "NOTES_DESK_HERMES_BASE_URL"};
+const connectionTestModelFields = new Set([
+  "NOTES_DESK_FAST_MODEL", "NOTES_DESK_DETAIL_MODEL", "NOTES_DESK_DEEP_MODEL", "NOTES_DESK_VISION_MODEL",
+]);
+const connectionTestResets = new WeakMap();
+
+function resetConnectionTests(container) {
+  for (const button of container.querySelectorAll("[data-connection-test]")) connectionTestResets.get(button)?.();
+}
 
 function connectionFieldMarkup([key, label, type = "text", options = ""], data) {
   const id = `connection-${key}`;
@@ -4653,7 +4670,88 @@ function connectionFieldMarkup([key, label, type = "text", options = ""], data) 
   </div>`;
 }
 
+function connectionTestMarkup(provider, fields) {
+  if (!["model", "hermes"].includes(provider)) return "";
+  const models = fields.filter(([key]) => connectionTestModelFields.has(key));
+  return `<div class="connection-test">
+    <div class="connection-test-actions">
+      ${provider === "model" ? `<div class="field">
+        <label for="connectionTestModel">테스트할 모델</label>
+        <select id="connectionTestModel">
+          ${models.map(([key, label]) => `<option value="${key}">${label}</option>`).join("")}
+        </select>
+      </div>` : ""}
+      <button type="button" class="btn btn-sm" data-connection-test="${provider}" aria-controls="connectionTestStatus-${provider}">연결 테스트</button>
+    </div>
+    <p class="form-note connection-test-status" id="connectionTestStatus-${provider}" role="status" aria-live="polite"></p>
+  </div>`;
+}
+
+function bindConnectionTest(form, button) {
+  const provider = button.dataset.connectionTest;
+  const group = button.closest("[data-connection-group]");
+  const status = group.querySelector(".connection-test-status");
+  const secret = provider === "model" ? "LLM_API_KEY" : "NOTES_DESK_HERMES_API_KEY";
+  const address = form.elements[connectionKeyEndpoints[secret]];
+  const key = form.elements[secret];
+  const clearKey = group.querySelector("[data-connection-clear]");
+  let pending = null;
+  function invalidate() {
+    pending?.abort();
+    pending = null;
+    button.removeAttribute("aria-busy");
+    settingsMessage("", false, status);
+  }
+  group.addEventListener("input", invalidate);
+  group.addEventListener("change", invalidate);
+  connectionTestResets.set(button, invalidate);
+
+  button.addEventListener("click", async () => {
+    if (pending || form.dataset.saving) return;
+    const modelField = provider === "model" ? group.querySelector("#connectionTestModel").value : "NOTES_DESK_HERMES_MODEL";
+    const model = form.elements[modelField];
+    if (!address.reportValidity() || !model.reportValidity()) return;
+    const clear = clearKey?.checked ? [secret] : [];
+    const keyValue = key.value.trim();
+    const values = {[address.name]: address.value.trim(), [modelField]: model.value.trim()};
+    if (keyValue && !clear.length) values[secret] = keyValue;
+    const body = {provider, values, clear};
+    if (provider === "model") body.model_field = modelField;
+    const controller = new AbortController();
+    const version = settingsLoad;
+    const timer = setTimeout(() => controller.abort(), provider === "hermes" ? 100000 : 70000);
+    pending = controller;
+    button.setAttribute("aria-busy", "true");
+    settingsMessage("답변을 받는 중…", false, status);
+    const isCurrent = () => pending === controller && version === settingsLoad && form.isConnected
+      && document.getElementById("settingsModal").open;
+    try {
+      const result = await reqJson("/api/settings/connections/test", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: controller.signal,
+      });
+      if (isCurrent()) {
+        const modelLabel = !result.response_model ? `요청 모델 ${result.model}`
+          : result.response_model === result.model ? result.model
+          : `요청 모델 ${result.model} · 응답 모델 ${result.response_model}`;
+        settingsMessage(`연결 성공 · ${modelLabel}\n${result.reply}`, false, status);
+      }
+    } catch (error) {
+      if (!isCurrent()) return;
+      const message = error.name === "AbortError" ? "응답 시간이 초과되었습니다."
+        : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+      settingsMessage(message, true, status);
+    } finally {
+      clearTimeout(timer);
+      if (pending === controller) {
+        pending = null;
+        button.removeAttribute("aria-busy");
+      }
+    }
+  });
+}
+
 function renderConnectionSettings(card, data) {
+  resetConnectionTests(card);
   const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
   card.innerHTML = `
     <div class="settings-pane-heading"><h3>연결</h3></div>
@@ -4669,6 +4767,7 @@ function renderConnectionSettings(card, data) {
         <summary>${title}</summary>
         ${hint ? `<p class="form-note">${hint}</p>` : ""}
         <div class="settings-editor-grid connection-fields">${fields.map(field => connectionFieldMarkup(field, data)).join("")}</div>
+        ${connectionTestMarkup(key, fields)}
       </details>`).join("")}
       <div class="settings-footer">
         ${settingsStatusMarkup}
@@ -4688,6 +4787,7 @@ function renderConnectionSettings(card, data) {
       if (clear.checked) input.value = "";
     });
   }
+  for (const button of form.querySelectorAll("[data-connection-test]")) bindConnectionTest(form, button);
   form.addEventListener("invalid", event => {
     const group = event.target.closest("details");
     if (group) group.open = true;
@@ -4748,6 +4848,7 @@ async function saveConnectionSettings(form, data) {
 
 document.getElementById("settingsModal").addEventListener("close", event => {
   if (event.currentTarget.open) return;
+  resetConnectionTests(event.currentTarget);
   for (const input of event.currentTarget.querySelectorAll("[data-connection-secret]")) input.value = "";
 });
 

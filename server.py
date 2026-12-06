@@ -216,11 +216,11 @@ class NotesHandler(BaseHTTPRequestHandler):
             )
         return self.send_json(200, {"ok": True, **result})
 
-    def connection_settings(self, *, write: bool = False) -> None:
+    def connection_settings(self, *, write: bool = False, probe: bool = False) -> None:
         login = self.who()
         local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
         payload = None
-        if write:
+        if write or probe:
             if self.headers.get_content_type() != "application/json":
                 return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
             try:
@@ -228,11 +228,16 @@ class NotesHandler(BaseHTTPRequestHandler):
             except (UnicodeError, ValueError):
                 return self.send_json(400, {"ok": False, "error": "연결 설정 요청 형식을 확인해 주세요."})
         try:
-            status, result = _call_engine(connection_settings.service_settings, login, local_admin, payload=payload, write=write)
+            status, result = _call_engine(connection_settings.service_settings, login, local_admin,
+                                          payload=payload, write=write, probe=probe)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
             self.log_message("Connection settings unavailable (%s)", type(error).__name__)
-            return self.send_json(503, {"ok": False, "error": "연결 설정을 열지 못했습니다. 잠시 후 다시 시도해 주세요."})
-        return self.send_json(status, result)
+            status, result = 503, {"ok": False, "error": "연결 설정을 열지 못했습니다. 잠시 후 다시 시도해 주세요."}
+        try:
+            return self.send_json(status, result)
+        except (BrokenPipeError, ConnectionResetError):
+            if not probe:
+                raise
 
     def tutor_result(self, operation, *, status: int = 200) -> None:
         try:
@@ -655,6 +660,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         path, _ = self.norm_path()
+        if path == "/api/settings/connections/test":
+            return self.connection_settings(probe=True)
         tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
         if tutor_route and self.headers.get_content_type() != "application/json":
             return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
