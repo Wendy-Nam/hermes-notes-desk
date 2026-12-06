@@ -14,6 +14,7 @@ import json
 import mimetypes
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote
+
+import yaml
 
 HOST = os.environ.get("NOTES_DESK_HOST", "127.0.0.1")
 PORT = int(os.environ.get("NOTES_DESK_PORT", "8767"))
@@ -190,11 +193,23 @@ class NotesHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def send_bytes(self, code: int, data: bytes, ctype: str) -> None:
+    def send_settings_result(self, label: str, operation) -> None:
+        try:
+            result = operation()
+        except Exception as error:
+            self.log_message("Settings %s unavailable (%s)", label, type(error).__name__)
+            busy = isinstance(error, sqlite3.OperationalError) and "locked" in str(error).lower()
+            return self.send_json(
+                503 if busy else 500,
+                {"ok": False, "error": f"{label} 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."},
+            )
+        return self.send_json(200, {"ok": True, **result})
+
+    def send_bytes(self, code: int, data: bytes, ctype: str, *, cache: str = "no-store") -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(data)
@@ -255,6 +270,12 @@ class NotesHandler(BaseHTTPRequestHandler):
             raw = raw.replace("__NOTES_BASE_PATH__", prefix)
             return self.send_bytes(200, raw.encode("utf-8"), "text/html; charset=utf-8")
 
+        if path == "/assets/mermaid-10.9.8.min.js":
+            asset = HERE / "assets" / "mermaid-10.9.8.min.js"
+            if asset.is_file():
+                return self.send_bytes(200, asset.read_bytes(), "application/javascript; charset=utf-8", cache="private, max-age=31536000, immutable")
+            return self.send_json(404, {"ok": False, "error": "Mermaid asset missing"})
+
         if path == "/api/health":
             return self.send_json(200, {
                 "ok": True,
@@ -274,13 +295,13 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "items": items})
 
         if path == "/api/templates":
-            return self.send_json(200, {"ok": True, "templates": ne.load_templates()})
+            return self.send_settings_result("템플릿 불러오기", lambda: {"templates": ne.load_templates()})
 
         if path == "/api/glossary":
-            return self.send_json(200, {"ok": True, "glossary": ne.load_glossary()})
+            return self.send_settings_result("사전 불러오기", lambda: {"glossary": ne.load_glossary()})
 
         if path == "/api/rag/status":
-            return self.send_json(200, {"ok": True, **ne.rag_status()})
+            return self.send_settings_result("검색 상태 확인", ne.rag_status)
 
         if path == "/api/actions":
             return self.send_json(200, {"ok": True, "actions": ne.list_actions()})
@@ -345,10 +366,31 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(400, {"ok": False, "error": str(e)})
 
         if path == "/api/glossary":
-            terms = body.get("terms") or []
+            if not isinstance(body, dict):
+                return self.send_json(400, {"ok": False, "error": "사전 입력 형식을 확인하세요."})
+            terms = body.get("terms")
             corrections = body.get("corrections")
-            saved = ne.save_local_glossary(terms, corrections)
+            if (terms is not None and not isinstance(terms, list)) or (corrections is not None and not isinstance(corrections, dict)):
+                return self.send_json(400, {"ok": False, "error": "사전 입력 형식을 확인하세요."})
+            try:
+                saved = ne.save_local_glossary(terms, corrections)
+            except (ValueError, OSError, yaml.YAMLError):
+                return self.send_json(500, {"ok": False, "error": "개인 사전 파일의 형식과 쓰기 권한을 확인하세요."})
             return self.send_json(200, {"ok": True, "glossary": ne.load_glossary(), "saved": saved})
+
+        if path.startswith("/api/glossary/sections/"):
+            section = path.rsplit("/", 1)[-1]
+            if not isinstance(body, dict):
+                return self.send_json(400, {"ok": False, "error": "사전 입력 형식을 확인하세요."})
+            try:
+                result = ne.edit_glossary_entry(
+                    section, str(body.get("key") or ""), body.get("values", {}), str(body.get("action") or "save"),
+                )
+            except ValueError as e:
+                return self.send_json(400, {"ok": False, "error": str(e)})
+            except (OSError, yaml.YAMLError):
+                return self.send_json(500, {"ok": False, "error": "개인 사전 파일의 형식과 쓰기 권한을 확인하세요."})
+            return self.send_json(200, {"ok": True, **result})
 
         m_view = re.match(r"^/api/items/([^/]+)/view$", path)
         if m_view:
@@ -382,8 +424,10 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(400, {"ok": False, "error": str(e)})
 
         if path == "/api/sync-index":
-            res = _call_engine(ne.sync_index)
-            return self.send_json(200, {"ok": True, **res})
+            if isinstance(body, dict) and body.get("async") is True:
+                jid = start_job("sync_index", lambda: _call_engine(ne.sync_index))
+                return self.send_json(202, {"ok": True, "job_id": jid})
+            return self.send_settings_result("Obsidian 동기화", lambda: _call_engine(ne.sync_index))
 
         if path == "/api/glossary/learn":
             payload = {"limit": int(body.get("limit") or 25), "force": bool(body.get("force"))}

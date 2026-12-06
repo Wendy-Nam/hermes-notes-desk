@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="__NOTES_BASE_PATH__/assets/mermaid-10.9.8.min.js"></script>
 <style>
   :root {
     --canvas: #F7F7F5;
@@ -31,6 +31,8 @@
     --text-body: 16px;
     --text-sm: 13px;
     --reader-size: 16px;
+    --chevron-size: 12px;
+    --chevron-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 6 4.5 4.5L12.5 6' fill='none' stroke='%235A6275' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
@@ -92,31 +94,48 @@
   }
 
   .brand-link { border: 0; padding: 0; background: transparent; cursor: pointer; }
-  .library-tools, .library-filters { display: flex; align-items: center; gap: 4px; }
-  .library-filters { justify-content: space-between; }
+  .library-tools { display: flex; align-items: center; gap: 4px; }
+  .sidebar-nav {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
+    margin: 0 12px; padding: 3px; border-radius: 9px; background: rgba(20, 22, 29, 0.07);
+  }
+  .sidebar-nav button {
+    min-width: 0; height: 30px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--muted); font-size: var(--text-sm); font-weight: 650;
+  }
+  .sidebar-nav button:hover { color: var(--ink-strong); }
+  .sidebar-nav button[aria-current="page"] {
+    background: var(--surface); color: var(--ink-strong); box-shadow: 0 1px 3px rgba(20, 22, 29, 0.14);
+  }
 
-  .search-box { padding: 4px 12px 10px; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
+  .search-box { padding: 10px 12px; border-bottom: 1px solid var(--rule); }
   .search-row {
-    display: flex; align-items: center; gap: 6px;
-    background: var(--surface); border: 1px solid var(--rule); border-radius: 9px; padding: 0 8px 0 10px;
+    display: flex; align-items: center; gap: 8px; min-height: 36px; padding-right: 4px;
+    background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px;
     transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
   }
+  .search-box.materials .search-category, .search-box.materials .search-divider { display: none; }
+  .search-box.materials .search-row { padding-left: 12px; }
   .search-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
   .search-input {
-    flex: 1; border: none; background: transparent; padding: 11px 0; font-size: var(--text-sm); outline: none; min-width: 0;
+    flex: 1; border: none; background: transparent; padding: 9px 0; font-size: var(--text-sm); outline: none; min-width: 0;
   }
   .search-category {
-    max-width: 98px; min-height: 30px; padding: 0 4px 0 7px;
-    border: 0; border-left: 1px solid var(--rule); background: var(--surface);
+    --chevron-image: none;
+    --chevron-size: 0px;
+    --chevron-inset: 0px;
+    width: 68px; height: 32px; padding-inline-start: 5px; text-align: center;
+    border: 0; border-radius: 7px; background: transparent;
     font-size: var(--text-sm); color: var(--muted); cursor: pointer;
   }
-  .search-category:disabled { opacity: 0.55; cursor: default; }
+  .search-divider { width: 1px; height: 18px; flex-shrink: 0; background: var(--rule); }
   .icon-btn {
     border: none; background: transparent; color: var(--muted); padding: 5px; border-radius: 6px;
     display: inline-flex; align-items: center; justify-content: center;
     transition: background-color 150ms var(--ease), color 150ms var(--ease);
   }
   .icon-btn:hover { background: rgba(20, 22, 29, 0.06); color: var(--ink-strong); }
+  .search-row .icon-btn { min-height: 32px; width: 26px; flex-shrink: 0; }
 
   .multi-bar {
     padding: 8px 12px; background: var(--ink-strong); color: #fff;
@@ -125,8 +144,15 @@
   .multi-bar.show { display: flex; }
 
   .item-list { flex: 1; overflow-y: auto; padding: 6px 8px 20px; }
+  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); }
+  .sidebar-settings {
+    display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 0 9px;
+    border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font-weight: 650;
+  }
+  .sidebar-settings:hover, .sidebar-settings:focus-visible { background: var(--surface); }
   .list-status, .reader-status { text-align: center; color: var(--soft); }
   .list-status { padding: 28px 12px; font-size: 13px; }
+  .list-status p { white-space: pre-line; overflow-wrap: anywhere; }
   .reader-status { padding: 64px 16px; }
   .item-card {
     padding: 10px 11px; border-radius: 10px; margin-bottom: 2px; cursor: pointer;
@@ -195,7 +221,7 @@
     display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
     transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease);
   }
-  .btn:hover { background: var(--stone); border-color: rgba(20, 22, 29, 0.24); }
+  .btn:hover { background-color: var(--stone); border-color: rgba(20, 22, 29, 0.24); }
   .btn.active-toggle { background: var(--ink-strong); color: #fff; border-color: var(--ink-strong); }
   .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
@@ -222,10 +248,6 @@
   .tm-row:hover { background: rgba(20, 22, 29, 0.05); }
   .tm-row-left { display: flex; align-items: center; gap: 8px; }
   .tm-div { height: 1px; background: var(--rule); margin: 6px 4px; }
-  .tm-select {
-    width: 100%; border: 1px solid var(--rule); border-radius: 7px; padding: 6px 8px;
-    font-size: var(--text-sm); background: var(--surface); margin-bottom: 4px;
-  }
 
   /* Compact Audio Bar */
   .audio-bar {
@@ -235,7 +257,10 @@
     padding: 6px 24px; display: none; align-items: center; gap: 12px; flex-shrink: 0;
   }
   .audio-bar.show { display: flex; }
-  .audio-bar audio { flex: 1; height: 30px; min-width: 200px; }
+  .audio-bar audio { flex: 1 0 160px; height: 30px; min-width: 0; }
+  @media (max-width: 480px) {
+    .audio-bar { flex-wrap: wrap; padding-inline: 12px; gap: 6px; }
+  }
   .seg-group {
     display: inline-flex; background: rgba(20, 22, 29, 0.055); padding: 2px; border-radius: 8px; gap: 2px;
   }
@@ -277,6 +302,10 @@
 
   /* Editorial Document Header inside Reader Paper */
   .doc-header { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
+  .doc-create { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .doc-create .btn { min-height: 40px; }
+  .doc-create .btn-primary { background: var(--ink-strong); border-color: var(--ink-strong); }
+  .doc-create .btn-primary:hover { background: var(--ink); border-color: var(--ink); }
   .doc-headline {
     width: 100%; border: 1px solid transparent; background: transparent; padding: 2px 4px; margin: 0 -4px;
     border-radius: 8px; font-size: clamp(1.55rem, 2.15vw, 1.98rem); font-weight: 750;
@@ -291,9 +320,10 @@
   .doc-inline-select {
     border: none; background: transparent; color: var(--muted); font-size: var(--text-sm); font-weight: 600;
     padding: 2px 4px; border-radius: 5px; cursor: pointer;
+    --chevron-inset: 7px;
   }
   .doc-inline-select:hover, .doc-inline-input:hover, .doc-inline-input:focus {
-    background: var(--canvas); outline: none;
+    background-color: var(--canvas); outline: none;
   }
   .doc-inline-input {
     border: none; background: transparent; color: var(--muted); font-size: var(--text-sm);
@@ -419,40 +449,121 @@
     padding: 16px; font-family: ui-monospace, monospace; font-size: 13.5px; line-height: 1.65; outline: none;
   }
 
-  /* Right 1:1 Tutor Drawer */
+  /* AI tutor messenger */
   .chat-pane {
-    position: fixed; inset: 0 0 0 auto; z-index: 910; width: min(100%, 370px);
-    box-shadow: -4px 0 28px rgba(0, 0, 0, 0.16);
-    background: var(--surface); border-left: 1px solid var(--rule);
+    position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(96px, calc(env(safe-area-inset-bottom) + 76px));
+    z-index: 910; width: min(400px, calc(100vw - 40px)); height: min(620px, calc(100dvh - 112px));
     display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 22px;
+    box-shadow: 0 16px 52px rgba(20, 22, 29, 0.23), 0 2px 7px rgba(20, 22, 29, 0.08);
+    animation: chat-arrive 180ms var(--ease);
+  }
+  .chat-pane[hidden], .chat-composer [hidden] { display: none; }
+  @keyframes chat-arrive {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
   }
   .chat-head {
-    height: 54px; padding: 0 16px; border-bottom: 1px solid var(--rule);
-    display: flex; align-items: center; justify-content: space-between;
-    font-weight: 700; font-size: 14px; color: var(--ink-strong);
+    min-height: 67px; padding: 10px 16px 10px 14px; border-bottom: 1px solid var(--rule);
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
   }
-  .chat-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-  .chat-msg { max-width: 94%; padding: 10px 13px; border-radius: 12px; font-size: 14px; line-height: 1.6; }
-  .chat-msg.user { align-self: flex-end; background: var(--ink-strong); color: #fff; border-bottom-right-radius: 4px; }
-  .chat-msg.bot { align-self: flex-start; background: var(--canvas); border-bottom-left-radius: 4px; }
+  .chat-avatar {
+    display: grid; place-items: center; width: 39px; height: 39px; flex: 0 0 auto;
+    border-radius: 13px; background: var(--ink-strong); color: #fff;
+  }
+  .chat-avatar .ico { width: 23px; height: 23px; }
+  .chat-head h2 { margin: 0; font-size: 15px; color: var(--ink-strong); }
+  .chat-context { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-head .icon-btn { width: 32px; height: 32px; }
+  .chat-navigation { display: flex; gap: 3px; padding: 3px; margin: 9px 12px; border-radius: 9px; background: var(--stone); }
+  .chat-navigation button {
+    flex: 1; height: 30px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--muted); font-size: var(--text-sm); font-weight: 650;
+  }
+  .chat-navigation button[aria-pressed="true"] {
+    color: var(--ink-strong); background: var(--surface); box-shadow: 0 1px 3px rgba(20, 22, 29, 0.12);
+  }
+  .chat-messages {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--canvas); padding: 16px 12px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .chat-bot-row { display: flex; align-items: flex-start; gap: 7px; max-width: 100%; }
+  .chat-bot-row .chat-avatar { width: 27px; height: 27px; border-radius: 9px; font-size: 10px; font-weight: 750; }
+  .chat-msg {
+    min-width: 0; max-width: 86%; padding: 9px 12px; border-radius: 14px;
+    font-size: 14px; line-height: 1.55; overflow-wrap: anywhere;
+  }
+  .chat-msg.user {
+    align-self: flex-end; white-space: pre-wrap; background: var(--ink-strong); color: #fff; border-bottom-right-radius: 4px;
+  }
+  .chat-msg.bot { max-width: calc(100% - 34px); background: var(--surface); border: 1px solid var(--rule); border-top-left-radius: 4px; }
+  .chat-msg .md-body { font-size: inherit; line-height: 1.6; }
+  .chat-msg .md-body > :first-child { margin-top: 0; }
+  .chat-msg .md-body > :last-child { margin-bottom: 0; }
+  .chat-msg .md-body pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .chat-msg .md-body h1, .chat-msg .md-body h2, .chat-msg .md-body h3 { font-size: 1.08em; }
+  .chat-msg .btn { margin-top: 8px; }
   .chat-quote {
-    font-size: var(--text-sm); padding: 6px 10px; margin-bottom: 8px;
-    border-left: 2.5px solid var(--accent); background: rgba(20, 22, 29, 0.04); border-radius: 4px;
+    font-size: 12px; padding: 5px 8px; margin-bottom: 6px; border-left: 2px solid var(--accent);
+    background: rgba(130, 130, 130, 0.12); border-radius: 3px;
   }
-  .chat-input-box { padding: 12px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
+  .chat-citations { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--rule); }
+  .chat-citations summary { color: var(--muted); font-size: 12px; font-weight: 650; cursor: pointer; }
+  .chat-citations ol { margin: 7px 0 0; padding-left: 19px; font-size: 12px; }
+  .chat-citations li + li { margin-top: 5px; }
+  .chat-citations a { color: var(--link); }
+  .chat-search-results { margin-top: 0; padding-top: 0; border: 0; }
+  .chat-search-results strong { font-size: var(--text-sm); }
+  .chat-source-snippet { display: block; margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
+  .chat-error { color: #a23b20; margin: 0; }
+  .chat-composer { padding: 10px 12px 12px; border-top: 1px solid var(--rule); }
+  .chat-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chat-options select { max-width: 100%; }
+  .chat-compose-line {
+    display: flex; align-items: flex-end; gap: 6px; padding: 4px 5px 4px 8px;
+    border: 1px solid var(--rule-strong); border-radius: 14px; background: var(--surface);
+  }
+  .chat-compose-line:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint); }
   .chat-textarea {
-    width: 100%; border: 1px solid var(--rule-strong); border-radius: 10px;
-    padding: 9px 11px; font-size: 14px; resize: vertical; min-height: 62px; outline: none;
+    flex: 1; min-width: 0; min-height: 40px; max-height: 100px; border: none; padding: 8px 4px;
+    background: transparent; resize: vertical; font-size: 16px; line-height: 1.4; outline: none;
   }
-  .chat-textarea:focus { border-color: var(--accent); }
+  .chat-send {
+    align-self: flex-end; flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px;
+    padding: 0; border: 0; border-radius: 11px; background: var(--ink-strong); color: #fff;
+  }
+  .chat-send:disabled { background: var(--stone); color: var(--muted); cursor: default; }
+  .chat-send .ico { width: 18px; height: 18px; }
+  .chat-quote-preview {
+    padding: 6px 8px; margin-bottom: 8px; border-left: 2px solid var(--accent); border-radius: 7px;
+    background: var(--accent-tint); font-size: 12px; color: var(--muted);
+  }
+  .chat-quote-preview div { display: flex; align-items: center; justify-content: space-between; }
+  .chat-quote-preview p { max-height: 38px; overflow: auto; margin: 2px 0 0; overflow-wrap: anywhere; }
   .chat-fab {
-    position: fixed; right: 20px; bottom: 20px; z-index: 890;
-    display: inline-flex; align-items: center; gap: 7px; padding: 10px 14px;
-    border-radius: 99px; box-shadow: 0 6px 18px rgba(20, 22, 29, 0.18);
+    position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 909;
+    display: grid; place-items: center; width: 64px; height: 64px; padding: 0;
+    border: 2px solid var(--surface); border-radius: 50%; background: var(--ink-strong); color: #fff;
+    box-shadow: 0 6px 20px rgba(20, 22, 29, 0.28);
   }
-  .chat-fab[hidden] { display: none; }
-  #chatMode[hidden] { display: none; }
-  .chat-msg .rag-hit-card { background: var(--surface); }
+  .chat-fab:hover { background: var(--ink); }
+  .chat-fab:focus-visible { outline: 2px solid var(--ink-strong); outline-offset: 3px; }
+  .chat-fab .ico { grid-area: 1 / 1; width: 30px; height: 30px; transition: opacity 160ms, transform 160ms; }
+  .chat-fab .chat-close-icon { opacity: 0; transform: rotate(-35deg); }
+  .chat-fab[aria-expanded="true"] .chat-open-icon { opacity: 0; transform: rotate(35deg); }
+  .chat-fab[aria-expanded="true"] .chat-close-icon { opacity: 1; transform: rotate(0); }
+  @media (max-width: 480px) {
+    .chat-pane { right: 10px; bottom: max(84px, calc(env(safe-area-inset-bottom) + 74px)); width: calc(100vw - 20px); height: min(620px, calc(100dvh - 96px)); border-radius: 19px; }
+    .chat-fab { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+  }
+  .chat-pane[data-keyboard] {
+    bottom: calc(var(--chat-keyboard-inset) + 10px);
+    height: min(620px, calc(var(--chat-visible-height) - 20px));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chat-pane { animation: none; }
+    .chat-fab .ico { transition: none; }
+  }
 
   /* Frosted Selection Popover & Modals */
   #selPopover {
@@ -477,10 +588,69 @@
     backdrop-filter: blur(22px); border: 1px solid var(--rule-strong);
     border-radius: 16px; padding: 24px 26px; box-shadow: 0 20px 54px rgba(0, 0, 0, 0.18);
   }
-  .settings-modal { max-width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; color: var(--ink); }
+  .settings-modal {
+    width: min(900px, calc(100vw - 32px)); max-width: none; height: min(720px, calc(100dvh - 32px));
+    max-height: none; padding: 0; overflow: hidden; background: var(--surface); color: var(--ink);
+  }
+  .settings-modal[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
   .settings-modal::backdrop { background: rgba(20, 22, 29, 0.35); backdrop-filter: blur(4px); }
-  .settings-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .settings-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; border-bottom: 1px solid var(--rule); }
   .settings-head h2 { margin: 0; font-size: var(--text-heading); }
+  .settings-layout { display: grid; grid-template-columns: 174px minmax(0, 1fr); min-height: 0; }
+  .settings-nav { display: flex; flex-direction: column; gap: 4px; overflow: auto; padding: 12px; background: var(--canvas); border-right: 1px solid var(--rule); }
+  .settings-nav button {
+    display: block; min-height: 39px; padding: 7px 10px; border: 0; border-radius: 7px; text-align: left;
+    background: transparent; font: inherit; color: var(--muted); cursor: pointer; white-space: nowrap;
+  }
+  .settings-nav button:hover { background: var(--surface); }
+  .settings-nav [aria-current="true"] { background: var(--accent-tint); color: var(--ink-strong); font-weight: 700; }
+  .settings-pane { min-width: 0; overflow: auto; padding: 20px 24px 30px; }
+  .settings-pane h3 { margin: 0 0 7px; font-size: var(--text-heading); color: var(--ink-strong); }
+  .settings-pane p { margin: 0 0 14px; }
+  .settings-note, .settings-list small { color: var(--muted); font-size: var(--text-sm); }
+  .settings-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .settings-toolbar input { flex: 1 1 130px; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--rule-strong); font: inherit; }
+  .settings-list { display: grid; gap: 4px; max-height: 180px; overflow: auto; border: 1px solid var(--rule); border-radius: 9px; padding: 5px; }
+  .settings-list button {
+    min-height: 36px; padding: 5px 9px; display: flex; justify-content: space-between; gap: 8px; align-items: center;
+    border: 0; border-radius: 6px; background: transparent; text-align: left; color: var(--ink); cursor: pointer;
+  }
+  .settings-list button span { overflow-wrap: anywhere; }
+  .settings-list small { flex-shrink: 0; }
+  .settings-list button:hover, .settings-list [aria-pressed="true"] { background: var(--canvas); }
+  .settings-list [aria-pressed="true"] { box-shadow: inset 3px 0 var(--accent); }
+  .settings-entry { margin-top: 16px; }
+  .settings-template-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .settings-entry label, .settings-pane input, .settings-pane textarea { overflow-wrap: anywhere; }
+  .settings-entry-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .settings-status { margin-top: 10px !important; color: var(--muted); font-size: var(--text-sm); }
+  .generation-dialog {
+    width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px);
+    padding: clamp(14px, 4vw, 24px); overflow-y: auto; color: var(--ink); background: var(--surface);
+  }
+  .generation-dialog::backdrop { background: rgba(20, 22, 29, 0.35); }
+  .generation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .generation-head h2 { margin: 0; font-size: var(--text-heading); }
+  .generation-note { margin: 8px 0 16px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .template-choices { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .template-choices legend { padding: 0; margin-bottom: 8px; font-size: var(--text-sm); font-weight: 650; }
+  .template-choice {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px;
+    padding: 8px; border: 1px solid var(--rule-strong); border-radius: 8px; cursor: pointer;
+  }
+  .template-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+  .template-choice input { margin: 3px 0 0; accent-color: var(--accent); }
+  .template-choice-details { display: grid; gap: 3px; }
+  .template-choice-name { font-size: var(--text-sm); }
+  .template-description, .template-availability { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .template-availability { margin-inline-start: 5px; }
+  .generation-footer {
+    display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
+    position: sticky; bottom: 0; margin-top: 10px; padding: 10px 0 2px; background: var(--surface);
+  }
+  .generation-status { flex: 1; min-width: 120px; margin: 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+  .generation-status[role="alert"] { color: #a23b20; }
+  .generation-footer .btn:disabled { cursor: default; opacity: 0.6; }
   .field { margin-bottom: 16px; }
   .field label { display: block; font-size: var(--text-sm); font-weight: 650; margin-bottom: 7px; color: var(--muted); }
   .field input, .field select {
@@ -530,6 +700,30 @@
   }
   .dropzone.drag { border-color: var(--accent); background: var(--accent-tint); }
 
+  .ingest-modal { width: min(510px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: var(--surface); overflow: auto; }
+  .ingest-modal::backdrop { background: rgba(20,22,29,.35); backdrop-filter: blur(4px); }
+  .ingest-head, .ingest-footer { display: flex; align-items: center; }
+  .ingest-head { justify-content: space-between; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
+  .ingest-head h2 { margin: 0; color: var(--ink-strong); font-size: var(--text-heading); }
+  .ingest-form { display: grid; gap: 20px; padding: 20px 22px; }
+  .ingest-source { display: flex; gap: 3px; width: fit-content; padding: 3px; border-radius: 9px; background: var(--stone); }
+  .ingest-source button { min-width: 64px; padding: 6px 15px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+  .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
+  .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
+  .ingest-form .dropzone:hover { background: var(--accent-tint); }
+  .ingest-form .dropzone .ico { width: 21px; height: 21px; color: var(--muted); }
+  .ingest-form small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .ingest-form .field { min-width: 0; margin: 0; }
+  .ingest-form .field > small { display: block; margin-top: 5px; }
+  .ingest-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ingest-ai { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--rule); }
+  .ingest-ai > label { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+  .ingest-ai input { margin: 0; accent-color: var(--accent); }
+  .ingest-footer { justify-content: flex-end; gap: 8px; }
+  .ingest-footer button { min-height: 37px; padding-inline: 16px; }
+  .ingest-footer button:disabled { opacity: .48; cursor: default; }
+  @media (max-width: 430px) { .ingest-head { padding: 14px 16px; } .ingest-form { padding: 16px; gap: 16px; } .ingest-meta { grid-template-columns: 1fr; gap: 12px; } }
+
   /* Settings & RAG Helpers */
   .panel-card {
     background: var(--canvas); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px;
@@ -573,7 +767,25 @@
       display: flex; width: 100%; max-height: 42%; border-right: 0; border-bottom: 1px solid var(--rule);
     }
     .viewbar { padding: 0 12px; }
-    .settings-modal { padding: 18px; }
+    .settings-modal { inset: 0; margin: 0; width: 100%; height: 100dvh; border-radius: 0; border: 0; }
+    .settings-head { padding: 11px 16px; }
+    .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .settings-nav { flex-direction: row; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--rule); }
+    .settings-pane { padding: 16px 14px max(22px, env(safe-area-inset-bottom)); }
+  }
+
+  select:not([multiple]) {
+    appearance: none;
+    padding-inline-end: calc(var(--chevron-inset, 10px) + var(--chevron-size) + 5px);
+    background-image: var(--chevron-image);
+    background-position: right var(--chevron-inset, 10px) center;
+    background-size: var(--chevron-size) var(--chevron-size);
+    background-repeat: no-repeat;
+    text-overflow: ellipsis;
+  }
+  svg.ico.dropdown-chevron { width: var(--chevron-size); height: var(--chevron-size); }
+  @media (forced-colors: active) {
+    select:not([multiple]) { appearance: auto; background-image: none; }
   }
 </style>
 </head>
@@ -591,9 +803,6 @@
         <span>Notes Desk</span>
       </button>
       <div class="library-tools">
-        <button class="icon-btn" onclick="openSettings()" aria-label="설정" title="설정">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M9 4v4m6 2v4m-6 2v4"/></svg>
-        </button>
         <button class="btn btn-primary btn-sm" onclick="openIngestModal()">+ 추가</button>
         <button class="icon-btn sidebar-drawer-close" id="sidebarDrawerClose" onclick="closeMobileSidebar()" aria-label="사이드바 닫기">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
@@ -601,35 +810,29 @@
       </div>
     </div>
 
+    <nav class="sidebar-nav" aria-label="워크스페이스">
+      <button type="button" data-nav="transcript" aria-current="page" onclick="switchNav('transcript')">전사</button>
+      <button type="button" data-nav="study" onclick="switchNav('study')">자료</button>
+      <button type="button" data-nav="actions" onclick="switchNav('actions')">액션</button>
+    </nav>
+
     <div class="search-box" id="searchBox">
-      <form class="search-row" onsubmit="event.preventDefault(); searchLibrary()">
-        <input class="search-input" id="searchInput" type="search" placeholder="제목·내용 검색" aria-label="제목·내용 검색"/>
-        <select class="search-category" id="itemCategory" aria-label="노트 분류" onchange="searchLibrary()">
-          <option value="">전체 분류</option>
+      <form class="search-row" role="search" aria-label="노트 목록 검색" onsubmit="event.preventDefault(); loadItems()">
+        <select class="search-category" id="itemCategory" aria-label="분류" onchange="loadItems()">
+          <option value="">분류</option>
           <option value="lecture">강의</option>
           <option value="coaching_in">코칭</option>
           <option value="tutoring_out">수업 일지</option>
           <option value="sales">세일즈</option>
           <option value="meeting">미팅</option>
+          <option value="memo">메모</option>
         </select>
-        <button class="icon-btn" type="submit" aria-label="검색" title="검색">
+        <span class="search-divider" aria-hidden="true"></span>
+        <input class="search-input" id="searchInput" type="search" placeholder="제목·내용 검색" aria-label="제목·내용 검색"/>
+        <button class="icon-btn" type="submit" aria-label="검색 실행" title="검색 실행">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </button>
       </form>
-      <div class="library-filters">
-        <select class="btn btn-sm" id="itemKind" aria-label="노트 유형" onchange="searchLibrary()">
-          <option value="">모든 유형</option>
-          <option value="transcript">녹음 노트</option>
-          <option value="study">교재</option>
-        </select>
-        <button class="btn btn-sm" onclick="openRagSearch()">의미 검색</button>
-        <button class="icon-btn" onclick="switchNav('actions')" aria-label="할 일" title="할 일">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
-        </button>
-        <button class="icon-btn" onclick="syncIndex()" aria-label="Obsidian 볼트 동기화" title="Obsidian 볼트 동기화">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-        </button>
-      </div>
     </div>
 
     <div class="multi-bar" id="multiBar">
@@ -641,6 +844,12 @@
     </div>
 
     <div class="item-list" id="itemList" aria-label="노트 목록"></div>
+    <footer class="sidebar-footer">
+      <button type="button" class="sidebar-settings" onclick="openSettings()" aria-haspopup="dialog">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4"/></svg>
+        설정
+      </button>
+    </footer>
   </aside>
   <div class="sidebar-scrim" onclick="closeMobileSidebar()" aria-hidden="true"></div>
 
@@ -651,7 +860,7 @@
       <div class="viewbar-left">
         <button class="icon-btn sidebar-toggle" id="sidebarToggle" onclick="toggleSidebar()" aria-label="목록 접기" aria-controls="sidebar" aria-expanded="true">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-          <span>목록</span>
+          <span>접기</span>
         </button>
         <div class="view-tabs" id="viewTabs"></div>
         <div class="seg-group" id="diffToggle" style="display:none;margin-left:8px;">
@@ -670,12 +879,9 @@
         <div class="menu-wrap">
           <button class="btn btn-sm" id="toolsBtn" onclick="toggleToolsMenu(event)">
             도구
-            <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            <svg class="ico dropdown-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
           </button>
           <div class="tools-menu" id="toolsMenu" onclick="event.stopPropagation()">
-            <select id="addTplSelect" class="tm-select" onchange="if(this.value){closeToolsMenu();generateTemplateView(this.value);this.value='';}">
-              <option value="">+ 템플릿 추가 생성...</option>
-            </select>
             <button class="tm-row" id="refineBtn" onclick="closeToolsMenu();refineTranscript();">
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
@@ -695,12 +901,6 @@
               </span>
             </button>
             <div class="tm-div"></div>
-            <button class="tm-row" onclick="closeToolsMenu();generateDiagram();">
-              <span class="tm-row-left">
-                <svg class="ico" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><path d="M10 6.5h4M17.5 10v4"/></svg>
-                HTML/SVG 도해 생성
-              </span>
-            </button>
             <button class="tm-row" onclick="closeToolsMenu();generateVisualImage();">
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
@@ -780,47 +980,106 @@
     </div>
   </main>
 
-  <!-- RIGHT AI TUTOR DRAWER -->
-  <aside class="chat-pane" id="chatPane" style="display:none">
-    <div class="chat-head">
-      <span>AI 튜터</span>
-      <button class="icon-btn" onclick="toggleChat()" aria-label="튜터 닫기">
-        <svg class="ico" viewBox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
-      </button>
+</div>
+
+<aside class="chat-pane" id="chatPane" aria-labelledby="chatTitle" hidden>
+  <header class="chat-head">
+    <div class="chat-avatar" aria-hidden="true">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2v12a3 3 0 0 0-2.4-1.1H4zm8.5 2a2 2 0 0 1 2-2H20v12.9h-5.1a3 3 0 0 0-2.4 1.1zM7 9h2.5m6 0H17"/></svg>
     </div>
-    <div class="chat-messages" id="chatMessages">
-      <div class="chat-msg bot">
-        현재 노트나 전체 노트를 대상으로 질문하세요. 답변에서 근거 구절을 열 수 있습니다.
-      </div>
+    <div>
+      <h2 id="chatTitle">AI 튜터</h2>
+      <p class="chat-context" id="chatContext">전체 노트</p>
     </div>
-    <div class="chat-input-box">
-      <div id="pendingQuoteBox" style="display:none;font-size:13px;background:var(--accent-tint);padding:7px 10px;border-radius:8px;border-left:2.5px solid var(--accent);">
-        <div style="display:flex;justify-content:space-between;margin-bottom:2px;"><strong>선택한 문장</strong><a href="#" onclick="clearQuote();return false;" style="color:var(--link);">지우기</a></div>
-        <div id="pendingQuoteText" style="color:var(--muted);max-height:48px;overflow:hidden;"></div>
-      </div>
+    <button type="button" class="icon-btn" id="chatCloseBtn" onclick="toggleChat(false)" aria-label="튜터 닫기">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+  </header>
+  <div class="chat-navigation" role="group" aria-label="AI 튜터 모드">
+    <button type="button" data-chat-action="question" aria-pressed="true" onclick="setChatAction('question')">질문</button>
+    <button type="button" data-chat-action="search" aria-pressed="false" onclick="setChatAction('search')">검색</button>
+  </div>
+  <div class="chat-messages" id="chatMessages" role="log" aria-label="AI 튜터 대화" aria-live="polite" aria-atomic="false" tabindex="0"></div>
+  <form class="chat-composer" id="chatComposer">
+    <div id="pendingQuoteBox" class="chat-quote-preview" hidden>
+      <div><strong>선택한 문장</strong><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기">지우기</button></div>
+      <p id="pendingQuoteText"></p>
+    </div>
+    <div class="chat-options">
       <select id="chatScope" class="btn btn-sm" aria-label="질문 범위" onchange="updateChatScope(true)">
         <option value="note">현재 노트</option>
         <option value="workspace">전체 노트</option>
       </select>
-      <textarea class="chat-textarea" id="chatInput" placeholder="궁금한 내용을 입력하세요" aria-label="AI에게 질문" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendChat();}"></textarea>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <select id="chatMode" class="btn btn-sm" style="flex:1;">
-          <option value="free">기본 상세 설명</option>
-          <option value="analogy">일상 비유 중심</option>
-          <option value="work">실무 적용 예시</option>
-          <option value="evidence">원문/타임스탬프 근거</option>
-          <option value="quiz">이해도 체크 퀴즈</option>
-        </select>
-        <button class="btn btn-primary btn-sm" onclick="sendChat()">질문 보내기</button>
-      </div>
+      <select id="chatMode" class="btn btn-sm" aria-label="답변 방식">
+        <option value="free">상세 설명</option>
+        <option value="analogy">일상 비유</option>
+        <option value="work">실무 적용</option>
+        <option value="evidence">원문 근거</option>
+        <option value="quiz">복습 퀴즈</option>
+      </select>
+      <select id="chatSearchCategory" class="btn btn-sm" aria-label="검색할 노트 분류" hidden>
+        <option value="">분류</option>
+        <option value="lecture">강의</option>
+        <option value="coaching_in">코칭</option>
+        <option value="tutoring_out">수업 일지</option>
+        <option value="sales">세일즈</option>
+        <option value="meeting">미팅</option>
+        <option value="memo">메모</option>
+        <option value="study">자료</option>
+      </select>
     </div>
-  </aside>
-</div>
+    <div class="chat-compose-line">
+      <textarea class="chat-textarea" id="chatInput" rows="1" placeholder="궁금한 내용을 입력하세요" aria-label="AI에게 질문"></textarea>
+      <button type="submit" id="chatSendBtn" class="chat-send" aria-label="질문 보내기" title="질문 보내기" disabled>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5 5 5-5 5 5"/></svg>
+      </button>
+    </div>
+  </form>
+</aside>
 
-<button class="btn btn-primary chat-fab" id="chatToggleBtn" onclick="toggleChat()" aria-controls="chatPane" aria-expanded="false">
-  <svg class="ico" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.7-3.4A8.5 8.5 0 1 1 21 11.5Z"/></svg>
-  AI 튜터
+<button type="button" class="chat-fab" id="chatToggleBtn" onclick="toggleChat()" aria-label="AI 튜터 열기" title="AI 튜터 열기" aria-controls="chatPane" aria-expanded="false">
+  <svg class="ico chat-open-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.7-3.4A8.5 8.5 0 1 1 21 11.5Z"/><path d="M9 10h7m-7 4h4"/></svg>
+  <svg class="ico chat-close-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
 </button>
+
+<dialog class="modal generation-dialog" id="templateDialog" aria-labelledby="templateDialogTitle">
+  <div class="generation-head">
+    <h2 id="templateDialogTitle">템플릿 추가 생성</h2>
+    <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">닫기</button>
+  </div>
+  <p class="generation-note"></p>
+  <form onsubmit="event.preventDefault(); submitTemplatePicker(this)">
+    <fieldset id="templateChoices" class="template-choices" onchange="updateTemplatePickerButton(this.form)">
+      <legend>템플릿 선택</legend>
+    </fieldset>
+    <div class="generation-footer">
+      <div class="generation-status" role="status"></div>
+      <button type="submit" class="btn btn-primary">생성</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal generation-dialog" id="diagramDialog" aria-labelledby="diagramDialogTitle">
+  <div class="generation-head">
+    <h2 id="diagramDialogTitle">도해 생성</h2>
+    <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">닫기</button>
+  </div>
+  <p class="generation-note"></p>
+  <form onsubmit="event.preventDefault(); submitDiagramPicker(this)">
+    <div class="field">
+      <label for="diagramType">도해 유형</label>
+      <select name="diagram_type" id="diagramType" autofocus></select>
+    </div>
+    <div class="field">
+      <label for="diagramFocus">강조할 내용 (선택)</label>
+      <input name="focus" id="diagramFocus" placeholder="예: 요청에서 응답까지의 흐름"/>
+    </div>
+    <div class="generation-footer">
+      <div class="generation-status" role="status"></div>
+      <button type="submit" class="btn btn-primary">생성</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="modal settings-modal" id="settingsModal" aria-labelledby="settingsTitle">
   <div class="settings-head">
@@ -829,7 +1088,10 @@
       <svg class="ico" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <div id="settingsContent"></div>
+  <div class="settings-layout">
+    <nav class="settings-nav" id="settingsNavigation" aria-label="설정 항목"></nav>
+    <section class="settings-pane" id="settingsContent" aria-label="설정 상세"></section>
+  </div>
 </dialog>
 
 <!-- Selection Floating Popover -->
@@ -841,59 +1103,62 @@
 </div>
 
 <!-- Ingest Modal -->
-<div class="modal-backdrop" id="ingestModal" onclick="if(event.target===this) closeIngestModal()">
-  <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-      <h2 style="margin:0;font-size:var(--text-heading);color:var(--ink-strong);">학습 자료 & 문서 추가</h2>
-      <button class="icon-btn" onclick="closeIngestModal()">
-        <svg class="ico" viewBox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
+<dialog class="modal ingest-modal" id="ingestModal" aria-labelledby="ingestHeading">
+  <div class="ingest-head">
+    <h2 id="ingestHeading">자료 추가</h2>
+    <button type="button" class="icon-btn" onclick="closeIngestModal()" aria-label="자료 추가 닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </div>
+  <form class="ingest-form" id="ingestForm">
+    <div class="ingest-source" aria-label="자료 가져오기 방식" role="group">
+      <button type="button" data-source="file" aria-pressed="true">파일</button>
+      <button type="button" data-source="url" aria-pressed="false">링크</button>
+    </div>
+    <div id="ingestFileField">
+      <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
+        <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+        <span id="ingestFileName">파일 선택 또는 끌어놓기</span>
+        <small>PDF · PPTX · DOCX · MD · TXT</small>
       </button>
+      <input type="file" id="fileInput" hidden accept=".pdf,.pptx,.docx,.md,.txt"/>
     </div>
-    <div class="field">
-      <label>URL 가져오기 (YouTube · GitHub 레포 · 웹 아티클)</label>
-      <div style="display:flex;gap:8px;">
-        <input id="ingestUrl" placeholder="https://github.com/... 또는 https://youtube.com/..."/>
-        <button class="btn btn-primary" onclick="submitUrlIngest()">분석 시작</button>
-      </div>
+    <div class="field" id="ingestUrlField" hidden>
+      <label for="ingestUrl">자료 링크</label>
+      <input type="url" id="ingestUrl" placeholder="https://" disabled aria-describedby="ingestLinkHint"/>
+      <small id="ingestLinkHint">YouTube, GitHub 저장소, 웹 문서</small>
     </div>
-    <div class="field">
-      <label>파일 업로드 (PDF · PPTX · DOCX · MD · TXT)</label>
-      <div class="dropzone" id="dropZone" onclick="document.getElementById('fileInput').click()">
-        파일을 여기에 끌어다 놓거나 클릭해 선택하세요<br/>
-        <span style="font-size:13px;color:var(--soft);">PDF 슬라이드 도표는 Vision 모델이 함께 해설합니다</span>
-        <input type="file" id="fileInput" style="display:none" accept=".pdf,.pptx,.docx,.md,.txt" onchange="if(this.files[0]) uploadFile(this.files[0])"/>
-      </div>
+    <div class="ingest-meta">
+      <div class="field"><label for="ingestTitle">제목 <small>선택</small></label><input id="ingestTitle" placeholder="자동 감지"/></div>
+      <div class="field"><label for="ingestSeries">시리즈 태그 <small>선택</small></label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
     </div>
-    <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
-      <input type="checkbox" id="ingestGenerateNotes" onchange="document.getElementById('ingestDiff').disabled = !this.checked"/>
-      AI 교재도 생성
-    </label>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
-      <div class="field"><label>제목 (선택)</label><input id="ingestTitle" placeholder="자동 감지"/></div>
-      <div class="field"><label>시리즈 태그 (선택)</label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
-      <div class="field">
-        <label>기본 교재 난이도</label>
+    <div class="ingest-ai">
+      <label><input type="checkbox" id="ingestGenerateNotes"/> AI 교재도 생성</label>
+      <div class="field" id="ingestDifficultyField" hidden>
+        <label for="ingestDiff">교재 난이도</label>
         <select id="ingestDiff" disabled>
-          <option value="beginner">입문 · 비유</option>
-          <option value="standard" selected>표준 · 상세</option>
-          <option value="deep">심화 · 실무</option>
+          <option value="beginner">입문 · 비유</option><option value="standard" selected>표준 · 상세</option><option value="deep">심화 · 실무</option>
         </select>
       </div>
     </div>
-  </div>
-</div>
+    <div class="ingest-footer"><button class="btn" type="button" onclick="closeIngestModal()">취소</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
+  </form>
+</dialog>
 
 <div class="toast" id="toast"></div>
 
 <script>
-const BASE = "__NOTES_BASE_PATH__";
-const api = (p) => (BASE || "") + p;
+const apiBase = location.pathname.replace(/\/index\.html\/?$/, "").replace(/\/+$/, "");
+const api = (path) => apiBase + path;
 const mobileLayout = window.matchMedia("(max-width: 920px)");
 const sidebarPreferenceKey = "notes-desk.sidebar-collapsed";
 
 const CAT_NAMES = {
   lecture: "강의", coaching_in: "코칭", tutoring_out: "수업 일지",
   sales: "세일즈", meeting: "미팅", memo: "메모", study: "교재"
+};
+const DIAGRAM_TYPES = {
+  auto: "자동 선택", architecture: "구성도", flowchart: "의사결정 흐름도", layers: "계층도",
+  timeline: "타임라인", swimlane: "역할별 흐름도", delta: "전후 비교", tree: "개념 트리",
+  loop: "순환 구조", quadrant: "사분면",
 };
 const SPK_COLORS = ["#E05A2B", "#2554A3", "#1F8A70", "#8B5CF6", "#B7791F", "#0E7490"];
 
@@ -914,8 +1179,10 @@ let state = {
   fontSize: 16,
   chatOpen: false,
   chatScopePreference: null,
-  chatHistory: [],
-  pendingQuote: "",
+  chatAction: "question",
+  chatKey: null,
+  chatThreads: new Map(),
+  pendingAudioSeek: null,
   templates: { transcript: {}, study: {}, custom: {} },
   glossary: { terms: [], corrections: {} },
 };
@@ -946,20 +1213,26 @@ function toast(msg, ms = 3200) {
 
 async function reqJson(url, opts = {}) {
   const res = await fetch(api(url), opts);
-  const data = await res.json().catch(() => null);
+  let data;
+  try {
+    data = await res.json();
+  } catch (error) {
+    if (error instanceof TypeError || error.name === "AbortError") throw error;
+  }
   if (!res.ok || !data || data.ok === false) {
     const error = new Error(data?.error || (res.ok ? "서버가 올바른 응답을 보내지 않았습니다." : `HTTP ${res.status}`));
     error.status = res.status;
+    error.hasServerMessage = Boolean(data?.error);
     throw error;
   }
   return data;
 }
 
-async function pollJob(jobId, label) {
+async function pollJob(jobId, label, readJob = reqJson) {
   toast(`${label} 진행 중...`, 60000);
   for (let i = 0; i < 180; i++) {
     await new Promise(r => setTimeout(r, 2000));
-    const data = await reqJson(`/api/jobs/${jobId}`);
+    const data = await readJob(`/api/jobs/${jobId}`);
     const j = data.job;
     if (j.status === "done") { toast(`${label} 완료`); return j.result; }
     if (j.status === "error") throw new Error(j.error || `${label} 실패`);
@@ -977,19 +1250,39 @@ function closeToolsMenu() {
 document.addEventListener("click", () => closeToolsMenu());
 
 // Navigation & Sidebar
-async function switchNav(nav, itemId = null, preferredView = null) {
+const libraryQueries = {transcript: "", study: ""};
+
+function setLibraryNav(nav) {
+  const input = document.getElementById("searchInput");
+  if (state.nav in libraryQueries) libraryQueries[state.nav] = input.value;
+  state.nav = nav;
+  const showsItems = nav in libraryQueries;
+  if (showsItems) input.value = libraryQueries[nav];
+  document.querySelectorAll(".sidebar-nav [data-nav]").forEach(tab => {
+    if (tab.dataset.nav === nav) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  });
+  const search = document.getElementById("searchBox");
+  search.hidden = !showsItems;
+  search.classList.toggle("materials", nav === "study");
+  document.getElementById("itemList").hidden = !showsItems;
+}
+
+async function switchNav(nav, itemId = null, preferredView = null, discover = false) {
+  if (nav === "rag") {
+    openChatSearch();
+    return;
+  }
   const request = ++state.navigationRequest;
   const itemRequest = ++state.itemRequest;
   ++state.listRequest;
-  const showsItems = nav === "transcript" || nav === "study";
-  state.nav = nav;
+  const showsItems = nav in libraryQueries;
+  setLibraryNav(nav);
   state.currentId = null;
   state.detail = null;
   state.items = [];
   state.selectedMulti.clear();
   document.getElementById("multiBar").classList.remove("show");
-  if (nav === "study") document.getElementById("itemKind").value = "study";
-  document.getElementById("itemList").hidden = !showsItems;
   updateChatScope();
   prepareWorkspaceMode("");
   showWorkspaceStatus("워크스페이스 불러오는 중…");
@@ -1000,12 +1293,13 @@ async function switchNav(nav, itemId = null, preferredView = null) {
     if (request !== state.navigationRequest || state.itemRequest !== itemRequest) return;
     if (!loaded) showWorkspaceStatus("노트 목록을 표시할 수 없습니다.", "다시 불러오기", () => switchNav(nav));
     else if (state.items.length) return openItem(state.items[0].id);
+    else if (discover && nav === "transcript") return switchNav("study");
+    else if (nav === "study") showWorkspaceStatus(state.listStatus, "자료 추가", openIngestModal);
     else showWorkspaceStatus(state.listStatus);
     return;
   }
   closeMobileSidebar();
   try {
-    if (nav === "rag") await renderRagView();
     if (nav === "actions") await renderActionsView();
   } catch (e) {
     if (request === state.navigationRequest) {
@@ -1014,30 +1308,12 @@ async function switchNav(nav, itemId = null, preferredView = null) {
   }
 }
 
-function searchLibrary() {
-  if (state.nav === "transcript" || state.nav === "study") return loadItems();
-  return switchNav("transcript");
-}
-
-async function openRagSearch() {
-  const query = document.getElementById("searchInput").value.trim();
-  await switchNav("rag");
-  const input = document.getElementById("ragQueryInput");
-  if (!input) return;
-  input.value = query;
-  input.focus();
-  if (query) await runRagSearchOnly();
-}
-
 async function loadItems() {
+  if (!(state.nav in libraryQueries)) return false;
   const request = ++state.listRequest;
   const q = document.getElementById("searchInput").value.trim();
-  if (state.nav !== "transcript" && state.nav !== "study") return false;
-  const kind = document.getElementById("itemKind").value;
-  const category = document.getElementById("itemCategory");
-  category.disabled = kind === "study";
-  if (category.disabled) category.value = "";
-  const cat = category.value;
+  const kind = state.nav;
+  const cat = kind === "transcript" ? document.getElementById("itemCategory").value : "";
   state.listStatus = "노트 목록 불러오는 중…";
   state.listError = false;
   renderItemList();
@@ -1045,24 +1321,23 @@ async function loadItems() {
     const data = await reqJson(`/api/items?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&category=${encodeURIComponent(cat)}`);
     if (request !== state.listRequest) return false;
     state.items = data.items;
-    state.listStatus = data.items.length ? "" : (q || cat || kind ? "검색 조건에 맞는 노트가 없습니다." : "등록된 노트가 없습니다.");
+    state.listStatus = data.items.length ? "" : (q || cat ? "검색 조건에 맞는 노트가 없습니다." : kind === "study" ? "등록된 자료가 없습니다." : "등록된 전사가 없습니다.");
   } catch (e) {
     if (request !== state.listRequest) return false;
     state.listError = true;
-    state.listStatus = `노트 목록을 불러오지 못했습니다. ${e.message}`;
+    state.listStatus = `노트 목록을 불러오지 못했습니다.\n${e.message}`;
   }
   renderItemList();
   return !state.listError;
 }
 
 async function syncIndex() {
-  try {
-    const res = await reqJson("/api/sync-index", { method: "POST", body: "{}" });
-    toast(`인덱스 동기화 완료 (${res.imported}건)`);
-    await searchLibrary();
-  } catch (e) {
-    toast(`Obsidian 볼트 동기화 실패. ${e.message}`);
-  }
+  const response = await settingsJson("/api/sync-index", {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: '{"async":true}',
+  });
+  const res = response.job_id ? await pollJob(response.job_id, "Obsidian 동기화", settingsJson) : response;
+  if (state.nav in libraryQueries) await loadItems();
+  return `Obsidian 노트 ${res.imported}건을 동기화했습니다.`;
 }
 
 function renderItemList() {
@@ -1132,12 +1407,11 @@ async function openItem(itemId, preferredView = null) {
   if (state.currentId !== itemId) {
     prepareWorkspaceMode("");
     showWorkspaceStatus("노트 불러오는 중…");
-    clearQuote();
   }
   state.currentId = null;
   state.detail = null;
   state.editMode = false;
-  state.chatHistory = [];
+  updateAudioView();
   closeMobileSidebar();
 
   let data;
@@ -1145,6 +1419,7 @@ async function openItem(itemId, preferredView = null) {
     data = await reqJson(`/api/items/${encodeURIComponent(itemId)}`);
   } catch (e) {
     if (request !== state.itemRequest) return false;
+    updateChatScope();
     prepareWorkspaceMode("");
     renderItemList();
     if (e.status === 404) {
@@ -1160,21 +1435,15 @@ async function openItem(itemId, preferredView = null) {
   if (request !== state.itemRequest) return false;
   state.currentId = itemId;
   state.detail = data;
+  const kind = data.meta?.kind;
+  if ((kind === "study" || kind === "transcript") && state.nav !== kind) {
+    setLibraryNav(kind);
+    loadItems();
+  }
   updateChatScope();
   document.getElementById("itemControls").style.display = "flex";
   renderItemList();
   const meta = data.meta || {};
-
-  // Audio bar
-  const audioBar = document.getElementById("audioBar");
-  const player = document.getElementById("audioPlayer");
-  if (data.has_audio) {
-    audioBar.classList.add("show");
-    player.src = api(`/api/audio/${encodeURIComponent(itemId)}`);
-  } else {
-    audioBar.classList.remove("show");
-    player.removeAttribute("src");
-  }
 
   // Pick default view
   const views = data.views || {};
@@ -1196,9 +1465,9 @@ async function openItem(itemId, preferredView = null) {
     state.activeView = data.refined_text ? "refined" : "raw";
   }
 
+  updateAudioView();
   document.getElementById("refineBtn").style.display = meta.kind === "transcript" ? "flex" : "none";
   renderViewTabs();
-  populateTemplateDropdown();
   renderMainContent();
   renderSplitSource();
   return true;
@@ -1232,7 +1501,7 @@ function renderViewTabs() {
     if (!ordered.includes(k)) ordered.push(k);
   }
   if (d.refined_text) ordered.push("refined");
-  if (d.raw_text) ordered.push("raw");
+  if ((d.raw_text || d.has_audio) && !ordered.includes("raw")) ordered.push("raw");
 
   const box = document.getElementById("viewTabs");
   box.innerHTML = ordered.map(k => {
@@ -1249,20 +1518,9 @@ function renderViewTabs() {
 function selectView(k) {
   state.activeView = k;
   state.editMode = false;
+  updateAudioView();
   renderViewTabs();
   renderMainContent();
-}
-
-function populateTemplateDropdown() {
-  const sel = document.getElementById("addTplSelect");
-  const d = state.detail;
-  const existing = new Set(Object.keys((d && d.views) || {}));
-  const pool = d && d.meta && d.meta.kind === "study"
-    ? { ...state.templates.study, ...state.templates.transcript, ...state.templates.custom }
-    : { ...state.templates.transcript, ...state.templates.study, ...state.templates.custom };
-  sel.innerHTML = `<option value="">+ 템플릿 추가 생성...</option>` + Object.entries(pool).map(([k, v]) =>
-    `<option value="${k}">${escapeHtml(v.name)} ${existing.has(k) ? "(재생성)" : ""}</option>`
-  ).join("");
 }
 
 function currentMarkdownText() {
@@ -1426,6 +1684,12 @@ function renderDocHeaderHtml(meta) {
         <span>·</span>
         <input id="docSeries" class="doc-inline-input" value="${escapeHtml(meta.series || "")}" placeholder="+ 시리즈 태그" onchange="saveItemMeta()"/>
       </div>
+      ${state.editMode ? "" : `<div class="doc-create">
+        <button type="button" class="btn btn-primary" aria-haspopup="dialog" onclick="openTemplatePicker()">
+          <span aria-hidden="true">+</span> 템플릿 추가 생성
+        </button>
+        <button type="button" class="btn" aria-haspopup="dialog" onclick="openDiagramPicker()">도해 생성</button>
+      </div>`}
     </header>`;
 }
 
@@ -1481,15 +1745,17 @@ async function renderMainContent() {
       ).join("") + `</div>`;
     }
     if (d.diagrams && d.diagrams.length) {
-      html += d.diagrams.map(f => {
+      html += [...d.diagrams].reverse().map(f => {
         const src = api(`/api/diagrams/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`);
+        const type = f.match(/_([a-z]+)\.html$/)?.[1];
+        const label = (type && type !== "auto" && DIAGRAM_TYPES[type]) || "노트 도해";
         return `
-          <div class="diagram-frame-box">
+          <div class="diagram-frame-box" data-diagram="${escapeHtml(f)}" tabindex="-1" aria-label="${escapeHtml(label)}">
             <div class="diagram-frame-head">
-              <span>도해 · ${escapeHtml(f)}</span>
-              <a class="btn btn-ghost btn-sm" target="_blank" href="${src}">새 창 열기</a>
+              <span>${escapeHtml(label)}</span>
+              <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${src}">새 창 열기</a>
             </div>
-            <iframe class="diagram-frame" src="${src}"></iframe>
+            <iframe class="diagram-frame" src="${src}" title="${escapeHtml(label)}" sandbox></iframe>
           </div>`;
       }).join("");
     }
@@ -1604,6 +1870,34 @@ function renderSplitSource() {
 }
 
 // 3-Way Sync
+function audioViewIsActive() {
+  return state.activeView === "raw" && Boolean(state.detail?.has_audio);
+}
+
+function updateAudioView() {
+  const player = document.getElementById("audioPlayer");
+  const active = audioViewIsActive();
+  document.getElementById("audioBar").classList.toggle("show", active);
+  if (active) {
+    const source = api(`/api/audio/${encodeURIComponent(state.currentId)}`);
+    if (player.getAttribute("src") !== source) player.src = source;
+  } else {
+    state.pendingAudioSeek = null;
+    player.pause();
+  }
+}
+
+const audioPlayer = document.getElementById("audioPlayer");
+audioPlayer.addEventListener("play", event => {
+  if (!audioViewIsActive()) event.currentTarget.pause();
+});
+audioPlayer.addEventListener("loadedmetadata", event => {
+  if (audioViewIsActive() && state.pendingAudioSeek !== null) {
+    event.currentTarget.currentTime = state.pendingAudioSeek;
+    state.pendingAudioSeek = null;
+  }
+});
+
 function parseTS(ts) {
   const parts = ts.split(":").map(Number);
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
@@ -1618,8 +1912,10 @@ function fmtMMSS(sec) {
 function jumpToTimestamp(ts) {
   const sec = parseTS(ts);
   const player = document.getElementById("audioPlayer");
-  if (state.detail && state.detail.has_audio) {
-    player.currentTime = sec;
+  if (state.detail?.has_audio && !audioViewIsActive()) selectView("raw");
+  if (audioViewIsActive()) {
+    if (player.readyState >= HTMLMediaElement.HAVE_METADATA) player.currentTime = sec;
+    else state.pendingAudioSeek = sec;
     player.play().catch(() => {});
   }
   const body = document.getElementById("workspaceBody");
@@ -1663,6 +1959,7 @@ function updateSidebarToggle() {
   const open = isSidebarOpen();
   const button = document.getElementById("sidebarToggle");
   const label = open ? "목록 접기" : "목록 열기";
+  button.querySelector("span").textContent = open ? "접기" : "열기";
   button.setAttribute("aria-expanded", open);
   button.setAttribute("aria-label", label);
   button.title = label;
@@ -1703,21 +2000,84 @@ function toggleZen() {
 function toggleChat(forceOpen = null) {
   state.chatOpen = forceOpen === null ? !state.chatOpen : forceOpen;
   if (state.chatOpen) closeMobileSidebar();
-  document.getElementById("chatPane").style.display = state.chatOpen ? "flex" : "none";
+  document.getElementById("chatPane").hidden = !state.chatOpen;
   const trigger = document.getElementById("chatToggleBtn");
-  trigger.hidden = state.chatOpen;
+  trigger.setAttribute("aria-label", state.chatOpen ? "AI 튜터 닫기" : "AI 튜터 열기");
+  trigger.title = trigger.getAttribute("aria-label");
   trigger.setAttribute("aria-expanded", state.chatOpen);
-  if (state.chatOpen) document.getElementById("chatInput").focus();
-  else trigger.focus();
+  if (state.chatOpen) {
+    updateChatScope();
+    document.getElementById(mobileLayout.matches ? "chatCloseBtn" : "chatInput").focus();
+  } else trigger.focus();
+  updateChatViewport();
+}
+
+function updateChatViewport() {
+  const viewport = window.visualViewport;
+  const panel = document.getElementById("chatPane");
+  const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+  const keyboard = state.chatOpen && mobileLayout.matches && inset > 100 && viewport.scale < 1.05;
+  panel.toggleAttribute("data-keyboard", keyboard);
+  if (keyboard) {
+    panel.style.setProperty("--chat-keyboard-inset", `${inset}px`);
+    panel.style.setProperty("--chat-visible-height", `${viewport.height}px`);
+  }
+}
+
+window.visualViewport?.addEventListener("resize", updateChatViewport);
+window.visualViewport?.addEventListener("scroll", updateChatViewport);
+
+function setChatAction(action) {
+  state.chatAction = action;
+  document.querySelectorAll("[data-chat-action]").forEach(button => {
+    button.setAttribute("aria-pressed", button.dataset.chatAction === action);
+  });
+  updateChatScope();
+}
+
+function openChatSearch(query = "") {
+  setChatAction("search");
+  if (query) {
+    activeChatThread().draft = query;
+    document.getElementById("chatInput").value = query;
+    updateChatSubmit();
+  }
+  toggleChat(true);
+}
+
+function activeChatThread() {
+  return state.chatThreads.get(state.chatKey);
 }
 
 function updateChatScope(remember = false) {
   const scope = document.getElementById("chatScope");
   if (remember) state.chatScopePreference = scope.value;
+  const isSearch = state.chatAction === "search";
   scope.options[0].disabled = !state.currentId;
   scope.value = state.currentId ? (state.chatScopePreference || "note") : "workspace";
-  document.getElementById("chatMode").hidden = scope.value === "workspace";
-  if (scope.value === "workspace") clearQuote();
+  const isNote = !isSearch && scope.value === "note";
+  scope.hidden = isSearch;
+  document.getElementById("chatMode").hidden = !isNote;
+  document.getElementById("chatSearchCategory").hidden = !isSearch;
+  const context = document.getElementById("chatContext");
+  context.textContent = isNote ? state.detail?.meta?.title || "현재 노트" : "전체 노트";
+  context.title = context.textContent;
+  const input = document.getElementById("chatInput");
+  input.placeholder = isSearch ? "노트에서 찾고 싶은 내용을 입력하세요" : "궁금한 내용을 입력하세요";
+  input.setAttribute("aria-label", isSearch ? "노트 검색어" : "AI에게 질문");
+  const submit = document.getElementById("chatSendBtn");
+  submit.setAttribute("aria-label", isSearch ? "검색 실행" : "질문 보내기");
+  submit.title = submit.getAttribute("aria-label");
+  const key = isSearch ? "search" : isNote ? `note:${state.currentId}` : "workspace";
+  if (state.chatKey === key) return;
+  state.chatKey = key;
+  if (!state.chatThreads.has(key)) state.chatThreads.set(key, { turns: [], draft: "", quote: "", mode: "free", category: "" });
+  const thread = activeChatThread();
+  input.value = thread.draft;
+  document.getElementById("chatMode").value = thread.mode;
+  document.getElementById("chatSearchCategory").value = thread.category;
+  renderChatQuote();
+  renderChatThread();
 }
 
 function onReaderScroll() {
@@ -1774,15 +2134,119 @@ async function switchDifficulty(diff) {
   await openItem(state.currentId, res.view_key);
 }
 
-async function generateTemplateView(tplKey) {
-  if (!state.currentId) return;
-  const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/generate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ template_key: tplKey }),
-  });
-  const res = await pollJob(r.job_id, `${tplKey} 템플릿 생성`);
-  await openItem(state.currentId, res.view_key);
+function openGenerationPicker(dialogId) {
+  if (!state.detail || !state.currentId) return null;
+  const dialog = document.getElementById(dialogId);
+  const form = dialog.querySelector("form");
+  if (form.dataset.running) {
+    toast("이미 생성 중입니다.");
+    return null;
+  }
+  dialog.dataset.itemId = state.currentId;
+  dialog.querySelector(".generation-note").textContent = state.detail.meta.title || "현재 노트";
+  const status = form.querySelector(".generation-status");
+  status.setAttribute("role", "status");
+  status.textContent = "";
+  return dialog;
+}
+
+function templateOptions() {
+  const { transcript, study, custom } = state.templates;
+  return Object.entries(state.detail.meta.kind === "study"
+    ? { ...study, ...transcript, ...custom }
+    : { ...transcript, ...study, ...custom });
+}
+
+async function openTemplatePicker() {
+  const dialog = openGenerationPicker("templateDialog");
+  if (!dialog) return;
+  const choices = document.getElementById("templateChoices");
+  const form = choices.form;
+  const status = form.querySelector(".generation-status");
+  const itemId = state.currentId;
+  choices.innerHTML = "<legend>템플릿 선택</legend>";
+  updateTemplatePickerButton(form);
+  dialog.showModal();
+  let options = templateOptions();
+  if (!options.length) {
+    status.textContent = "템플릿 불러오는 중…";
+    try {
+      const result = await reqJson("/api/templates");
+      if (!dialog.open || state.currentId !== itemId) return;
+      state.templates = result.templates;
+      options = templateOptions();
+    } catch (error) {
+      status.setAttribute("role", "alert");
+      status.textContent = `템플릿을 불러오지 못했습니다. ${error.message}`;
+      return;
+    }
+  }
+  status.textContent = options.length ? "" : "등록된 템플릿이 없습니다.";
+  const generated = new Set(Object.keys(state.detail.views || {}).map(key => key.split("__")[0]));
+  const selected = options.find(([key]) => !generated.has(key))?.[0] || options[0]?.[0];
+  const current = state.activeView.split("__")[0];
+  choices.insertAdjacentHTML("beforeend", options.map(([key, definition], index) => {
+    const states = [key === current ? "현재 보기" : "", generated.has(key) ? "생성됨" : ""].filter(Boolean).join(" · ");
+    const nameId = `templateName${index}`;
+    const descriptionId = `templateDetail${index}`;
+    const availabilityId = `templateAvailability${index}`;
+    const descriptionRefs = states ? `${descriptionId} ${availabilityId}` : descriptionId;
+    return `<label class="template-choice">
+      <input type="radio" name="template_key" value="${escapeHtml(key)}" aria-labelledby="${nameId}" aria-describedby="${descriptionRefs}" ${key === selected ? "checked" : ""}/>
+      <span class="template-choice-details">
+        <span class="template-choice-name"><strong id="${nameId}">${escapeHtml(definition.name || key)}</strong><span id="${availabilityId}" class="template-availability">${states}</span></span>
+        <span class="template-description" id="${descriptionId}">${escapeHtml(definition.description || "")}</span>
+      </span>
+    </label>`;
+  }).join(""));
+  updateTemplatePickerButton(form);
+  choices.querySelector(":checked")?.focus();
+}
+
+function updateTemplatePickerButton(form) {
+  const button = form.querySelector('button[type="submit"]');
+  const key = new FormData(form).get("template_key");
+  button.disabled = !key || Boolean(form.dataset.running);
+  button.textContent = key && Object.hasOwn(state.detail?.views || {}, key) ? "다시 생성" : "생성";
+}
+
+async function runNoteGeneration(form, endpoint, payload, label, onSuccess) {
+  const dialog = form.closest("dialog");
+  const itemId = dialog.dataset.itemId;
+  if (!itemId || state.currentId !== itemId || form.dataset.running) return;
+  const button = form.querySelector('button[type="submit"]');
+  const status = form.querySelector(".generation-status");
+  form.dataset.running = "true";
+  button.disabled = true;
+  status.setAttribute("role", "status");
+  status.textContent = `${label} 중…`;
+  try {
+    const request = await reqJson(`/api/items/${encodeURIComponent(itemId)}/${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await pollJob(request.job_id, label);
+    if (dialog.open) dialog.close();
+    if (state.currentId === itemId && !state.editMode) await onSuccess(result, itemId);
+  } catch (error) {
+    const message = `${label} 실패. ${error.message}`;
+    if (dialog.open) {
+      status.setAttribute("role", "alert");
+      status.textContent = message;
+    } else toast(message, 6000);
+  } finally {
+    delete form.dataset.running;
+    button.disabled = false;
+  }
+}
+
+function submitTemplatePicker(form) {
+  const templateKey = new FormData(form).get("template_key");
+  if (!templateKey) return;
+  const initialView = state.activeView;
+  return runNoteGeneration(form, "generate", { template_key: templateKey }, `${viewLabel(templateKey)} 생성`,
+    (result, itemId) => openItem(itemId, state.activeView === initialView ? result.view_key : state.activeView));
 }
 
 async function regenerateDeep() {
@@ -1807,17 +2271,27 @@ async function refineTranscript() {
   await openItem(state.currentId, "refined");
 }
 
-async function generateDiagram() {
-  if (!state.currentId) return;
-  const focus = prompt("도해 주제 (비우면 핵심 구조 자동 선택):", "");
-  if (focus === null) return;
-  const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/diagram`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ diagram_type: "auto", focus }),
+function openDiagramPicker() {
+  const dialog = openGenerationPicker("diagramDialog");
+  if (!dialog) return;
+  const select = document.getElementById("diagramType");
+  select.innerHTML = Object.entries(DIAGRAM_TYPES).map(([key, label]) => `<option value="${key}">${label}</option>`).join("");
+  document.getElementById("diagramFocus").value = "";
+  dialog.showModal();
+}
+
+function submitDiagramPicker(form) {
+  const data = new FormData(form);
+  const payload = { diagram_type: data.get("diagram_type"), focus: String(data.get("focus") || "").trim() };
+  return runNoteGeneration(form, "diagram", payload, "도해 생성", async (result, itemId) => {
+    if (!result?.filename) return;
+    state.detail.diagrams = [...new Set([...(state.detail.diagrams || []), result.filename])];
+    await renderMainContent();
+    if (state.currentId !== itemId) return;
+    const figure = [...document.querySelectorAll("[data-diagram]")].find(el => el.dataset.diagram === result.filename);
+    figure?.focus({ preventScroll: true });
+    figure?.scrollIntoView({ block: "start" });
   });
-  await pollJob(r.job_id, "HTML/SVG 도해 생성");
-  await openItem(state.currentId, state.activeView);
 }
 
 async function generateVisualImage() {
@@ -1834,16 +2308,24 @@ async function generateVisualImage() {
 }
 
 async function exportPdf() {
-  if (!state.currentId) return;
-  const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/export-pdf`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ view_key: state.activeView }),
-  });
-  const res = await pollJob(r.job_id, "PDF 출판");
-  await openItem(state.currentId, state.activeView);
-  if (res && res.filename) {
-    window.open(api(`/api/exports/${encodeURIComponent(state.currentId)}/${encodeURIComponent(res.filename)}`), "_blank");
+  const { currentId, activeView } = state;
+  if (!currentId) return;
+  try {
+    const r = await reqJson(`/api/items/${encodeURIComponent(currentId)}/export-pdf`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ view_key: activeView }),
+    });
+    const res = await pollJob(r.job_id, "PDF 출판");
+    if (res?.diagram_failures) toast(`PDF를 저장했습니다. 도해 ${res.diagram_failures}건은 변환하지 못했습니다.`, 6000);
+    if (state.currentId === currentId && !state.editMode) {
+      await openItem(currentId, state.activeView);
+      if (res?.filename && state.currentId === currentId) {
+        window.open(api(`/api/exports/${encodeURIComponent(currentId)}/${encodeURIComponent(res.filename)}`), "_blank", "noopener");
+      }
+    }
+  } catch (error) {
+    toast(`PDF 생성 실패. ${error.message}`, 6000);
   }
 }
 
@@ -1867,97 +2349,202 @@ document.getElementById("readerCard").addEventListener("mouseup", () => {
   }
 });
 
+function renderChatQuote() {
+  const quote = activeChatThread()?.quote || "";
+  document.getElementById("pendingQuoteBox").hidden = !quote;
+  document.getElementById("pendingQuoteText").textContent = quote;
+}
+
 function clearQuote() {
-  state.pendingQuote = "";
-  document.getElementById("pendingQuoteBox").style.display = "none";
+  const thread = activeChatThread();
+  if (thread) thread.quote = "";
+  renderChatQuote();
 }
 
 async function askSelection(mode) {
   document.getElementById("selPopover").classList.remove("show");
-  const qMap = {
-    analogy: "선택한 부분을 비전공자도 바로 이해할 수 있게 일상 비유 + 상세 설명으로 풀어줘.",
-    work: "선택한 내용을 실무(B2B 세일즈/자동화/과외)에 어떻게 적용할 수 있을지 알려줘.",
-    evidence: "선택한 내용의 원문/타임스탬프 근거를 정확히 짚어줘.",
-    quiz: "선택한 부분으로 이해도 체크 퀴즈 2개만 내줘.",
+  if (!state.currentId) return;
+  const prompts = {
+    analogy: "선택한 부분을 일상 비유로 쉽게 설명해 줘.",
+    work: "선택한 내용을 실무에 어떻게 적용하면 좋을지 알려 줘.",
+    evidence: "선택한 내용의 원문과 타임스탬프를 짚어 줘.",
+    quiz: "선택한 부분으로 복습 퀴즈 두 개를 만들어 줘.",
   };
-  state.pendingQuote = state._selectedText || "";
-  document.getElementById("chatScope").value = "note";
-  updateChatScope(true);
-  document.getElementById("pendingQuoteText").textContent = state.pendingQuote;
-  document.getElementById("pendingQuoteBox").style.display = "block";
+  state.chatScopePreference = "note";
+  setChatAction("question");
+  const thread = activeChatThread();
+  thread.quote = state._selectedText || "";
+  thread.mode = mode;
+  thread.draft = prompts[mode] || "";
   document.getElementById("chatMode").value = mode;
-  document.getElementById("chatInput").value = qMap[mode] || "";
+  document.getElementById("chatInput").value = thread.draft;
+  renderChatQuote();
   toggleChat(true);
   await sendChat();
 }
 
-async function sendChat() {
-  const isWorkspace = document.getElementById("chatScope").value === "workspace";
-  const itemId = state.currentId;
-  if (!isWorkspace && !itemId) { toast("먼저 노트를 선택하세요"); return; }
-  const q = document.getElementById("chatInput").value.trim();
-  if (!q) return;
-  const mode = document.getElementById("chatMode").value;
-  const quote = state.pendingQuote;
-  document.getElementById("chatInput").value = "";
-  clearQuote();
+function updateChatSubmit() {
+  const thread = activeChatThread();
+  document.getElementById("chatSendBtn").disabled = !thread?.draft.trim() || thread.turns.some(turn => turn.status === "pending");
+}
 
+function chatCitations(citations, expanded) {
+  const links = citations.filter(citation => citation.item_id).map(citation => {
+    const hint = citation.section_hint || "";
+    const stamp = citation.timestamp || hint.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$/)?.[1] || "";
+    const excerpt = expanded ? (citation.snippet || citation.text || "").slice(0, 220) : "";
+    const id = escapeHtml(citation.item_id);
+    return `<li><a href="?id=${encodeURIComponent(citation.item_id)}" data-chat-note="${id}" data-chat-stamp="${escapeHtml(stamp)}">${escapeHtml(citation.title || "노트 열기")}${hint ? ` · ${escapeHtml(hint)}` : ""}</a>${excerpt ? `<span class="chat-source-snippet">${escapeHtml(excerpt)}</span>` : ""}</li>`;
+  });
+  if (!links.length) return "";
+  const list = `<ol>${links.join("")}</ol>`;
+  return expanded
+    ? `<div class="chat-citations chat-search-results"><strong>관련 구간 ${links.length}건</strong>${list}</div>`
+    : `<details class="chat-citations"><summary>근거 구절 ${links.length}건</summary>${list}</details>`;
+}
+
+function renderChatThread() {
+  const thread = activeChatThread();
+  if (!thread) return;
   const box = document.getElementById("chatMessages");
-  box.innerHTML += `<div class="chat-msg user">${quote ? `<div class="chat-quote" style="color:#e5e7eb;">${escapeHtml(quote)}</div>` : ""}${escapeHtml(q)}</div>`;
-  const loadingId = "bot_" + Date.now();
-  box.innerHTML += `<div class="chat-msg bot" id="${loadingId}">답변 생성 중...</div>`;
+  const avatar = '<span class="chat-avatar" aria-hidden="true">AI</span>';
+  const bubble = content => `<div class="chat-bot-row">${avatar}<div class="chat-msg bot">${content}</div></div>`;
+  if (!thread.turns.length) {
+    box.innerHTML = bubble(state.chatAction === "search"
+      ? "노트의 관련 구간을 찾습니다. 결과를 누르면 해당 노트를 열 수 있습니다."
+      : "노트에 관해 궁금한 내용을 질문해 주세요.");
+  } else {
+    box.innerHTML = thread.turns.map((turn, index) => {
+      let answer;
+      if (turn.status === "pending") {
+        answer = turn.action === "search" ? "관련 구간 찾는 중…" : "답변 작성 중…";
+      } else if (turn.status === "error") {
+        answer = `<p class="chat-error">${turn.action === "search" ? "검색" : "답변"}을 완료하지 못했습니다. ${escapeHtml(turn.error)}</p>
+          <button type="button" class="btn btn-sm" data-chat-retry="${index}">다시 시도</button>`;
+      } else if (turn.action === "search") {
+        answer = chatCitations(turn.citations, true) || "일치하는 구간을 찾지 못했습니다.";
+      } else {
+        const noteAction = turn.itemId ? `<button type="button" class="btn btn-sm" data-chat-pin="${index}" ${turn.pinned || turn.pinning ? "disabled" : ""}>${turn.pinned ? "노트에 저장됨" : turn.pinning ? "저장 중…" : "노트에 Q&A 저장"}</button>` : "";
+        answer = `<div class="md-body">${formatEditorialMarkdown(turn.answer)}</div>${chatCitations(turn.citations, false)}${noteAction}`;
+      }
+      const quote = turn.quote ? `<div class="chat-quote">${escapeHtml(turn.quote)}</div>` : "";
+      return `<div class="chat-msg user">${quote}${escapeHtml(turn.question)}</div>${bubble(answer)}`;
+    }).join("");
+  }
   box.scrollTop = box.scrollHeight;
+  updateChatSubmit();
+}
 
+async function runChatTurn(thread, turn) {
+  if (thread.turns.some(other => other.status === "pending")) return;
+  turn.status = "pending";
+  if (activeChatThread() === thread) renderChatThread();
   try {
-    const botEl = document.getElementById(loadingId);
-    if (isWorkspace) {
-      const res = await reqJson("/api/rag/ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, top_k: 6 }),
-      });
-      renderRagPassages(botEl, formatEditorialMarkdown(res.answer || ""), res.citations || [], res.model || "");
-      box.scrollTop = box.scrollHeight;
-      return;
+    let url, payload;
+    if (turn.action === "search") {
+      url = "/api/rag/search";
+      payload = { query: turn.question, category: turn.category, top_k: 8 };
+    } else if (turn.itemId) {
+      url = `/api/items/${encodeURIComponent(turn.itemId)}/chat`;
+      const history = thread.turns.slice(0, thread.turns.indexOf(turn)).filter(other => other.status === "done").slice(-4)
+        .flatMap(other => [{ role: "user", content: other.question }, { role: "assistant", content: other.answer }]);
+      payload = { question: turn.question, quote: turn.quote, mode: turn.mode, history };
+    } else {
+      url = "/api/rag/ask";
+      payload = { question: turn.question, top_k: 6 };
     }
-    const res = await reqJson(`/api/items/${encodeURIComponent(itemId)}/chat`, {
+    const result = await reqJson(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: q, quote, mode, history: state.chatHistory }),
+      body: JSON.stringify(payload),
     });
-    const sameNote = state.currentId === itemId;
-    if (sameNote) state.chatHistory.push({ role: "user", content: q }, { role: "assistant", content: res.answer });
-    botEl.innerHTML = `<div class="md-body">${formatEditorialMarkdown(res.answer)}</div>`;
-    if (sameNote) {
-      const pin = document.createElement("button");
-      pin.className = "btn btn-sm";
-      pin.textContent = "노트에 Q&A 저장";
-      pin.addEventListener("click", () => {
-        if (state.currentId === itemId) pinQaFromChat(q, res.answer, quote);
-        else toast("질문했던 노트를 먼저 열어 주세요.");
-      });
-      botEl.append(pin);
-    }
-    box.scrollTop = box.scrollHeight;
-  } catch (e) {
-    document.getElementById(loadingId).textContent = "오류: " + e.message;
+    turn.answer = result.answer || "";
+    turn.citations = result.citations || result.hits || [];
+    turn.status = "done";
+  } catch (error) {
+    turn.error = error.message;
+    turn.status = "error";
+  }
+  if (activeChatThread() === thread) renderChatThread();
+}
+
+async function sendChat() {
+  const thread = activeChatThread();
+  const question = thread?.draft.trim();
+  if (!question || thread.turns.some(turn => turn.status === "pending")) return;
+  const itemId = state.chatKey.startsWith("note:") ? state.currentId : null;
+  if (state.chatKey.startsWith("note:") && !itemId) return;
+  const turn = {
+    action: state.chatAction, itemId, question, quote: thread.quote, mode: thread.mode, category: thread.category,
+  };
+  thread.turns.push(turn);
+  thread.draft = "";
+  document.getElementById("chatInput").value = "";
+  clearQuote();
+  await runChatTurn(thread, turn);
+}
+
+async function pinChatTurn(thread, turn) {
+  if (!turn.itemId || turn.pinned || turn.pinning) return;
+  turn.pinning = true;
+  renderChatThread();
+  try {
+    await reqJson(`/api/items/${encodeURIComponent(turn.itemId)}/pin-qa`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: turn.question, answer: turn.answer, quote: turn.quote }),
+    });
+    turn.pinned = true;
+    toast("노트에 Q&A를 저장했습니다.");
+    if (state.currentId === turn.itemId && !state.editMode) await openItem(turn.itemId, state.activeView);
+  } catch (error) {
+    toast(`Q&A를 저장하지 못했습니다. ${error.message}`, 6000);
+  } finally {
+    turn.pinning = false;
+    if (activeChatThread() === thread) renderChatThread();
   }
 }
 
-async function pinQaFromChat(question, answer, quote) {
-  await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/pin-qa`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, answer, quote }),
-  });
-  toast("노트 하단 & Obsidian에 Q&A 박제 완료");
-  await openItem(state.currentId, state.activeView);
-}
+document.getElementById("chatComposer").addEventListener("submit", event => {
+  event.preventDefault();
+  sendChat();
+});
+document.getElementById("chatInput").addEventListener("input", event => {
+  const thread = activeChatThread();
+  if (thread) thread.draft = event.target.value;
+  updateChatSubmit();
+});
+document.getElementById("chatInput").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+    event.preventDefault();
+    sendChat();
+  }
+});
+document.getElementById("chatMode").addEventListener("change", event => { activeChatThread().mode = event.target.value; });
+document.getElementById("chatSearchCategory").addEventListener("change", event => { activeChatThread().category = event.target.value; });
+document.getElementById("chatMessages").addEventListener("click", event => {
+  const thread = activeChatThread();
+  const link = event.target.closest("[data-chat-note]");
+  if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    jumpToRagHit(link.dataset.chatNote, link.dataset.chatStamp);
+  }
+  const retry = event.target.closest("[data-chat-retry]");
+  if (retry) runChatTurn(thread, thread.turns[Number(retry.dataset.chatRetry)]);
+  const pin = event.target.closest("[data-chat-pin]");
+  if (pin) pinChatTurn(thread, thread.turns[Number(pin.dataset.chatPin)]);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && state.chatOpen && !document.querySelector("dialog[open], .modal-backdrop.show")) {
+    toggleChat(false);
+  }
+});
 
 // Shared helper to enter non-item full-paper modes cleanly (zero broken IDs)
 function prepareWorkspaceMode(modeTitle) {
   document.getElementById("tocRail").classList.add("empty");
   document.getElementById("audioBar").classList.remove("show");
+  state.pendingAudioSeek = null;
   const player = document.getElementById("audioPlayer");
   if (player.hasAttribute("src")) {
     player.pause();
@@ -1983,128 +2570,13 @@ function showWorkspaceStatus(message, buttonLabel, action) {
   }
 }
 
-// Hybrid RAG View
-async function renderRagView() {
-  const request = state.navigationRequest;
-  prepareWorkspaceMode("의미 검색");
-  const card = document.getElementById("readerCard");
-  const st = await reqJson("/api/rag/status");
-  if (state.nav !== "rag" || request !== state.navigationRequest) return;
-
-  card.innerHTML = `
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
-      <div>
-        <h1 style="margin:0;font-size:clamp(1.6rem,2.1vw,1.95rem);letter-spacing:-0.03em;color:var(--ink-strong);">의미 검색</h1>
-        <div style="font-size:13px;color:var(--soft);margin-top:6px;font-variant-numeric:tabular-nums;">
-          검색 대상 ${st.indexed_items}/${st.total_items}건
-        </div>
-      </div>
-    </div>
-
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px;">
-      <input id="ragQueryInput" class="search-input" style="flex:1;min-width:min(220px,100%);padding:9px 12px;font-size:15px;background:var(--canvas);border:1px solid var(--rule-strong);border-radius:9px;" aria-label="의미 검색어" placeholder="예: 환각을 줄이는 방법" onkeydown="if(event.key==='Enter') runRagSearchOnly()"/>
-      <select id="ragCatFilter" class="btn" style="padding:0 10px;" aria-label="검색할 노트 분류">
-        <option value="">전체 분류</option>
-        <option value="lecture">강의·세미나</option>
-        <option value="coaching_in">코칭</option>
-        <option value="tutoring_out">수업 일지</option>
-        <option value="sales">세일즈</option>
-        <option value="meeting">미팅</option>
-        <option value="study">교재·PDF</option>
-      </select>
-      <button class="btn btn-primary" onclick="runRagSearchOnly()">관련 구절 찾기</button>
-      <button class="btn" onclick="runRagAsk()">근거로 답변하기</button>
-    </div>
-
-    <div id="ragResultsArea">
-      <div style="padding:36px 16px;text-align:center;color:var(--soft);background:var(--canvas);border-radius:12px;">
-        정확한 단어가 기억나지 않아도 관련 구절을 찾을 수 있습니다.
-      </div>
-    </div>`;
-}
-
 async function triggerRagReindex() {
-  try {
-    const r = await reqJson("/api/rag/reindex", { method: "POST", body: JSON.stringify({ limit: 0, force: false }) });
-    const res = await pollJob(r.job_id, "RAG 임베딩 인덱싱");
-    toast(`검색 데이터 갱신 완료 (${res.indexed_items}건)`);
-    if (state.nav === "rag") await renderRagView();
-  } catch (e) { toast("검색 데이터 갱신 실패. " + e.message, 5000); }
-}
-
-async function runRagSearchOnly() {
-  const q = document.getElementById("ragQueryInput").value.trim();
-  const cat = document.getElementById("ragCatFilter").value;
-  if (!q) return toast("검색어를 입력하세요");
-  const box = document.getElementById("ragResultsArea");
-  box.innerHTML = `<div style="padding:24px;color:var(--soft);">관련 구절 찾는 중…</div>`;
-  try {
-    const data = await reqJson("/api/rag/search", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: q, category: cat, top_k: 10 }),
-    });
-    renderRagPassages(box, "", data.hits || []);
-  } catch (e) {
-    box.innerHTML = `<div class="callout callout-warning">검색 오류: ${escapeHtml(e.message)}</div>`;
+  const r = await settingsJson("/api/rag/reindex", { method: "POST", body: JSON.stringify({ limit: 0, force: false }) });
+  const res = await pollJob(r.job_id, "검색 데이터 갱신", settingsJson);
+  if (res.errors?.length) {
+    return "일부 노트의 검색 데이터를 갱신하지 못했습니다.";
   }
-}
-
-async function runRagAsk() {
-  const q = document.getElementById("ragQueryInput").value.trim();
-  const cat = document.getElementById("ragCatFilter").value;
-  if (!q) return toast("질문을 입력하세요");
-  const box = document.getElementById("ragResultsArea");
-  box.innerHTML = `<div style="padding:24px;color:var(--soft);">관련 구절 검색 및 종합 답변 생성 중...</div>`;
-  try {
-    const data = await reqJson("/api/rag/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: q, category: cat, top_k: 8 }),
-    });
-    renderRagPassages(box, formatEditorialMarkdown(data.answer || ""), data.citations || [], data.model || "");
-  } catch (e) {
-    box.innerHTML = `<div class="callout callout-warning">질문 오류: ${escapeHtml(e.message)}</div>`;
-  }
-}
-
-function renderRagPassages(box, ansHtml, items, modelName = "") {
-  let html = "";
-  if (ansHtml) {
-    html += `
-      <div class="callout callout-summary" style="margin-bottom:24px;padding:18px 22px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span class="callout-title" style="margin:0;">근거를 바탕으로 한 답변</span>
-          ${modelName ? `<span style="font-size:13px;color:var(--soft);">${escapeHtml(modelName)}</span>` : ""}
-        </div>
-        <div class="md-body">${ansHtml}</div>
-      </div>`;
-  }
-  html += `<h2 style="font-size:var(--text-heading);margin:0 0 12px;color:var(--ink-strong);">근거 구절 (${items.length}건)</h2>`;
-  if (!items.length) {
-    html += `<p style="color:var(--soft);">일치하는 구절을 찾지 못했습니다.</p>`;
-  } else {
-    html += items.map((c, idx) => {
-      const num = c.num || (idx + 1);
-      const hint = c.section_hint || "";
-      const tsMatch = hint.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$/);
-      const secJump = tsMatch ? tsMatch[1] : "";
-      const simTxt = c.vec_score ? `유사도 ${(c.vec_score * 100).toFixed(0)}% · ${c.match_type}` : c.match_type;
-      return `
-        <div class="rag-hit-card">
-          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
-            <div>
-              <span style="color:var(--accent);font-weight:700;margin-right:6px;">[${num}]</span>
-              <a href="?id=${encodeURIComponent(c.item_id)}" onclick="jumpToRagHit('${escapeHtml(c.item_id)}','${escapeHtml(secJump)}');return false;" style="font-weight:650;color:var(--link);text-decoration:none;">
-                ${escapeHtml(c.title)}
-              </a>
-              <span style="font-size:13px;color:var(--soft);margin-left:8px;">${escapeHtml(CAT_NAMES[c.category] || c.category)}${hint ? ` · ${escapeHtml(hint)}` : ""}</span>
-            </div>
-            <span style="font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;">${escapeHtml((c.recorded_at || "").slice(0, 10))} · ${escapeHtml(simTxt)}</span>
-          </div>
-          <div style="font-size:14.5px;line-height:1.62;color:var(--ink);white-space:pre-wrap;">${escapeHtml((c.snippet || c.text || "").slice(0, 380))}</div>
-        </div>`;
-    }).join("");
-  }
-  box.innerHTML = html;
+  return `검색 데이터 갱신을 마쳤습니다. 현재 ${res.indexed_items}건을 검색할 수 있습니다.`;
 }
 
 async function jumpToRagHit(itemId, tsStr) {
@@ -2117,13 +2589,13 @@ async function jumpToRagHit(itemId, tsStr) {
 // Actions View
 async function renderActionsView() {
   const request = state.navigationRequest;
-  prepareWorkspaceMode("할 일 · 액션 허브");
+  prepareWorkspaceMode("액션");
   const card = document.getElementById("readerCard");
   const data = await reqJson("/api/actions");
   if (state.nav !== "actions" || request !== state.navigationRequest) return;
   const acts = data.actions || [];
   card.innerHTML = `
-    <h1 style="margin:0 0 6px;font-size:clamp(1.6rem,2.1vw,1.95rem);letter-spacing:-0.03em;color:var(--ink-strong);">전체 할 일 · 액션 허브</h1>
+    <h1 style="margin:0 0 6px;font-size:clamp(1.6rem,2.1vw,1.95rem);letter-spacing:-0.03em;color:var(--ink-strong);">액션</h1>
     <p style="font-size:13px;color:var(--soft);margin:0 0 20px;">노트에서 추출된 후속 과제를 체크하면 원본 Markdown과 Obsidian에도 즉시 반영됩니다.</p>` +
     (acts.length ? acts.map(a => `
       <div style="display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid var(--rule);">
@@ -2145,104 +2617,323 @@ async function toggleTodo(itemId, viewKey, text, done) {
   renderActionsView();
 }
 
-// Settings & Cumulative Glossary View
+// Settings
+const settingsSections = {
+  terms: {label: "용어", fields: {term: "용어", domain: "분야", context: "사용 맥락"}},
+  people: {label: "인물", fields: {name: "이름", role: "역할", org: "소속", aliases: "다른 이름", context: "관련 맥락"}},
+  organizations: {label: "조직·제품", fields: {name: "이름", category: "업종·유형", aliases: "다른 표기", context: "관련 맥락"}},
+  active_contexts: {label: "맥락", fields: {topic: "주제", who: "관련 인물", summary: "요약"}},
+  corrections: {label: "발음 교정", fields: {wrong: "잘못 인식되는 표현", right: "바른 표기"}},
+  templates: {label: "템플릿"},
+  search: {label: "검색·동기화"},
+};
+let activeSettings = "terms";
+let selectedGlossaryKey = null;
+let settingsLoad = 0;
+
+async function settingsJson(url, opts = {}) {
+  const readOnly = (opts.method || "GET") === "GET";
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      return await reqJson(url, {...opts, signal: controller.signal});
+    } catch (error) {
+      const network = error instanceof TypeError || error.name === "AbortError";
+      const temporary = network || [502, 503, 504].includes(error.status);
+      if (readOnly && temporary && !attempt) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        continue;
+      }
+      if (location.protocol === "file:") throw new Error("실행 중인 Notes Desk 주소에서 설정을 여세요.");
+      if (error.status === 401 || error.status === 403) throw new Error("설정에 접근할 권한이 없습니다. 접속 계정을 확인하세요.");
+      if (error.status === 404) throw new Error("설정 기능을 찾을 수 없습니다. 페이지를 새로고침해 주세요.");
+      if (temporary) {
+        if (!readOnly) throw new Error("서버 응답을 확인하지 못했습니다. 다시 실행하기 전에 설정을 새로고침해 주세요.");
+        if (error.hasServerMessage) throw new Error(error.message);
+        throw new Error(navigator.onLine
+          ? "Notes Desk에 연결하지 못했습니다. 연결을 확인하고 다시 시도해 주세요."
+          : "인터넷 연결을 확인하고 다시 시도해 주세요.");
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 function openSettings() {
   const modal = document.getElementById("settingsModal");
   if (!modal.open) modal.showModal();
-  return renderSettingsView();
+  return showSettingsSection(activeSettings);
 }
 
-async function renderSettingsView() {
+function settingsMessage(message, error = false) {
+  const status = document.getElementById("settingsStatus");
+  if (!status) return;
+  status.setAttribute("role", error ? "alert" : "status");
+  status.textContent = message;
+}
+
+async function showSettingsSection(section) {
+  const request = ++settingsLoad;
+  activeSettings = section;
+  document.getElementById("settingsNavigation").innerHTML = Object.entries(settingsSections).map(([key, def]) => `
+    <button type="button" data-settings="${key}" ${key === section ? 'aria-current="true"' : ""}>${def.label}</button>`).join("");
   const card = document.getElementById("settingsContent");
-  card.innerHTML = '<p role="status">설정 불러오는 중…</p>';
-  let gData, tData;
-  try {
-    [gData, tData] = await Promise.all([reqJson("/api/glossary"), reqJson("/api/templates")]);
-  } catch (e) {
-    card.innerHTML = `<p role="alert">${escapeHtml(e.message)}</p><button class="btn btn-sm" onclick="renderSettingsView()">다시 불러오기</button>`;
-    return;
+  card.scrollTop = 0;
+  if (section === "search") {
+    renderSearchSettings();
+    return refreshSearchStatus();
   }
-  state.glossary = gData.glossary;
-  state.templates = tData.templates;
-
-  const corrLines = Object.entries(state.glossary.local_corrections || {}).map(([k, v]) => `${k} -> ${v}`).join("\n");
-  const baseCorrPreview = Object.entries(state.glossary.base_corrections || {}).map(([k, v]) => `${k}→${v}`).join(", ");
-  const customList = Object.entries(state.templates.custom || {}).map(([k, v]) => `
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--canvas);border-radius:9px;margin-bottom:6px;">
-      <div><strong>${escapeHtml(v.name)}</strong> <span style="font-size:13px;color:var(--soft);">(${escapeHtml(k)})</span></div>
-      <button class="btn btn-sm" onclick="deleteCustomTpl('${escapeHtml(k)}')">삭제</button>
-    </div>`).join("");
-
-  card.innerHTML = `
-    <h3 style="margin:0 0 14px;font-size:var(--text-heading);color:var(--ink-strong);">누적 용어사전</h3>
-
-    <div class="panel-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-        <strong>자동 누적 엔티티 메모리 (${(state.glossary.learned?.learned_item_count || 0)}건 학습됨)</strong>
-        <button class="btn btn-primary btn-sm" onclick="triggerGlossaryLearn()">누적 노트에서 자동 학습</button>
-      </div>
-      <div id="learnedMemoryPreview" style="font-size:14px;line-height:1.68;color:var(--ink);"></div>
-    </div>
-
-    <div class="field">
-      <label>직접 추가 도메인 용어 (Whisper 프롬프트 우선 주입)</label>
-      <textarea id="glossTermsInput" rows="3">${escapeHtml((state.glossary.local_terms || []).join(", "))}</textarea>
-      <div style="font-size:13px;color:var(--soft);margin-top:4px;">기본 공용 용어 ${(state.glossary.base_terms || []).length}개 포함</div>
-    </div>
-
-    <div class="field">
-      <label>발음 오인식 치환표 (<code>오인식 -> 정답</code>)</label>
-      <textarea id="glossCorrInput" rows="5">${escapeHtml(corrLines)}</textarea>
-      <div style="font-size:13px;color:var(--soft);margin-top:4px;">기본 치환 예시: ${escapeHtml(baseCorrPreview)}</div>
-    </div>
-    <button class="btn btn-primary" onclick="saveGlossarySettings()">용어사전·치환표 저장</button>
-
-    <hr style="border:none;border-top:1px solid var(--rule);margin:28px 0;"/>
-    <h2 style="font-size:var(--text-heading);margin:0 0 14px;color:var(--ink-strong);">나만의 템플릿 빌더</h2>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-      <div class="field"><label>템플릿 ID (영문)</label><input id="ctKey" placeholder="예: linkedin_draft"/></div>
-      <div class="field"><label>템플릿 이름</label><input id="ctName" placeholder="예: 링크드인 글감 추출"/></div>
-    </div>
-    <div id="ctSections"></div>
-    <div style="display:flex;gap:8px;margin:10px 0 20px;">
-      <button class="btn btn-sm" onclick="addSectionRow()">+ 섹션 추가</button>
-      <button class="btn btn-primary btn-sm" onclick="saveCustomTemplate()">템플릿 저장</button>
-    </div>
-    <h3 style="margin:0 0 8px;">등록된 커스텀 템플릿</h3>
-    ${customList || `<p style="color:var(--soft);font-size:14px;">아직 등록된 커스텀 템플릿이 없습니다.</p>`}
-    <details style="margin-top:20px;">
-      <summary>의미 검색 관리</summary>
-      <button class="btn btn-sm" style="margin-top:8px;" onclick="triggerRagReindex()">검색 데이터 갱신</button>
-    </details>`;
-
-  renderLearnedMemoryPreview();
-  addSectionRow("핵심 인사이트", "bullet", "가장 임팩트 있는 주장과 근거 수치 3~5개 추출");
-  addSectionRow("실행 액션", "action", "바로 써먹을 수 있는 체크리스트");
+  card.innerHTML = '<p role="status">설정을 불러오는 중…</p>';
+  try {
+    if (section === "templates") {
+      const data = await settingsJson("/api/templates");
+      if (request !== settingsLoad) return;
+      state.templates = data.templates;
+      renderTemplateSettings();
+    } else {
+      const data = await settingsJson("/api/glossary");
+      if (request !== settingsLoad) return;
+      state.glossary = data.glossary;
+      renderGlossarySettings();
+    }
+  } catch (error) {
+    if (request !== settingsLoad) return;
+    card.innerHTML = `<p role="alert">${escapeHtml(error.message)}</p><button type="button" class="btn btn-sm" id="settingsRetry">다시 불러오기</button>`;
+    card.querySelector("#settingsRetry").onclick = () => showSettingsSection(section);
+  }
 }
 
-function renderLearnedMemoryPreview() {
-  const el = document.getElementById("learnedMemoryPreview");
-  if (!el) return;
-  const L = state.glossary.learned || {};
-  const ppl = (L.people || []).slice(0, 14).map(x => `${x.name}${x.org || x.role ? `(${[x.org, x.role].filter(Boolean).join("·")})` : ""}`);
-  const orgs = (L.organizations || []).slice(0, 14).map(x => x.name);
-  const ctxs = (L.active_contexts || []).slice(0, 5).map(x => `• <strong>${escapeHtml(x.topic)}</strong>: ${escapeHtml(x.summary)}`);
-  const corrs = Object.entries(L.corrections || {}).slice(0, 12).map(([k, v]) => `${k}→${v}`);
-  el.innerHTML = `
-    <div><strong>인물·역할 (${(L.people || []).length}):</strong> ${escapeHtml(ppl.join(", ") || "학습 전")}</div>
-    <div><strong>상호·제품 (${(L.organizations || []).length}):</strong> ${escapeHtml(orgs.join(", ") || "없음")}</div>
-    <div><strong>학습 어휘 (${(L.terms || []).length}):</strong> ${escapeHtml((L.terms || []).slice(0, 16).map(x => x.term).join(", ") || "없음")}</div>
-    <div><strong>자동 교정 (${Object.keys(L.corrections || {}).length}):</strong> ${escapeHtml(corrs.join(", ") || "없음")}</div>
-    ${ctxs.length ? `<div style="margin-top:8px;"><strong>진행 중 컨텍스트:</strong><br/>${ctxs.join("<br/>")}</div>` : ""}`;
+document.getElementById("settingsNavigation").addEventListener("click", event => {
+  const button = event.target.closest("[data-settings]");
+  if (!button || button.dataset.settings === activeSettings) return;
+  selectedGlossaryKey = null;
+  showSettingsSection(button.dataset.settings);
+  document.querySelector(`[data-settings="${activeSettings}"]`).focus();
+});
+
+function glossaryRows() {
+  return state.glossary.settings?.[activeSettings] || [];
+}
+
+function renderGlossarySettings() {
+  const card = document.getElementById("settingsContent");
+  const def = settingsSections[activeSettings];
+  const rows = glossaryRows();
+  if (selectedGlossaryKey !== "" && !rows.some(row => row.key === selectedGlossaryKey)) {
+    selectedGlossaryKey = rows.find(row => !row.hidden)?.key ?? "";
+  }
+  card.innerHTML = `
+    <h3>${def.label}</h3>
+    <p class="settings-note">편집한 내용은 개인 사전에 저장되고 새 전사와 정제에 반영됩니다.</p>
+    <div class="settings-toolbar">
+      <input type="search" id="glossaryFilter" placeholder="${def.label} 찾기" aria-label="${def.label} 찾기"/>
+      <button type="button" class="btn btn-sm" id="glossaryNew">+ 항목 추가</button>
+    </div>
+    <div class="settings-list" id="glossaryList" aria-label="${def.label} 목록"></div>
+    <div class="settings-entry" id="glossaryEntry"></div>
+    <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>`;
+  const filter = card.querySelector("#glossaryFilter");
+  filter.oninput = renderGlossaryList;
+  card.querySelector("#glossaryNew").onclick = () => selectGlossaryEntry("");
+  card.querySelector("#glossaryList").onclick = event => {
+    const button = event.target.closest("[data-glossary-key]");
+    if (button) selectGlossaryEntry(button.dataset.glossaryKey);
+  };
+  renderGlossaryList();
+  renderGlossaryEntry();
+}
+
+function renderGlossaryList() {
+  const {fields} = settingsSections[activeSettings];
+  const labelField = Object.keys(fields)[0];
+  const filter = document.getElementById("glossaryFilter").value.trim().toLocaleLowerCase();
+  const rows = glossaryRows().filter(row => Object.keys(fields).some(field => String(row[field] ?? "").toLocaleLowerCase().includes(filter)));
+  document.getElementById("glossaryList").innerHTML = rows.length ? rows.map(row => {
+    const source = row.hidden ? "숨김" : (row.customized || row.source === "local" ? "개인 사전" : row.source === "learned" ? "자동 학습" : "기본");
+    const title = activeSettings === "corrections" ? `${row.wrong} → ${row.right}` : row[labelField];
+    return `<button type="button" data-glossary-key="${escapeHtml(row.key)}" aria-pressed="${row.key === selectedGlossaryKey}">
+      <span>${escapeHtml(title)}</span><small>${source}</small></button>`;
+  }).join("") : '<div class="settings-note">표시할 항목이 없습니다.</div>';
+}
+
+function selectGlossaryEntry(key) {
+  selectedGlossaryKey = key;
+  document.querySelectorAll("[data-glossary-key]").forEach(button => {
+    button.setAttribute("aria-pressed", button.dataset.glossaryKey === key);
+  });
+  renderGlossaryEntry();
+  settingsMessage("");
+  if (!key) document.querySelector("#glossaryEntry input")?.focus();
+}
+
+function renderGlossaryEntry() {
+  const area = document.getElementById("glossaryEntry");
+  const {fields} = settingsSections[activeSettings];
+  const row = glossaryRows().find(entry => entry.key === selectedGlossaryKey);
+  const inputFields = Object.entries(fields);
+  area.innerHTML = `
+    <form id="glossaryEntryForm">
+      ${inputFields.map(([field, label], index) => {
+        const value = field === "aliases" ? (row?.aliases || []).join(", ") : (row?.[field] ?? "");
+        const id = `glossary-field-${field}`;
+        const required = !index || field === "right" ? " required" : "";
+        const input = ["context", "summary"].includes(field)
+          ? `<textarea id="${id}" name="${field}" rows="3" maxlength="2000">${escapeHtml(String(value))}</textarea>`
+          : `<input id="${id}" name="${field}" value="${escapeHtml(String(value))}" maxlength="${field === "aliases" ? 1000 : 240}"${required}${field === "aliases" ? ' placeholder="쉼표로 구분"' : ""}/>`;
+        return `<div class="field"><label for="${id}">${label}</label>${input}</div>`;
+      }).join("")}
+      <div class="settings-entry-actions">
+        <button type="submit" class="btn btn-primary btn-sm">저장</button>
+        ${row && row.source !== "custom" ? `<button type="button" class="btn btn-sm" data-entry-action="${row.hidden ? "restore" : "hide"}">${row.hidden ? "다시 사용" : "숨기기"}</button>` : ""}
+        ${row?.customized ? `<button type="button" class="btn btn-sm" data-entry-action="reset">${row.source === "custom" ? "삭제" : "편집 초기화"}</button>` : ""}
+      </div>
+    </form>`;
+  const form = area.querySelector("form");
+  form.onsubmit = event => {
+    event.preventDefault();
+    const changes = {};
+    for (const [field, value] of new FormData(form)) {
+      const after = field === "aliases" ? value.split(",").map(alias => alias.trim()).filter(Boolean) : value.trim();
+      const before = row?.[field] ?? (field === "aliases" ? [] : "");
+      if (JSON.stringify(after) !== JSON.stringify(before)) changes[field] = after;
+    }
+    if (Object.keys(changes).length) saveGlossaryEntry(form, "save", changes);
+  };
+  form.querySelectorAll("[data-entry-action]").forEach(button => {
+    button.onclick = () => saveGlossaryEntry(form, button.dataset.entryAction);
+  });
+}
+
+async function saveGlossaryEntry(form, action, changes = {}) {
+  const section = activeSettings;
+  const key = selectedGlossaryKey;
+  const request = settingsLoad;
+  const controls = [...form.elements];
+  controls.forEach(control => { control.disabled = true; });
+  settingsMessage("저장 중…");
+  try {
+    const data = await settingsJson(`/api/glossary/sections/${section}`, {
+      method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({key, action, values: changes}),
+    });
+    if (request !== settingsLoad) return;
+    state.glossary = data.glossary;
+    if (selectedGlossaryKey !== key) {
+      renderGlossaryList();
+      return;
+    }
+    selectedGlossaryKey = data.key;
+    const filter = document.getElementById("glossaryFilter").value;
+    renderGlossarySettings();
+    document.getElementById("glossaryFilter").value = filter;
+    renderGlossaryList();
+    settingsMessage("변경 사항을 저장했습니다.");
+  } catch (error) {
+    if (request === settingsLoad) settingsMessage(error.message, true);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+  }
+}
+
+function renderTemplateSettings(editKey = "") {
+  const card = document.getElementById("settingsContent");
+  const templates = Object.entries(state.templates.custom || {});
+  const template = editKey ? state.templates.custom[editKey] : null;
+  card.innerHTML = `
+    <h3>맞춤 템플릿</h3>
+    <div class="settings-template-fields">
+      <div class="field"><label for="ctKey">템플릿 ID</label><input id="ctKey" value="${escapeHtml(editKey)}" ${template ? "readonly" : 'placeholder="예: meeting_brief"'}/></div>
+      <div class="field"><label for="ctName">템플릿 이름</label><input id="ctName" value="${escapeHtml(template?.name || "")}" placeholder="예: 회의 한눈에 보기"/></div>
+    </div>
+    ${template ? `<div class="field"><label for="ctPrompt">작성 지시</label><textarea id="ctPrompt" rows="7">${escapeHtml(template.prompt || "")}</textarea></div>` : '<div id="ctSections"></div>'}
+    <div class="settings-toolbar">
+      ${template ? '<button type="button" class="btn btn-sm" onclick="renderTemplateSettings()">새 템플릿 만들기</button>' : '<button type="button" class="btn btn-sm" onclick="addSectionRow()">+ 섹션 추가</button>'}
+      <button type="button" class="btn btn-primary btn-sm" onclick="saveCustomTemplate()">템플릿 저장</button>
+    </div>
+    <h3>등록된 템플릿</h3>
+    ${templates.length ? templates.map(([key, entry]) => `
+      <div class="settings-toolbar"><strong>${escapeHtml(entry.name)}</strong>
+      <button type="button" class="btn btn-sm" data-template-edit="${escapeHtml(key)}">편집</button>
+      <button type="button" class="btn btn-sm" data-template-delete="${escapeHtml(key)}">삭제</button></div>`).join("") : '<p class="settings-note">등록된 템플릿이 없습니다.</p>'}
+    <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>`;
+  card.querySelectorAll("[data-template-delete]").forEach(button => {
+    button.onclick = () => deleteCustomTpl(button.dataset.templateDelete);
+  });
+  card.querySelectorAll("[data-template-edit]").forEach(button => {
+    button.onclick = () => renderTemplateSettings(button.dataset.templateEdit);
+  });
+  if (!template) {
+    addSectionRow("핵심 인사이트", "bullet");
+    addSectionRow("실행 액션", "action");
+  }
+}
+
+function renderSearchSettings() {
+  const card = document.getElementById("settingsContent");
+  card.innerHTML = `
+    <h3>구간검색 관리</h3>
+    <div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
+    <div class="settings-toolbar">
+      <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
+    </div>
+    <h3>Obsidian 동기화</h3>
+    <p class="settings-note">볼트의 새 문서와 전사본을 노트 목록으로 가져옵니다.</p>
+    <div class="settings-toolbar">
+      <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)">Obsidian 볼트 동기화</button>
+    </div>
+    <h3>사전 자동 학습</h3>
+    <p class="settings-note">누적 노트에서 새 용어, 인물, 조직과 맥락을 학습합니다.</p>
+    <div class="settings-toolbar">
+      <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)">누적 노트에서 자동 학습</button>
+    </div>
+    <p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>`;
+}
+
+async function refreshSearchStatus() {
+  const target = document.getElementById("settingsSearchStatus");
+  if (!target) return;
+  const request = settingsLoad;
+  target.textContent = "검색 상태 확인 중…";
+  try {
+    const status = await settingsJson("/api/rag/status");
+    if (request !== settingsLoad) return;
+    target.textContent = `색인 ${status.indexed_items} / ${status.total_items}개 노트 · ${status.total_chunks}개 구간`;
+  } catch (error) {
+    if (request !== settingsLoad) return;
+    const message = document.createElement("p");
+    message.textContent = error.message;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn btn-sm";
+    retry.textContent = "검색 상태 다시 불러오기";
+    retry.onclick = refreshSearchStatus;
+    target.replaceChildren(message, retry);
+  }
+}
+
+async function runSettingsTask(button, task) {
+  const request = settingsLoad;
+  button.disabled = true;
+  settingsMessage("작업 중…");
+  try {
+    const message = await task();
+    if (request !== settingsLoad) return;
+    settingsMessage(message);
+    if (task === triggerRagReindex) await refreshSearchStatus();
+  } catch (error) {
+    if (request === settingsLoad) settingsMessage(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function triggerGlossaryLearn() {
-  try {
-    const r = await reqJson("/api/glossary/learn", { method: "POST", body: JSON.stringify({ limit: 30, force: false }) });
-    const res = await pollJob(r.job_id, "누적 노트 어휘 자동 학습");
-    toast(`학습 완료 (${res.processed}건 · 인물 ${res.people} / 상호 ${res.organizations} / 어휘 ${res.terms})`);
-    renderSettingsView();
-  } catch (e) { toast("자동 학습 오류: " + e.message, 5000); }
+  const r = await settingsJson("/api/glossary/learn", {method: "POST", body: JSON.stringify({limit: 30, force: false})});
+  const res = await pollJob(r.job_id, "사전 자동 학습", settingsJson);
+  return `${res.processed}건에서 사전 항목을 학습했습니다.`;
 }
 
 function addSectionRow(title = "", style = "bullet", desc = "") {
@@ -2265,55 +2956,97 @@ function addSectionRow(title = "", style = "bullet", desc = "") {
   wrap.appendChild(row);
 }
 
-async function saveGlossarySettings() {
-  const terms = document.getElementById("glossTermsInput").value.split(/[,\n]+/).map(s => s.trim()).filter(Boolean);
-  const corr = {};
-  for (const ln of document.getElementById("glossCorrInput").value.split("\n")) {
-    if (ln.includes("->")) {
-      const [k, v] = ln.split("->", 2);
-      if (k.trim() && v.trim()) corr[k.trim()] = v.trim();
-    }
-  }
-  await reqJson("/api/glossary", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ terms, corrections: corr }),
-  });
-  toast("용어사전·치환표 저장 완료");
-}
-
 async function saveCustomTemplate() {
   const key = document.getElementById("ctKey").value.trim();
   const name = document.getElementById("ctName").value.trim();
+  const editor = document.getElementById("ctPrompt");
+  const current = editor ? state.templates.custom[key] : null;
+  if (!/^[a-z0-9_-]+$/.test(key) || !name) return settingsMessage("영문 소문자·숫자로 된 ID와 이름을 입력하세요.", true);
+  if (!current && Object.values(state.templates).some(group => Object.hasOwn(group, key))) {
+    return settingsMessage("이미 사용 중인 템플릿 ID입니다.", true);
+  }
   const rows = Array.from(document.querySelectorAll(".ct-sec-row"));
-  const sections = rows.map(r => {
+  const sections = rows.flatMap(r => {
     const ins = r.querySelectorAll("input, select");
-    return `## ${ins[0].value.trim()} (${ins[1].value})\n- 지시: ${ins[2].value.trim()}`;
+    return ins[0].value.trim() ? [`## ${ins[0].value.trim()} (${ins[1].value})\n- 지시: ${ins[2].value.trim()}`] : [];
   }).join("\n\n");
-  const prompt = `제공된 자료를 바탕으로 아래 지정된 섹션 순서와 형식대로 한국어 노트를 작성하라. 모든 핵심 포인트는 **키워드**: 설명 형태로 쓰라.\n\n${sections}`;
-  await reqJson("/api/templates", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key, name, icon: "", description: name, prompt }),
-  });
-  toast("커스텀 템플릿 저장 완료");
-  renderSettingsView();
+  const prompt = editor ? editor.value.trim() : (sections && `제공된 자료를 바탕으로 아래 지정된 섹션 순서와 형식대로 한국어 노트를 작성하라.\n\n${sections}`);
+  if (!prompt) return settingsMessage("작성 지시나 섹션을 입력하세요.", true);
+  const request = settingsLoad;
+  try {
+    const {template} = await settingsJson("/api/templates", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({key, name, icon: current?.icon || "", description: current?.description || name, target: current?.target || "both", prompt}),
+    });
+    state.templates.custom[template.key] = template;
+    if (request === settingsLoad) {
+      renderTemplateSettings(template.key);
+      settingsMessage("템플릿을 저장했습니다.");
+    }
+  } catch (error) {
+    if (request === settingsLoad) settingsMessage(error.message, true);
+  }
 }
 
 async function deleteCustomTpl(key) {
-  await reqJson(`/api/templates/${encodeURIComponent(key)}`, { method: "DELETE" });
-  toast("삭제됨");
-  renderSettingsView();
+  const request = settingsLoad;
+  try {
+    await settingsJson(`/api/templates/${encodeURIComponent(key)}`, { method: "DELETE" });
+    delete state.templates.custom[key];
+    if (request === settingsLoad) {
+      renderTemplateSettings();
+      settingsMessage("템플릿을 삭제했습니다.");
+    }
+  } catch (error) {
+    if (request === settingsLoad) settingsMessage(error.message, true);
+  }
 }
 
 // Ingest Modal
-function openIngestModal() { document.getElementById("ingestModal").classList.add("show"); }
-function closeIngestModal() { document.getElementById("ingestModal").classList.remove("show"); }
+const ingest = document.getElementById("ingestModal");
+let ingestSource = "file";
+let ingestFile = null;
 
+function updateIngestControls() {
+  const isFile = ingestSource === "file";
+  const url = document.getElementById("ingestUrl");
+  for (const button of ingest.querySelectorAll("[data-source]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.source === ingestSource));
+  }
+  document.getElementById("ingestFileField").hidden = !isFile;
+  document.getElementById("ingestUrlField").hidden = isFile;
+  url.disabled = isFile;
+  document.getElementById("ingestFileName").textContent = ingestFile?.name || "파일 선택 또는 끌어놓기";
+  document.getElementById("ingestSubmit").disabled = isFile ? !ingestFile : !url.value.trim();
+  const generate = document.getElementById("ingestGenerateNotes").checked;
+  document.getElementById("ingestDifficultyField").hidden = !generate;
+  document.getElementById("ingestDiff").disabled = !generate;
+}
+function openIngestModal() { updateIngestControls(); if (!ingest.open) ingest.showModal(); }
+function closeIngestModal() { ingest.close(); }
+for (const button of ingest.querySelectorAll("[data-source]")) {
+  button.onclick = () => { ingestSource = button.dataset.source; updateIngestControls(); };
+}
+document.getElementById("ingestUrl").addEventListener("input", updateIngestControls);
+document.getElementById("ingestGenerateNotes").addEventListener("change", updateIngestControls);
+document.getElementById("fileInput").addEventListener("change", e => {
+  ingestFile = e.target.files[0] || null;
+  updateIngestControls();
+});
+document.getElementById("ingestForm").addEventListener("submit", e => {
+  e.preventDefault();
+  if (ingestSource === "url") submitUrlIngest();
+  else if (ingestFile) uploadFile(ingestFile);
+});
 const dz = document.getElementById("dropZone");
 dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
 dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
 dz.addEventListener("drop", e => {
   e.preventDefault(); dz.classList.remove("drag");
-  if (e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files[0]) {
+    ingestFile = e.dataTransfer.files[0];
+    updateIngestControls();
+  }
 });
 
 async function submitUrlIngest() {
@@ -2395,16 +3128,16 @@ function escapeHtml(s) {
   const params = new URLSearchParams(location.search);
   const nav = params.get("nav");
   const id = params.get("id");
-  const selectedNav = ["study", "rag", "actions"].includes(nav) ? nav : "transcript";
-  const workspace = switchNav(selectedNav, id);
+  const selectedNav = nav === "actions" ? "actions" : ["study", "materials"].includes(nav) ? "study" : "transcript";
+  const workspace = switchNav(selectedNav, id, null, !nav && !id);
+  if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
   if (nav === "settings") openSettings();
   try {
-    const { templates } = await reqJson("/api/templates");
+    const { templates } = await settingsJson("/api/templates");
     state.templates = templates;
     await workspace;
     if (state.detail) {
       renderViewTabs();
-      populateTemplateDropdown();
     }
   } catch (e) {
     toast(`템플릿을 불러오지 못했습니다. ${e.message}`, 6000);

@@ -1,0 +1,95 @@
+@page {
+  size: A4;
+  margin: 17mm 17mm 20mm;
+  @bottom-left {
+    content: "NOTES DESK";
+    font: 8pt sans-serif;
+    color: #64645b;
+  }
+  @bottom-right {
+    content: counter(page) " / " counter(pages);
+    font: 8pt sans-serif;
+    color: #64645b;
+  }
+}
+
+* { box-sizing: border-box; }
+html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+body {
+  margin: 0;
+  font: 10.75pt/1.72 "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  color: #24241f;
+  background: #fff;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+header, h1, h2, h3, h4, h5, h6, caption, .callout-title, .qa-question { break-after: avoid; }
+header {
+  padding: 0 0 7mm;
+  border-bottom: 1px solid #b4ad9e;
+  margin-bottom: 8mm;
+}
+header .category {
+  margin: 0 0 2mm;
+  color: #77502f;
+  font-size: 9pt;
+  font-weight: 700;
+}
+header h1 { font-size: 25pt; line-height: 1.27; letter-spacing: -.025em; margin: 0; }
+header .meta { margin: 3mm 0 0; color: #64645b; font-size: 9pt; }
+main h1, h2, h3, h4, h5, h6 { line-height: 1.36; margin: 6mm 0 2mm; }
+main h1, h2 { color: #22231e; font-size: 15pt; }
+h2 { padding-top: 3mm; border-top: 1px solid #dedbd1; }
+main > :first-child { margin-top: 0; }
+main > h2:first-child { padding-top: 0; border-top: 0; }
+h3 { color: #384d43; font-size: 12pt; }
+h4, h5, h6 { color: #384d43; font-size: 11pt; }
+p, ul, ol, blockquote { margin: 0 0 3mm; orphans: 3; widows: 3; }
+ul, ol { padding-inline-start: 5mm; }
+li { margin-bottom: 1mm; }
+li.todo { list-style: none; margin-inline-start: -4mm; }
+hr { margin: 5mm 0; border: 0; border-top: 1px solid #dedbd1; }
+blockquote, .callout {
+  margin: 3mm 0;
+  padding: 2.5mm 4mm;
+  border-inline-start: 2px solid #838b76;
+  background: #f5f5ef;
+}
+.callout-summary { border-color: #a27443; background: #f8f3ea; }
+.callout-tip { border-color: #58715f; background: #eef4ef; }
+.callout-warning { border-color: #9d552f; background: #fbf1ea; }
+.callout-title { display: block; margin-bottom: 1mm; font-weight: 700; font-size: 9.5pt; }
+pre, code { font-family: "Noto Sans Mono CJK KR", Menlo, Consolas, monospace; font-size: 8.75pt; }
+code { padding: 0 .8mm; background: #f2f1ec; }
+pre {
+  margin: 3mm 0;
+  padding: 3mm;
+  border: 1px solid #dedbd1;
+  background: #f7f7f4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+pre code { padding: 0; background: transparent; }
+table {
+  width: 100%;
+  margin: 3mm 0 4mm;
+  border-collapse: collapse;
+  font-size: 9.5pt;
+  line-height: 1.55;
+}
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { padding: 1.7mm 2.4mm; border: 1px solid #dedbd1; vertical-align: top; text-align: left; }
+th { background: #eeeee6; }
+.ts-badge { color: #77502f; font-size: 9pt; font-weight: 700; font-variant-numeric: tabular-nums; }
+figure { margin: 4mm 0; break-inside: avoid; }
+figure img { display: block; max-width: 100%; max-height: 205mm; width: auto; height: auto; margin-inline: auto; }
+.mermaid-render-area { position: absolute; left: -10000px; top: 0; }
+.supplemental-visual { padding: 3mm; border: 1px solid #dedbd1; }
+figcaption { color: #64645b; font-size: 8.75pt; margin-top: 2mm; text-align: center; }
+.diagram-error { padding: 3mm; color: #834b2c; border: 1px solid #dfc9b9; font-size: 9pt; }
+.print-quiz { padding: 2mm 4mm; margin: 3mm 0; border: 1px solid #dedbd1; background: #f7f7f4; }
+.print-quiz h4 { margin-top: 0; }
+.qa-card + .qa-card { margin-top: 4mm; }
+.qa-question { font-weight: 700; color: #384d43; margin-bottom: 1mm; }

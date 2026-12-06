@@ -16,11 +16,16 @@ export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
 NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 ```
 
-Open `http://127.0.0.1:8767/notes`. Select **+ 추가** and upload a Markdown or TXT file. Open it from the library or find a phrase using keyword search. These operations need no API credentials. The category menu sits beside the search box. Choose **의미 검색** for passages or use **AI 튜터** in the lower-right corner to ask about a note or the library. Open **설정** to manage the glossary and templates. Select **AI 교재도 생성** when you want generated study notes. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
+Open `http://127.0.0.1:8767/notes`. Select **+ 추가** and upload a Markdown or TXT file. Click **가져오기** and open the document in **자료**. Recordings appear in **전사**. Both lists support title and content search without API credentials. Open **액션** to view tasks. The round **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates. Select **AI 교재도 생성** when you want generated study notes. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
 
 For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
 
 Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
+
+
+### Create a note view or diagram
+
+Open a note and choose **템플릿 추가 생성** to select a template, or **도해 생성** for a standalone SVG. Choose a system diagram, flowchart, layer stack, timeline, swimlane, before-and-after comparison, concept tree, feedback loop or quadrant. The generator uses the project’s `.diagram-design` palette and reads matching references from a Hermes `diagram-design` skill when installed. Set `NOTES_DESK_DIAGRAM_SKILL_DIR` in the engine environment for a custom skill location. **도구 → PDF 내보내기** prints the active view with a bundled Mermaid renderer. Audio plays in **원본**. Timestamp links open that view at the selected position.
 
 ## Install on an existing Hermes Docker host
 
@@ -50,7 +55,11 @@ If a previously populated install shows zero notes, check the mount printed by `
 
 ### Optional AI and embeddings
 
-For AI generation and the tutor, configure `LLM_BASE_URL`, `LLM_API_KEY`, and your provider's model names using [`.env.example`](./.env.example). Keep credentials in the data root's private `.env`. Export endpoint and model variables before launching locally, or set them in the Hermes container environment. For semantic indexing configure `GEMINI_API_KEY` or an OpenAI-compatible embedding model and provider credentials. Open **설정**, expand **의미 검색 관리**, and select **검색 데이터 갱신** after setup. Cross-note Q&A also uses the LLM.
+For AI generation and the tutor, configure `LLM_BASE_URL`, `LLM_API_KEY`, and your provider's model names using [`.env.example`](./.env.example). Keep credentials in the data root's private `.env`. Export endpoint and model variables before launching locally, or set them in the Hermes container environment. For semantic indexing configure `GEMINI_API_KEY` or an OpenAI-compatible embedding model and provider credentials. Open **설정**, choose **검색·동기화**, and select **검색 데이터 갱신** for a manual refresh. Cross-note Q&A also uses the LLM.
+
+On Hermes, the installer enables `notes-desk-rag-retry.timer`. It checks for notes with missing embeddings 5 minutes after activation, then 15 minutes after each run. Each run attempts up to four eligible notes. Provider rate limits can defer the next attempt. Use the manual refresh to embed study materials imported as source only. Use `systemctl list-timers notes-desk-rag-retry.timer` to check the schedule and `sudo journalctl -u notes-desk-rag-retry.service -n 20 --no-pager` to see results.
+
+For a standalone deployment, schedule `python notes_engine.py retry-rag --limit 4` every 15 minutes with cron or your service manager. Use the app's Python environment, `NOTES_DESK_DATA_DIR`, and embedding provider settings. For a custom Hermes state directory, pass its absolute host path as `NOTES_DESK_STATE_DIR` to both installer commands. The installer maps it into the container for the retry service.
 
 ### Optional Plaud connection
 

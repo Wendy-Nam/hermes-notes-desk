@@ -76,7 +76,7 @@ components:
 
 Notes Desk pairs high-legibility Korean long-form editorial typography with frosted translucent surfaces floating calmly over a quiet warm-neutral stone canvas (`#F7F7F5`). Designed for deep study, lecture review, and transcript reading without visual fatigue.
 
-- **Library and search**: Recordings and imported study materials share a searchable library. A link to a note opens that document directly.
+- **Library and search**: The sidebar shows `전사` for recordings, `자료` for imported materials, and `액션` for tasks. Title and content search sits above each library list. The recording list also has a compact category selector. Passage search and cited Q&A share the floating tutor. A link to a note opens that document directly.
 - **Settings**: Open glossary and custom-template controls in a modal so the current note stays in place.
 - **Tonal Layering Over Border Cages**: Separate zones through subtle value shifts (`#F1F1EE` sidebar → `#F7F7F5` canvas → `#FFFFFF` paper) rather than heavy nested borders.
 - **Frosted Controls**: Sticky viewbars, audio transport, context popovers, dropdown menus, and modals use `rgba(255, 255, 255, 0.80)` with `backdrop-filter: blur(18px) saturate(140%)`.
@@ -90,7 +90,7 @@ Notes Desk pairs high-legibility Korean long-form editorial typography with fros
 ## 3. Restraint Rules
 
 - **Zero Emoji Noise in UI Chrome**: All navigation tabs, toolbar buttons, category filters, and action triggers use crisp `16px` monochrome stroke SVG icons.
-- **Reading controls**: Keep view tabs, source comparison and document tools near the note. Place the chat launcher in the lower-right corner. Chat offers questions about the current note or the library.
+- **Reading controls**: Keep view tabs, source comparison and document tools near the note. Place a round chat launcher at least 56px wide in the lower-right corner. Chat offers questions about the current note or the library.
 - **Plain Typographic Metadata**: Document cards and list items use plain middot-separated metadata (`코칭 · 12-01 · 37분`) without decorative colored capsule tags.
 
 ## 4. Motion & Accessibility

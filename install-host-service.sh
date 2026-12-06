@@ -26,7 +26,7 @@ BASE_PATH="${NOTES_DESK_BASE_PATH:-/notes}"
 BASE_PATH="${BASE_PATH%/}"
 PORT="${NOTES_DESK_PORT:-8767}"
 ALLOWLIST="${NOTES_DESK_ALLOWED_LOGINS_FILE:-/var/lib/notes-desk/allowed_logins.txt}"
-UNIT_PATH=/etc/systemd/system/notes-desk.service
+UNIT_DIR=/etc/systemd/system
 DOCKER_SOCKET=/var/run/docker.sock
 DOCKER_CONFIG_DIR=/var/lib/notes-desk
 
@@ -59,10 +59,12 @@ esac
 APP_DIR="${NOTES_DESK_HOST_APP_DIR:-$DATA_DIR/$APP_RELATIVE}"
 [[ $APP_DIR == "$DATA_DIR/$APP_RELATIVE" || $APP_DIR -ef $DATA_DIR/$APP_RELATIVE ]] ||
   fail "The host app directory must match the container app mount at $DATA_DIR/$APP_RELATIVE."
+STATE_DIR="${NOTES_DESK_STATE_DIR:-$DATA_DIR/state/notes-desk}"
 
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
-  doc_ingest.py glossary.example.yaml index.html install-host-service.sh notes_engine.py
+  diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
+  assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_engine.py
   persona.example.yaml requirements.txt scripts/plaud_sync.py server.py
   skills/study-tutor/SKILL.md templates.yaml
 )
@@ -79,22 +81,24 @@ fi
 DATA_ROOT=$(realpath -e -- "$DATA_DIR")
 [[ $(realpath -m -- "$APP_DIR") == "$DATA_ROOT/$APP_RELATIVE" ]] ||
   fail "The application directory must remain at $DATA_ROOT/$APP_RELATIVE."
-for path in "$APP_DIR/scripts" "$APP_DIR/skills" "$APP_DIR/skills/study-tutor"; do
+for path in "$APP_DIR/assets" "$APP_DIR/scripts" "$APP_DIR/skills" "$APP_DIR/skills/study-tutor"; do
   [[ ! -L $path ]] || fail "Replace the application directory symlink at $path before installing."
 done
 
 # The values below are inserted in quoted systemd unit settings.
-for path in "$APP_DIR" "$DATA_DIR" "$CONTAINER_DATA_DIR" "$CONTAINER_APP_DIR" "$ALLOWLIST"; do
+for path in "$APP_DIR" "$DATA_DIR" "$CONTAINER_DATA_DIR" "$CONTAINER_APP_DIR" "$STATE_DIR" "$ALLOWLIST"; do
   [[ $path == /* && $path != *['"\$%']* && $path != *[[:cntrl:]]* ]] ||
     fail "Use absolute service paths without shell or systemd metacharacters."
 done
+STATE_ROOT=$(realpath -m -- "$STATE_DIR")
+[[ $STATE_ROOT == "$DATA_ROOT/"* ]] || fail "NOTES_DESK_STATE_DIR must be inside the host data mount."
+CONTAINER_STATE_DIR="$CONTAINER_DATA_DIR/${STATE_ROOT#"$DATA_ROOT"/}"
 
 SERVICE_UID=$(stat -Lc %u -- "$DATA_DIR")
 SERVICE_GID=$(stat -Lc %g -- "$DATA_DIR")
 DOCKER_GID=$(stat -Lc %g -- "$DOCKER_SOCKET")
 [[ $SERVICE_UID != 0 ]] || fail "The host data mount must be owned by the non-root Hermes runtime user."
 RUN_AS_HERMES=(/usr/bin/setpriv --reuid="$SERVICE_UID" --regid="$SERVICE_GID" --groups="$DOCKER_GID")
-STATE_DIR="$DATA_DIR/state/notes-desk"
 for path in "$APP_DIR" "$DATA_DIR" "$STATE_DIR" "$STATE_DIR/index.db"; do
   if [[ -e $path ]] && ! "${RUN_AS_HERMES[@]}" test -w "$path"; then
     fail "Service UID $SERVICE_UID cannot write to $path."
@@ -119,7 +123,7 @@ fi
 
 if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then
   OWNER_ARGS=(-o "$SERVICE_UID" -g "$SERVICE_GID")
-  for dir in "$APP_DIR" "$APP_DIR/scripts" "$APP_DIR/skills" "$APP_DIR/skills/study-tutor"; do
+  for dir in "$APP_DIR" "$APP_DIR/assets" "$APP_DIR/scripts" "$APP_DIR/skills" "$APP_DIR/skills/study-tutor"; do
     [[ -d $dir ]] || install -d -m 0755 "${OWNER_ARGS[@]}" -- "$dir"
   done
   for file in "${RELEASE_FILES[@]}"; do
@@ -132,9 +136,9 @@ fi
   fail "Service UID $SERVICE_UID cannot read $APP_DIR/server.py."
 
 [[ -d $DOCKER_CONFIG_DIR ]] || install -d -m 0755 "$DOCKER_CONFIG_DIR"
-UNIT_TMP=$(mktemp /etc/systemd/system/.notes-desk.XXXXXX)
-trap 'rm -f -- "$UNIT_TMP"' EXIT
-cat > "$UNIT_TMP" <<UNIT
+UNIT_TMP=$(mktemp -d "$UNIT_DIR/.notes-desk.XXXXXX")
+trap 'find "$UNIT_TMP" -maxdepth 1 -type f -delete && rmdir -- "$UNIT_TMP"' EXIT
+cat > "$UNIT_TMP/notes-desk.service" <<UNIT
 [Unit]
 Description=Notes Desk
 After=network-online.target docker.service
@@ -150,6 +154,7 @@ Environment=NOTES_DESK_HOST=127.0.0.1
 Environment=NOTES_DESK_PORT=${PORT}
 Environment=NOTES_DESK_BASE_PATH=${BASE_PATH}
 Environment="NOTES_DESK_DATA_DIR=${DATA_DIR}"
+Environment="NOTES_DESK_STATE_DIR=${STATE_DIR}"
 Environment=NOTES_DESK_CONTAINER=${CONTAINER}
 Environment="NOTES_DESK_CONTAINER_DATA_DIR=${CONTAINER_DATA_DIR}"
 Environment="NOTES_DESK_CONTAINER_APP_DIR=${CONTAINER_APP_DIR}"
@@ -161,13 +166,38 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 UNIT
-chmod 0644 "$UNIT_TMP"
-mv -f -- "$UNIT_TMP" "$UNIT_PATH"
+cat > "$UNIT_TMP/notes-desk-rag-retry.service" <<UNIT
+[Unit]
+Description=Retry missing Notes Desk embeddings
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+Environment=DOCKER_CONFIG=${DOCKER_CONFIG_DIR}
+Environment="NOTES_DESK_STATE_DIR=${CONTAINER_STATE_DIR}"
+ExecStart=${RUN_AS_HERMES[*]} docker --host "unix://${DOCKER_SOCKET}" exec -u hermes -e "NOTES_DESK_DATA_DIR=${CONTAINER_DATA_DIR}" -e "NOTES_DESK_APP_DIR=${CONTAINER_APP_DIR}" -e NOTES_DESK_STATE_DIR ${CONTAINER} python3 -B "${CONTAINER_APP_DIR}/notes_engine.py" retry-rag --limit 4
+UNIT
+cat > "$UNIT_TMP/notes-desk-rag-retry.timer" <<'UNIT'
+[Unit]
+Description=Retry missing Notes Desk embeddings periodically
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=15min
+
+[Install]
+WantedBy=timers.target
+UNIT
+chmod 0644 "$UNIT_TMP"/*
+mv -f -- "$UNIT_TMP"/* "$UNIT_DIR/"
 
 systemctl daemon-reload
 systemctl enable notes-desk.service
 systemctl restart notes-desk.service
 systemctl is-active notes-desk.service
+systemctl enable --now notes-desk-rag-retry.timer
 
 if command -v tailscale >/dev/null; then
   tailscale serve --bg --set-path "$BASE_PATH" "http://127.0.0.1:$PORT"

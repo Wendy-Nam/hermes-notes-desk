@@ -11,7 +11,6 @@ import base64
 import concurrent.futures
 import math
 import hashlib
-import html as _html
 import json
 import os
 import re
@@ -21,14 +20,22 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+try:
+    import fcntl
+except ImportError:  # Standalone Python on Windows
+    fcntl = None
 
 KST = timezone(timedelta(hours=9))
 
@@ -126,6 +133,84 @@ def get_gemini_key() -> str:
 LEARNED_GLOSSARY_PATH = APP_DIR / "glossary.learned.yaml"
 EMBED_DIM = 768
 EMBED_MODEL_NAME = os.environ.get("NOTES_DESK_EMBED_MODEL", "gemini-embedding-001")
+GLOSSARY_FIELDS = {
+    "terms": ("term", "domain", "context"),
+    "people": ("name", "role", "org", "aliases", "context"),
+    "organizations": ("name", "category", "aliases", "context"),
+    "active_contexts": ("topic", "who", "summary"),
+    "corrections": ("wrong", "right"),
+}
+_GLOSSARY_WRITE_LOCK = threading.Lock()
+
+
+def _glossary_key(section: str, text: str) -> str:
+    return text.strip() if section == "corrections" else re.sub(r"\s+", " ", text).strip().casefold()
+
+
+def _local_glossary() -> dict[str, Any]:
+    path = APP_DIR / "glossary.local.yaml"
+    if not path.is_file():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError("개인 사전 파일의 형식을 확인하세요.")
+    return data
+
+
+@contextmanager
+def _glossary_write_lock():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with _GLOSSARY_WRITE_LOCK, (STATE_DIR / "glossary.lock").open("a") as lock:
+        if fcntl is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _write_local_glossary(data: dict[str, Any]) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=APP_DIR, delete=False) as stream:
+        path = Path(stream.name)
+        try:
+            stream.write("# Local private glossary overlay (gitignored)\n")
+            yaml.safe_dump(data, stream, allow_unicode=True, sort_keys=False)
+            stream.close()
+            path.replace(APP_DIR / "glossary.local.yaml")
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def _glossary_rows(base, local, base_corr, local_corr, learned, edits) -> dict[str, list[dict]]:
+    rows = {section: {} for section in GLOSSARY_FIELDS}
+
+    def record(section, entry, source):
+        key = _glossary_key(section, str(entry.get(GLOSSARY_FIELDS[section][0]) or ""))
+        if key:
+            current = rows[section].get(key, {})
+            rows[section][key] = {**current, **entry, "key": key, "source": source}
+
+    for term in base:
+        record("terms", {"term": term}, "base")
+    for section in ("terms", "people", "organizations", "active_contexts"):
+        for entry in learned[section]:
+            record(section, entry, "learned")
+    for term in local:
+        record("terms", {"term": term}, "local")
+    for corrections, source in ((base_corr, "base"), (learned["corrections"], "learned"), (local_corr, "local")):
+        for wrong, right in corrections.items():
+            record("corrections", {"wrong": wrong, "right": right}, source)
+
+    for section, entries in rows.items():
+        section_edits = edits.get(section)
+        if not isinstance(section_edits, dict):
+            continue
+        for key, edit in section_edits.items():
+            if not isinstance(edit, dict):
+                continue
+            fallback = edit.get("fallback")
+            entry = entries.get(key, {**(fallback if isinstance(fallback, dict) else {}), "key": key, "source": "custom"})
+            fields = {field: edit[field] for field in GLOSSARY_FIELDS[section] if field in edit}
+            if entry.get(GLOSSARY_FIELDS[section][0]) or fields.get(GLOSSARY_FIELDS[section][0]):
+                entries[key] = {**entry, **fields, "customized": True, "hidden": edit.get("hidden") is True}
+    return {section: list(entries.values()) for section, entries in rows.items()}
 
 
 def _empty_learned() -> dict[str, Any]:
@@ -188,15 +273,19 @@ def load_glossary() -> dict[str, Any]:
     local: list[str] = []
     base_corr: dict[str, str] = {}
     local_corr: dict[str, str] = {}
+    try:
+        local_glossary = _local_glossary()
+    except (ValueError, OSError, yaml.YAMLError):
+        local_glossary = {}
     for fname, bucket, cbucket in (
         ("glossary.example.yaml", base, base_corr),
         ("glossary.local.yaml", local, local_corr),
         ("glossary.yaml", local, local_corr),
     ):
         p = APP_DIR / fname
-        if p.is_file():
+        if p.is_file() or fname == "glossary.local.yaml":
             try:
-                data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                data = local_glossary if fname == "glossary.local.yaml" else yaml.safe_load(p.read_text(encoding="utf-8")) or {}
                 for t in data.get("terms") or []:
                     s = str(t).strip()
                     if s and s not in bucket:
@@ -210,69 +299,102 @@ def load_glossary() -> dict[str, Any]:
             except Exception:
                 pass
 
+    edits = local_glossary.get("settings_entries") or {}
     learned = load_learned_glossary()
-    learned_terms: list[str] = []
-    for p_ent in learned.get("people") or []:
-        nm = str(p_ent.get("name") or "").strip()
-        if nm and nm not in learned_terms:
-            learned_terms.append(nm)
-    for o_ent in learned.get("organizations") or []:
-        nm = str(o_ent.get("name") or "").strip()
-        if nm and nm not in learned_terms:
-            learned_terms.append(nm)
-    for t_ent in learned.get("terms") or []:
-        nm = str(t_ent.get("term") or "").strip()
-        if nm and nm not in learned_terms:
-            learned_terms.append(nm)
-    learned_corr = dict(learned.get("corrections") or {})
-
-    merged: list[str] = []
-    for t in base + local + learned_terms:
-        if t not in merged:
-            merged.append(t)
-    # Precedence: example < auto-learned < manual local overrides
-    merged_corr = {**base_corr, **learned_corr, **local_corr}
+    settings = _glossary_rows(base, local, base_corr, local_corr, learned, edits if isinstance(edits, dict) else {})
+    active = {section: [row for row in rows if not row.get("hidden")] for section, rows in settings.items()}
+    base_terms = [row["term"] for row in active["terms"] if row["source"] == "base" and not row.get("customized")]
+    local_terms = [row["term"] for row in active["terms"] if row["source"] in ("local", "custom") or row.get("customized")]
+    learned_rows = [row for row in active["terms"] if row["source"] != "base" or row.get("customized")]
+    learned_terms = [row["name"] for row in active["people"] + active["organizations"]] + [row["term"] for row in learned_rows]
+    merged_corr = {row["wrong"]: row["right"] for row in active["corrections"] if row.get("right")}
+    learned_corr = dict(learned["corrections"])
     return {
-        "terms": merged,
-        "base_terms": base,
-        "local_terms": local,
+        "terms": list(dict.fromkeys(base_terms + local_terms + learned_terms)),
+        "base_terms": base_terms,
+        "local_terms": local_terms,
         "learned_terms": learned_terms,
         "corrections": merged_corr,
         "base_corrections": base_corr,
         "local_corrections": local_corr,
         "learned_corrections": learned_corr,
+        "settings": settings,
         "learned": {
             "updated_at": learned.get("updated_at") or "",
             "learned_item_count": len(learned.get("learned_item_ids") or []),
-            "people": learned.get("people") or [],
-            "organizations": learned.get("organizations") or [],
-            "terms": learned.get("terms") or [],
-            "active_contexts": learned.get("active_contexts") or [],
+            "people": active["people"],
+            "organizations": active["organizations"],
+            "terms": learned_rows,
+            "active_contexts": active["active_contexts"],
             "corrections": learned_corr,
         },
     }
 
 
-def save_local_glossary(terms: list[str], corrections: dict[str, str] | None = None) -> dict[str, Any]:
-    clean: list[str] = []
-    for t in terms:
-        s = str(t).strip()
-        if s and s not in clean:
-            clean.append(s)
-    existing = load_glossary().get("local_corrections") or {}
-    clean_corr: dict[str, str] = {}
-    src_corr = existing if corrections is None else corrections
-    for k, v in src_corr.items():
-        ks, vs = str(k).strip(), str(v).strip()
-        if ks and vs:
-            clean_corr[ks] = vs
-    p = APP_DIR / "glossary.local.yaml"
-    p.write_text(
-        "# Local private glossary overlay (never pushed to open-source GitHub repo)\n"
-        + yaml.safe_dump({"terms": clean, "corrections": clean_corr}, allow_unicode=True, sort_keys=False),
-        encoding="utf-8",
-    )
-    return {"terms": clean, "corrections": clean_corr}
+def save_local_glossary(terms: list[str] | None, corrections: dict[str, str] | None = None) -> dict[str, Any]:
+    with _glossary_write_lock():
+        data = _local_glossary()
+        if terms is not None:
+            data["terms"] = list(dict.fromkeys(str(t).strip() for t in terms if str(t).strip()))
+        if corrections is not None:
+            data["corrections"] = {
+                str(k).strip(): str(v).strip() for k, v in corrections.items() if str(k).strip() and str(v).strip()
+            }
+        _write_local_glossary(data)
+        return {"terms": data.get("terms") or [], "corrections": data.get("corrections") or {}}
+
+
+def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> dict[str, Any]:
+    fields = GLOSSARY_FIELDS.get(section)
+    if not fields or action not in ("save", "hide", "restore", "reset"):
+        raise ValueError("사전 편집 항목을 확인하세요.")
+    if not isinstance(values, dict) or values.keys() - set(fields):
+        raise ValueError("사전 입력 필드를 확인하세요.")
+    cleaned = {}
+    for field, value in values.items():
+        if field == "aliases" and isinstance(value, list) and all(isinstance(v, str) for v in value):
+            cleaned[field] = list(dict.fromkeys(v.strip() for v in value if v.strip() and len(v.strip()) <= 160))[:20]
+        elif field != "aliases" and isinstance(value, str) and len(value.strip()) <= (2000 if field in ("summary", "context") else 240):
+            cleaned[field] = value.strip()
+        else:
+            raise ValueError("사전 입력 형식 또는 길이를 확인하세요.")
+
+    key_field = fields[0]
+    with _glossary_write_lock():
+        data = _local_glossary()
+        overlay = data.setdefault("settings_entries", {})
+        if not isinstance(overlay, dict) or not isinstance(overlay.setdefault(section, {}), dict):
+            raise ValueError("개인 사전 파일의 형식을 확인하세요.")
+        entries = overlay[section]
+        existing = {row["key"]: row for row in load_glossary()["settings"][section]}
+        if key and key not in existing:
+            raise ValueError("항목이 바뀌었습니다. 설정을 다시 불러오세요.")
+        if not key:
+            if action != "save":
+                raise ValueError("편집할 항목을 선택하세요.")
+            key = _glossary_key(section, cleaned.get(key_field, ""))
+            if not key:
+                raise ValueError("필수 항목을 입력하세요.")
+            if key in existing:
+                raise ValueError("같은 이름의 항목이 있습니다. 기존 항목을 편집하세요.")
+        current = existing.get(key, {})
+        changes = entries.get(key, {}).copy()
+        if current and "fallback" not in changes:
+            changes["fallback"] = {field: current[field] for field in fields if field in current}
+        if action == "save":
+            updated = {**current, **cleaned}
+            name = updated.get(key_field)
+            if not name or (section == "corrections" and (not updated.get("right") or updated["right"] == name)):
+                raise ValueError("필수 내용을 입력하고 발음 교정은 서로 다른 표현을 지정하세요.")
+            if any(row["key"] != key and _glossary_key(section, row[key_field]) == _glossary_key(section, name) for row in existing.values()):
+                raise ValueError("같은 이름의 항목이 있습니다.")
+            entries[key] = {**changes, **cleaned, "hidden": False}
+        elif action == "reset":
+            entries.pop(key, None)
+        else:
+            entries[key] = {**changes, "hidden": action == "hide"}
+        _write_local_glossary(data)
+        return {"key": key, "glossary": load_glossary()}
 
 
 def _score_relevance(entry_texts: list[str], context_hint: str, count: int = 1) -> float:
@@ -299,6 +421,12 @@ def load_glossary_prompt(max_chars: int = 800, prev_tail: str = "", context_hint
 
     for t in g.get("local_terms") or []:
         _add(t)
+    for section in ("people", "organizations"):
+        for entry in learned[section]:
+            if entry.get("customized"):
+                _add(entry["name"])
+                for alias in entry.get("aliases") or []:
+                    _add(alias)
 
     ranked_people = sorted(
         learned.get("people") or [],
@@ -346,7 +474,7 @@ def load_glossary_prompt(max_chars: int = 800, prev_tail: str = "", context_hint
 
 def _dynamic_context_sheet(context_hint: str = "", text_sample: str = "", max_chars: int = 1200) -> str:
     """Format cumulative learned people/orgs/situations/active contexts for transcript refinement."""
-    learned = load_learned_glossary()
+    learned = load_glossary()["learned"]
     hint = ((context_hint or "") + "\n" + (text_sample or "")[:2000]).lower()
     lines: list[str] = []
 
@@ -577,10 +705,14 @@ def learn_glossary_from_item(item_id: str, force: bool = False) -> dict[str, Any
     if not force and item_id in (learned.get("learned_item_ids") or []):
         return {"ok": True, "item_id": item_id, "skipped": True}
     rec_date, delta = _extract_entities_for_item(item_id)
-    added = _merge_learned_delta(learned, item_id, rec_date, delta)
-    if not delta and item_id not in learned["learned_item_ids"]:
-        learned["learned_item_ids"].append(item_id)
-    save_learned_glossary(learned)
+    with _glossary_write_lock():
+        learned = load_learned_glossary()
+        if not force and item_id in learned["learned_item_ids"]:
+            return {"ok": True, "item_id": item_id, "skipped": True}
+        added = _merge_learned_delta(learned, item_id, rec_date, delta)
+        if not delta and item_id not in learned["learned_item_ids"]:
+            learned["learned_item_ids"].append(item_id)
+        save_learned_glossary(learned)
     return {"ok": True, "item_id": item_id, "skipped": False, "added": added}
 
 
@@ -611,16 +743,23 @@ def learn_glossary_from_corpus(limit: int = 25, force: bool = False) -> dict[str
         extracted = list(ex.map(lambda iid: (iid, *_extract_entities_for_item(iid)), candidates))
 
     totals = {"people": 0, "organizations": 0, "terms": 0, "active_contexts": 0, "corrections": 0}
-    for iid, rec_date, delta in extracted:
-        added = _merge_learned_delta(learned, iid, rec_date, delta)
-        for k in totals:
-            totals[k] += added[k]
-        if not delta and iid not in learned["learned_item_ids"]:
-            learned["learned_item_ids"].append(iid)
-    save_learned_glossary(learned)
+    with _glossary_write_lock():
+        learned = load_learned_glossary()
+        processed = 0
+        for iid, rec_date, delta in extracted:
+            if not force and iid in learned["learned_item_ids"]:
+                continue
+            added = _merge_learned_delta(learned, iid, rec_date, delta)
+            for key in totals:
+                totals[key] += added[key]
+            if not delta and iid not in learned["learned_item_ids"]:
+                learned["learned_item_ids"].append(iid)
+            processed += 1
+        if processed:
+            save_learned_glossary(learned)
     return {
         "ok": True,
-        "processed": len(candidates),
+        "processed": processed,
         "added": totals,
         "total_learned_items": len(learned.get("learned_item_ids") or []),
         "people": len(learned.get("people") or []),
@@ -842,6 +981,11 @@ def get_db() -> sqlite3.Connection:
             updated_at TEXT DEFAULT ''
         );
         CREATE INDEX IF NOT EXISTS idx_rag_item ON rag_chunks(item_id);
+        CREATE TABLE IF NOT EXISTS rag_retry_schedule (
+            scope TEXT PRIMARY KEY,
+            retry_after REAL NOT NULL,
+            failures INTEGER NOT NULL
+        );
         """
     )
     return conn
@@ -2035,46 +2179,53 @@ def generate_diagram(
         context_parts.append((d / "raw.txt").read_text(encoding="utf-8", errors="ignore")[:8000])
     src = "\n\n".join(context_parts)
 
-    sys_prompt = (
-        "You are an editorial information designer creating a self-contained HTML5 + inline SVG diagram "
-        "following the **Editorial Light** visual skin.\n"
-        "STRICT DESIGN TOKENS (must use these exact colors):\n"
-        "- Page paper background: #f5f5f5\n"
-        "- Diagram container / secondary card fill: #ffffff or #ececec\n"
-        "- Primary ink / strokes: #2d3142\n"
-        "- Secondary muted text / connectors: #4f5d75\n"
-        "- Sublabels: #7a8399\n"
-        "- Hairline borders: rgba(45,49,66,0.14)\n"
-        "- Accent focal highlight (1-2 key focal nodes max): #eb6c36 with tint rgba(235,108,54,0.08)\n"
-        "- External/API call highlight: #2e5aa8\n"
-        "- Font stack: 'Pretendard', 'Noto Sans CJK KR', -apple-system, BlinkMacSystemFont, sans-serif\n\n"
-        "STRICT LAYOUT RULES:\n"
-        "1. Output ONLY valid, complete standalone HTML (`<!DOCTYPE html>...</html>`) with NO markdown fences.\n"
-        "2. Use an explicit `<svg viewBox=\"0 0 1100 680\" width=\"100%\" ...>` (adjust height 560..820 as needed) with clean `<defs>` arrowheads, generous padding, rounded rects (rx=10), crisp Korean labels, and ZERO overlapping/clipped text.\n"
-        "3. Include a clean editorial header (kicker label, bold Korean title, 1-line subtitle) and a subtle footer legend.\n"
-        "4. All text inside the diagram MUST be Korean (technical terms like LoRA, RAG, LLM may remain in English)."
-    )
-    type_hint = "Pick the clearest visual structure among: Architecture, Flowchart, Layer Stack, Swimlane, Funnel, Before-After Delta, Timeline, or Concept Map." if diagram_type == "auto" else f"Visual type: {diagram_type}."
-    user_prompt = (
-        f"Note Title: {meta.get('title','')}\nCategory: {meta.get('category','')}\n"
-        f"{type_hint}\n"
-        + (f"Specific Focus requested by user: {focus}\n" if focus else "")
-        + f"\nSource summary:\n{src}"
-    )
+    import diagram_design
 
-    html_out, used_model = llm_chat(
-        [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
-        model=model or DETAIL_MODEL,
-        max_tokens=6000,
-        temperature=0.2,
+    if not src.strip():
+        raise ValueError("도해를 만들 원문이 없습니다.")
+    brief = diagram_design.design_brief(
+        diagram_type.strip() or "auto", DATA_DIR,
+        os.environ.get("NOTES_DESK_DIAGRAM_SKILL_DIR", ""), APP_DIR / ".diagram-design",
     )
-    # Strip markdown fences if any
-    html_out = re.sub(r"^```(?:html)?\s*", "", html_out.strip(), flags=re.I)
-    html_out = re.sub(r"\s*```$", "", html_out.strip())
-    if "<svg" not in html_out.lower():
-        raise RuntimeError("Generated diagram HTML did not contain <svg>")
-
-    ts = datetime.now(KST).strftime("%Y%m%d_%H%M%S")
+    instructions = (
+        "You are the content editor for a diagram-design SVG renderer. Return only one compact JSON object. "
+        "Use Korean labels from the source; never invent measurements, dates or comparisons. "
+        "Select a suitable form when auto is requested. "
+        'Schema: {"type":"tree","title":"specific headline","takeaway":"conclusion","nodes":'
+        '[{"label":"concept","detail":"short explanation","column":0}],"edges":[[0,1]]}. '
+        "Use 2–6 nodes. Title <= 28 Korean characters, label <= 11 and detail <= 26. "
+        "For tree/flowchart/architecture, give columns 0..2 and edges as 0-based integer pairs across columns. "
+        "For decision nodes set decision=true, and use edges [from,to,condition] when the source names a branch. "
+        "For delta give each node label=criterion, detail=before and after=after; set before_label/after_label. "
+        "For timeline use tag=source time or ordinal; for swimlane tag=actor; for layers tag=layer. "
+        "For loop list 4–6 short stations clockwise, returning to the first. "
+        "For quadrant supply exactly four nodes (upper-left, upper-right, lower-left, lower-right), "
+        "and label x_axis and y_axis including direction. Brief describes the rendered layout, not output format.\n" + brief
+    )
+    schema_hint = {
+        "delta": '{"type":"delta","title":"...","takeaway":"...","before_label":"...","after_label":"...",'
+                 '"nodes":[{"label":"항목","detail":"전 설명","after":"후 설명"},{"label":"항목","detail":"전 설명","after":"후 설명"}]}',
+        "quadrant": '{"type":"quadrant","title":"...","takeaway":"...","x_axis":"...","y_axis":"...",'
+                    '"nodes":[{"label":"...","detail":"..."},{"label":"...","detail":"..."},{"label":"...","detail":"..."},{"label":"...","detail":"..."}]}',
+    }.get(diagram_type, "")
+    task = f"도해 유형: {diagram_type}\n제목: {meta.get('title', '')}\n초점: {focus}"
+    if schema_hint:
+        task += f"\n필수 출력 형식 (속성 이름 그대로 사용): {schema_hint}"
+    messages = [
+        {"role": "system", "content": instructions},
+        {"role": "user", "content": f"<source>\n{src}\n</source>\n{task}"},
+    ]
+    for attempt in range(2):
+        out, used_model = llm_chat(messages, model=model or DETAIL_MODEL, max_tokens=1800, temperature=0.2)
+        try:
+            html_out = diagram_design.render_plan(_extract_json_block(out), diagram_type, APP_DIR / ".diagram-design")
+            break
+        except ValueError as exc:
+            if attempt:
+                raise
+            messages.extend([{"role": "assistant", "content": out[:4500]},
+                             {"role": "user", "content": f"{exc} 아래 형식에 맞게 수정하세요. {schema_hint or task}"}])
+    ts = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
     safe_type = re.sub(r"[^a-zA-Z0-9_-]+", "_", diagram_type)[:24] or "auto"
     fname = f"diag_{ts}_{safe_type}.html"
     (d / "diagrams" / fname).write_text(html_out, encoding="utf-8")
@@ -2143,277 +2294,50 @@ def generate_visual_image(item_id: str, mode: str = "analogy", focus: str = "") 
         return {"ok": False, "error": str(e), "prompt": img_prompt.strip()}
 
 
-def _md_to_basic_html(md_text: str) -> str:
-    """Self-contained clean Markdown->HTML converter for print PDF (no external runtime dependencies)."""
-    lines = md_text.splitlines()
-    out: list[str] = []
-    in_code = False
-    code_lang = ""
-    code_buf: list[str] = []
-    in_list = False
-    in_table = False
-
-    def inline(s: str) -> str:
-        s = _html.escape(s)
-        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
-        s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
-        s = re.sub(r"\[(\d{1,2}:\d{2}(?::\d{2})?|p\.\d+)\]", r'<span class="ts-badge">\1</span>', s)
-        return s
-
-    def close_list():
-        nonlocal in_list
-        if in_list:
-            out.append("</ul>")
-            in_list = False
-
-    def close_table():
-        nonlocal in_table
-        if in_table:
-            out.append("</tbody></table>")
-            in_table = False
-
-    i = 0
-    while i < len(lines):
-        ln = lines[i]
-        if ln.strip().startswith("```"):
-            close_list()
-            close_table()
-            if not in_code:
-                in_code = True
-                code_lang = ln.strip()[3:].strip().lower()
-                code_buf = []
-            else:
-                in_code = False
-                if code_lang == "mermaid":
-                    out.append(f'<div class="mermaid-box"><div class="mermaid-label">Mermaid 개념도</div><pre>{_html.escape(chr(10).join(code_buf))}</pre></div>')
-                else:
-                    out.append(f"<pre><code>{_html.escape(chr(10).join(code_buf))}</code></pre>")
-            i += 1
-            continue
-        if in_code:
-            code_buf.append(ln)
-            i += 1
-            continue
-
-        s = ln.strip()
-        if not s:
-            close_list()
-            close_table()
-            i += 1
-            continue
-        if s == "---":
-            close_list()
-            close_table()
-            out.append("<hr/>")
-            i += 1
-            continue
-        if s.startswith("|") and "|" in s[1:]:
-            close_list()
-            cells = [c.strip() for c in s.strip("|").split("|")]
-            if all(re.match(r"^:?-{2,}:?$", c) for c in cells):
-                i += 1
-                continue
-            if not in_table:
-                out.append("<table><thead><tr>" + "".join(f"<th>{inline(c)}</th>" for c in cells) + "</tr></thead><tbody>")
-                in_table = True
-            else:
-                out.append("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in cells) + "</tr>")
-            i += 1
-            continue
-        close_table()
-
-        m_h = re.match(r"^(#{1,4})\s+(.+)$", s)
-        if m_h:
-            close_list()
-            lvl = len(m_h.group(1))
-            out.append(f"<h{lvl}>{inline(m_h.group(2))}</h{lvl}>")
-            i += 1
-            continue
-        if s.startswith("> "):
-            close_list()
-            bq_lines = []
-            while i < len(lines) and lines[i].strip().startswith(">"):
-                bq_lines.append(lines[i].strip()[1:].lstrip())
-                i += 1
-            first = bq_lines[0] if bq_lines else ""
-            cm = re.match(r"^\[!(SUMMARY|TIP|WARNING|QUOTE|NOTE)\]\s*(.*)$", first, re.I)
-            if cm:
-                ctype = cm.group(1).upper()
-                cbody = ([cm.group(2)] if cm.group(2) else []) + bq_lines[1:]
-                lbl = {"SUMMARY": "📌 핵심 요약", "TIP": "💡 쉬운 비유 · 실무 팁", "WARNING": "⚠️ 주의사항", "QUOTE": "💬 원문 핵심 발화", "NOTE": "📝 참고"}[ctype]
-                inner_html = "<br/>".join(inline(x) for x in cbody if x)
-                out.append(f'<div class="callout callout-{ctype.lower()}"><div class="callout-title">{lbl}</div><div class="callout-body">{inner_html}</div></div>')
-            else:
-                out.append("<blockquote>" + "<br/>".join(inline(x) for x in bq_lines) + "</blockquote>")
-            continue
-        m_li = re.match(r"^(?:[-*]|\d+\.)\s+(.+)$", s)
-        if m_li:
-            if not in_list:
-                out.append("<ul>")
-                in_list = True
-            item_txt = m_li.group(1)
-            if item_txt.startswith("[ ] "):
-                out.append(f'<li class="todo">☐ {inline(item_txt[4:])}</li>')
-            elif item_txt.startswith(("[x] ", "[X] ")):
-                out.append(f'<li class="todo done">☑ {inline(item_txt[4:])}</li>')
-            else:
-                out.append(f"<li>{inline(item_txt)}</li>")
-            i += 1
-            continue
-        close_list()
-        out.append(f"<p>{inline(s)}</p>")
-        i += 1
-
-    close_list()
-    close_table()
-    return "\n".join(out)
-
-
 def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str = "practical") -> dict[str, Any]:
-    d = item_dir(item_id)
+    from pdf_export import pinned_questions, render_markdown, supplemental_visuals, write_pdf
+
+    directory = item_dir(item_id)
     meta = load_meta(item_id)
-    chosen_key = view_key
-    if not chosen_key:
-        for cand in (meta.get("category"), "study_guide", "detailed", "executive", "legacy_summary"):
-            if cand and (d / "views" / f"{cand}.md").is_file():
-                chosen_key = cand
-                break
-    md_text = ""
-    if chosen_key and (d / "views" / f"{chosen_key}.md").is_file():
-        md_text = (d / "views" / f"{chosen_key}.md").read_text(encoding="utf-8", errors="ignore")
-    elif (d / "refined.md").is_file():
-        md_text = (d / "refined.md").read_text(encoding="utf-8", errors="ignore")
-    elif (d / "raw.txt").is_file():
-        md_text = (d / "raw.txt").read_text(encoding="utf-8", errors="ignore")
+    views = directory / "views"
+    if view_key and (view_key in (".", "..") or not re.fullmatch(r"[a-zA-Z0-9._-]{1,120}", view_key)):
+        raise ValueError("PDF로 내보낼 보기 이름이 올바르지 않습니다.")
+    chosen_key = view_key or next(
+        (key for key in (meta.get("category"), "study_guide", "detailed", "executive", "legacy_summary")
+         if key and (views / f"{key}.md").is_file()),
+        None,
+    )
+    source = {
+        "raw": directory / "raw.txt",
+        "refined": directory / "refined.md",
+    }.get(chosen_key, views / f"{chosen_key}.md")
+    if not source.is_file():
+        source = next((path for path in (directory / "refined.md", directory / "raw.txt") if path.is_file()), None)
+    if not source or not source.resolve().is_relative_to(directory.resolve()):
+        raise ValueError("PDF로 내보낼 노트 본문이 없습니다.")
+    markdown = source.read_text(encoding="utf-8", errors="replace")
 
-    body_html = _md_to_basic_html(md_text)
-
-    # Embed generated SVG diagrams directly
-    diag_blocks: list[str] = []
-    for dp in sorted((d / "diagrams").glob("*.html")):
-        d_html = dp.read_text(encoding="utf-8", errors="ignore")
-        m_svg = re.search(r"(<svg\b.*</svg>)", d_html, re.S | re.I)
-        if m_svg:
-            diag_blocks.append(f'<section class="diagram-page"><h3>📊 시각 도해 ({_html.escape(dp.stem)})</h3>{m_svg.group(1)}</section>')
-
-    # Embed generated images
-    img_blocks: list[str] = []
-    for ip in sorted((d / "images").glob("*.png")):
-        b64 = base64.b64encode(ip.read_bytes()).decode("ascii")
-        img_blocks.append(f'<section class="diagram-page"><h3>🎨 비주얼 요약</h3><img src="data:image/png;base64,{b64}" style="max-width:100%;border-radius:8px;"/></section>')
-
-    # Embed pinned Q&As
-    qa_p = d / "qa.json"
-    qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
-    qa_html = ""
-    if qas:
-        parts = ['<section class="qa-section"><h2>📌 1:1 튜터 Q&A 아카이브</h2>']
-        for q in qas:
-            parts.append('<div class="qa-card">')
-            parts.append(f'<div class="qa-q">Q. {_html.escape(q.get("question",""))}</div>')
-            if q.get("quote"):
-                parts.append(f'<blockquote>{_html.escape(q["quote"])}</blockquote>')
-            parts.append(f'<div class="qa-a">{_md_to_basic_html(q.get("answer",""))}</div></div>')
-        parts.append("</section>")
-        qa_html = "\n".join(parts)
-
-    cat_label = CATEGORY_LABELS.get(meta.get("category", ""), meta.get("category", ""))
-    print_html = f"""<!DOCTYPE html>
-<html lang="ko">
-<head>
-<meta charset="utf-8"/>
-<title>{_html.escape(meta.get('title', item_id))}</title>
-<style>
-  @page {{ size: A4; margin: 18mm 16mm 18mm 16mm; }}
-  * {{ box-sizing: border-box; }}
-  body {{
-    font-family: 'Noto Sans CJK KR', 'Pretendard', -apple-system, sans-serif;
-    color: #2d3142; background: #ffffff; line-height: 1.72; font-size: 10.5pt; margin: 0;
-  }}
-  .cover {{
-    background: #f5f5f5; border-left: 5px solid #eb6c36; padding: 20px 24px;
-    border-radius: 6px; margin-bottom: 22px;
-  }}
-  .kicker {{ font-size: 8.5pt; font-weight: 700; letter-spacing: 0.08em; color: #eb6c36; text-transform: uppercase; }}
-  .cover h1 {{ font-size: 20pt; margin: 6px 0 8px 0; color: #111111; line-height: 1.28; }}
-  .meta {{ font-size: 9pt; color: #4f5d75; }}
-  h1, h2, h3, h4 {{ color: #2d3142; page-break-after: avoid; margin-top: 18px; }}
-  h2 {{ font-size: 13.5pt; border-bottom: 1.5px solid #ececec; padding-bottom: 4px; color: #111111; }}
-  h3 {{ font-size: 11.5pt; color: #2e5aa8; }}
-  p {{ margin: 6px 0 10px 0; }}
-  ul {{ margin: 6px 0 12px 18px; padding: 0; }}
-  li {{ margin-bottom: 4px; }}
-  li.todo {{ list-style: none; margin-left: -14px; }}
-  blockquote {{
-    margin: 10px 0; padding: 8px 14px; background: #f5f5f5;
-    border-left: 3px solid #2e5aa8; color: #4f5d75; font-size: 9.5pt;
-  }}
-  .callout {{ margin: 12px 0; padding: 10px 14px; border-radius: 6px; border-left: 4px solid #2e5aa8; background: #f5f5f5; page-break-inside: avoid; }}
-  .callout-summary {{ border-left-color: #eb6c36; background: rgba(235,108,54,0.06); }}
-  .callout-tip {{ border-left-color: #2e5aa8; background: rgba(46,90,168,0.06); }}
-  .callout-warning {{ border-left-color: #c74f1c; background: rgba(199,79,28,0.06); }}
-  .callout-quote {{ border-left-color: #4f5d75; background: #f5f5f5; font-style: italic; }}
-  .callout-title {{ font-weight: 700; font-size: 9pt; margin-bottom: 4px; color: #111111; }}
-  code {{ background: #ececec; padding: 1px 5px; border-radius: 4px; font-size: 9pt; }}
-  pre {{ background: #f5f5f5; border: 1px solid rgba(45,49,66,0.12); padding: 10px 12px; border-radius: 6px; overflow-x: auto; font-size: 8.5pt; }}
-  table {{ width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 9.2pt; page-break-inside: avoid; }}
-  th, td {{ border: 1px solid #d7dbe2; padding: 6px 9px; text-align: left; vertical-align: top; }}
-  th {{ background: #f5f5f5; font-weight: 700; color: #2d3142; }}
-  .ts-badge {{ display: inline-block; background: rgba(235,108,54,0.12); color: #c74f1c; padding: 0 5px; border-radius: 4px; font-size: 8.5pt; font-weight: 600; }}
-  .diagram-page {{ margin-top: 20px; page-break-inside: avoid; border: 1px solid #ececec; padding: 12px; border-radius: 8px; background: #f5f5f5; }}
-  .diagram-page svg {{ width: 100%; height: auto; display: block; }}
-  .qa-card {{ background: #f5f5f5; border: 1px solid #ececec; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; page-break-inside: avoid; }}
-  .qa-q {{ font-weight: 700; color: #eb6c36; margin-bottom: 6px; }}
-  .mermaid-box {{ background: #f5f5f5; border: 1px dashed #bfc0c0; padding: 8px 12px; border-radius: 6px; margin: 10px 0; }}
-  .mermaid-label {{ font-size: 8pt; color: #4f5d75; font-weight: 700; margin-bottom: 4px; }}
-</style>
-</head>
-<body>
-  <header class="cover">
-    <div class="kicker">NOTES DESK · EDITORIAL EDITION · {_html.escape(cat_label)}</div>
-    <h1>{_html.escape(meta.get('title', item_id))}</h1>
-    <div class="meta">일시: {_html.escape(meta.get('recorded_at',''))} {('· 길이: ' + _html.escape(meta.get('duration',''))) if meta.get('duration') else ''} {('· 시리즈: ' + _html.escape(meta.get('series',''))) if meta.get('series') else ''}</div>
-  </header>
-  <main>
-    {body_html}
-    {''.join(diag_blocks)}
-    {''.join(img_blocks)}
-    {qa_html}
-  </main>
-</body>
-</html>"""
-
-    ts = datetime.now(KST).strftime("%Y%m%d_%H%M%S")
-    pdf_name = f"export_{ts}_{chosen_key or 'note'}.pdf"
-    pdf_path = d / "exports" / pdf_name
-    with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as tf:
-        tf.write(print_html)
-        tmp_html = tf.name
-    try:
-        chromium_bin = shutil.which("chromium") or "/usr/bin/chromium"
-        subprocess.run(
-            [
-                chromium_bin,
-                "--headless",
-                "--disable-gpu",
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--no-pdf-header-footer",
-                f"--print-to-pdf={pdf_path}",
-                f"file://{tmp_html}",
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            timeout=90,
-        )
-    finally:
-        try:
-            os.unlink(tmp_html)
-        except OSError:
-            pass
+    qa_path = directory / "qa.json"
+    questions = json.loads(qa_path.read_text(encoding="utf-8")) if qa_path.is_file() else []
+    content = render_markdown(markdown)
+    content += supplemental_visuals(
+        sorted((directory / "diagrams").glob("*.html")),
+        sorted((directory / "images").glob("*.png")),
+    )
+    content += pinned_questions(questions)
+    details = [str(meta[key]) for key in ("recorded_at", "duration", "series") if meta.get(key)]
+    category = meta.get("category", "")
+    stamp = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
+    pdf_path = directory / "exports" / f"export_{stamp}_{chosen_key or 'note'}.pdf"
+    diagram_failures = write_pdf(
+        pdf_path, title=meta.get("title") or item_id,
+        category=CATEGORY_LABELS.get(category, category), details=details, content=content,
+    )
     index_item(item_id)
-    return {"ok": True, "item_id": item_id, "filename": pdf_name, "bytes": pdf_path.stat().st_size}
+    return {
+        "ok": True, "item_id": item_id, "filename": pdf_path.name,
+        "bytes": pdf_path.stat().st_size, "diagram_failures": diagram_failures,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -2568,14 +2492,21 @@ def _cosine_blob_pre_normed(q_normed: array.array, blob: bytes) -> float:
     return float(sum(a * b for a, b in zip(q_normed, b_arr)))
 
 
-def embed_texts(texts: list[str], *, task_type: str = "RETRIEVAL_DOCUMENT") -> tuple[list[list[float]], str]:
+def embed_texts(
+    texts: list[str],
+    *,
+    task_type: str = "RETRIEVAL_DOCUMENT",
+    scheduled_retry: bool = False,
+) -> tuple[list[list[float]], str]:
     """Embed texts using Google Gemini batchEmbedContents or OpenAI-compatible fallback."""
     clean = [str(t or "").strip()[:6000] or "empty" for t in texts]
     if not clean:
         return [], ""
     interactive = task_type == "RETRIEVAL_QUERY"
     timeout = 8 if interactive else 45
-    attempts = 1 if interactive else 5
+    if scheduled_retry:
+        timeout = 20
+    attempts = 1 if interactive or scheduled_retry else 5
 
     gkey = get_gemini_key()
     if gkey:
@@ -2738,17 +2669,45 @@ def _chunk_document_for_rag(item_id: str) -> list[dict[str, Any]]:
     return chunks
 
 
-def index_item_embeddings(item_id: str, force: bool = False) -> dict[str, Any]:
-    desired = _chunk_document_for_rag(item_id)
-    if not desired:
-        return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
+@contextmanager
+def _rag_index_lock(name: str, *, blocking: bool):
+    if fcntl is None:
+        yield True
+        return
+    locks = STATE_DIR / "rag-locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    with (locks / name).open("a") as lock:
+        mode = fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB
+        try:
+            fcntl.flock(lock, mode)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
 
+
+def index_item_embeddings(
+    item_id: str, force: bool = False, *, missing_only: bool = False,
+) -> dict[str, Any]:
+    lock_name = hashlib.sha256(item_id.encode()).hexdigest()
+    with _rag_index_lock(lock_name, blocking=not missing_only) as acquired:
+        if not acquired:
+            return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
+        return _index_item_embeddings(item_id, force=force, missing_only=missing_only)
+
+
+def _index_item_embeddings(item_id: str, *, force: bool, missing_only: bool) -> dict[str, Any]:
     conn = get_db()
     try:
         existing_rows = conn.execute(
             "SELECT chunk_id, content_hash, embed_model FROM rag_chunks WHERE item_id = ? ORDER BY chunk_index",
             (item_id,),
         ).fetchall()
+        if missing_only and existing_rows:
+            return {"ok": True, "item_id": item_id, "chunks": len(existing_rows), "skipped": True}
+        desired = _chunk_document_for_rag(item_id)
+        if not desired:
+            return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
         existing_sig = [(r["chunk_id"], r["content_hash"], r["embed_model"]) for r in existing_rows]
         target_sig = [(c["chunk_id"], c["content_hash"]) for c in desired]
         if (
@@ -2759,12 +2718,22 @@ def index_item_embeddings(item_id: str, force: bool = False) -> dict[str, Any]:
         ):
             return {"ok": True, "item_id": item_id, "chunks": len(desired), "skipped": True}
 
-        vecs, model_name = embed_texts([c["embed_input"] for c in desired], task_type="RETRIEVAL_DOCUMENT")
+        inputs = [c["embed_input"] for c in desired]
+        vecs, model_name = embed_texts(inputs, scheduled_retry=missing_only)
         if not vecs:
             return {"ok": False, "item_id": item_id, "chunks": 0, "error": "no_embedding_provider"}
+        if len(vecs) != len(desired) or any(not vec for vec in vecs):
+            raise RuntimeError("Embedding response did not match the requested chunks")
 
         now = datetime.now(KST).isoformat(timespec="seconds")
         with conn:
+            if missing_only:
+                conn.execute("BEGIN IMMEDIATE")
+                already_indexed = conn.execute(
+                    "SELECT 1 FROM rag_chunks WHERE item_id = ? LIMIT 1", (item_id,),
+                ).fetchone()
+                if already_indexed:
+                    return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
             conn.execute("DELETE FROM rag_chunks WHERE item_id = ?", (item_id,))
             for c, vec in zip(desired, vecs):
                 blob = _pack_vec(vec)
@@ -2827,6 +2796,106 @@ def build_rag_index(limit: int = 0, force: bool = False) -> dict[str, Any]:
         "errors": errors[:10],
         **st,
     }
+
+
+def _provider_retry_delay(error: OSError, now: float) -> float:
+    if not isinstance(error, urllib.error.HTTPError) or not error.headers:
+        return 0
+    value = error.headers.get("Retry-After")
+    if not value:
+        return 0
+    if value.isascii() and value.isdecimal() and len(value) < 12:
+        return int(value)
+    try:
+        retry_time = parsedate_to_datetime(value)
+        return max(0, retry_time.timestamp() - now)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0
+
+
+def retry_missing_rag_index(limit: int = 4) -> dict[str, Any]:
+    """Try embedding unindexed documents in a bounded batch for a periodic scheduler."""
+    result: dict[str, Any] = {"status": "complete", "attempted": 0, "indexed": 0, "skipped": 0}
+    if not 1 <= limit <= 20:
+        raise ValueError("retry-rag limit must be between 1 and 20")
+    with _rag_index_lock("scheduled-retry", blocking=False) as acquired:
+        if not acquired:
+            return {**result, "status": "already_running"}
+        with closing(get_db()) as conn:
+            return _retry_missing_rag_index(conn, result, limit)
+
+
+def _retry_missing_rag_index(
+    conn: sqlite3.Connection, result: dict[str, Any], limit: int,
+) -> dict[str, Any]:
+    now = time.time()
+    provider = conn.execute(
+        "SELECT retry_after, failures FROM rag_retry_schedule WHERE scope = 'provider'",
+    ).fetchone()
+    if provider and provider["retry_after"] > now:
+        return {**result, "status": "deferred", "retry_after": int(provider["retry_after"])}
+
+    rows = conn.execute(
+        """
+        SELECT i.id
+        FROM items i
+        WHERE NOT EXISTS (SELECT 1 FROM rag_chunks c WHERE c.item_id = i.id)
+          AND (i.kind != 'study' OR COALESCE(i.views_json, '[]') NOT IN ('[]', '["raw"]'))
+          AND NOT EXISTS (
+              SELECT 1 FROM rag_retry_schedule r
+              WHERE r.scope = 'item:' || i.id AND r.retry_after > ?
+          )
+        ORDER BY i.recorded_at, i.id
+        """,
+        (now,),
+    ).fetchall()
+    failures = provider["failures"] if provider else 0
+    for row in rows:
+        if result["attempted"] >= limit:
+            break
+        item_id = row["id"]
+        try:
+            outcome = index_item_embeddings(item_id, missing_only=True)
+        except (OSError, RuntimeError, ValueError) as error:
+            result["attempted"] += 1
+            http_status = getattr(error, "code", None)
+            provider_unavailable = (
+                http_status in (401, 403, 408, 429)
+                or (http_status is not None and 500 <= http_status < 600)
+                or (http_status is None and isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError)))
+            )
+            failed_at = time.time()
+            if provider_unavailable:
+                failures += 1
+                delay = max(900 * 2 ** min(failures - 1, 2), _provider_retry_delay(error, failed_at))
+                retry_after = failed_at + delay
+                with conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO rag_retry_schedule VALUES ('provider', ?, ?)",
+                        (retry_after, failures),
+                    )
+                status = "rate_limited" if http_status == 429 else "provider_unavailable"
+                return {**result, "status": status, "retry_after": int(retry_after)}
+            with conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO rag_retry_schedule VALUES (?, ?, 1)",
+                    (f"item:{item_id}", failed_at + 3600),
+                )
+            result["failed"] = result.get("failed", 0) + 1
+            continue
+
+        if outcome.get("skipped"):
+            result["skipped"] += 1
+            continue
+        if outcome.get("error") == "no_embedding_provider":
+            return {**result, "status": "no_embedding_provider"}
+        result["attempted"] += 1
+        result["indexed"] += 1
+        failures = 0
+        with conn:
+            conn.execute("DELETE FROM rag_retry_schedule WHERE scope IN ('provider', ?)", (f"item:{item_id}",))
+
+    return result
 
 
 def rag_status() -> dict[str, Any]:
@@ -3217,7 +3286,7 @@ def toggle_action(item_id: str, view_key: str, text: str, done: bool) -> bool:
 def main(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
-        print("Usage: notes_engine.py <sync-index|process|reprocess-file|rollup|diagram|image|pdf|search|learn-glossary|build-rag|rag-search|rag-ask> [...]")
+        print("Usage: notes_engine.py <sync-index|process|reprocess-file|rollup|diagram|image|pdf|search|learn-glossary|build-rag|retry-rag|rag-search|rag-ask> [...]")
         return 0
     cmd = args[0]
     if cmd == "sync-index":
@@ -3266,6 +3335,12 @@ def main(argv: list[str] | None = None) -> int:
         if "--limit" in args:
             limit = int(args[args.index("--limit") + 1])
         print(json.dumps(build_rag_index(limit=limit, force=force), ensure_ascii=False, indent=2))
+    elif cmd == "retry-rag":
+        limit = int(args[args.index("--limit") + 1]) if "--limit" in args else 4
+        if not 1 <= limit <= 20:
+            print("retry-rag --limit must be between 1 and 20", file=sys.stderr)
+            return 2
+        print(json.dumps(retry_missing_rag_index(limit), ensure_ascii=False))
     elif cmd == "rag-search":
         q = " ".join(args[1:])
         print(json.dumps(rag_search(q), ensure_ascii=False, indent=2))

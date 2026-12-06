@@ -1,0 +1,76 @@
+(async () => {
+  const body = document.body;
+  const figures = document.querySelectorAll("figure.mermaid-diagram");
+  let diagramFailures = document.querySelectorAll(".diagram-error").length;
+  const typeface = '"Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+
+  try {
+    await document.fonts.ready;
+    if (figures.length) {
+      window.mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        suppressErrorRendering: true,
+        deterministicIds: true,
+        deterministicIDSeed: "notes-desk-print",
+        theme: "base",
+        fontFamily: typeface,
+        themeVariables: {
+          fontFamily: typeface,
+          primaryColor: "#f5f2eb",
+          primaryBorderColor: "#8a7254",
+          primaryTextColor: "#211f1b",
+          lineColor: "#5e655e",
+          secondaryColor: "#e6eee8",
+          tertiaryColor: "#f8f8f4",
+        },
+        flowchart: { htmlLabels: false, useMaxWidth: false },
+        maxTextSize: 60000,
+      });
+    }
+
+    for (const [index, figure] of figures.entries()) {
+      const id = `notes-print-diagram-${index + 1}`;
+      const mount = document.createElement("div");
+      mount.className = "mermaid-render-area";
+      body.append(mount);
+      try {
+        const source = figure.querySelector("pre").textContent;
+        const { svg } = await window.mermaid.render(id, source, mount);
+        const image = new Image();
+        image.alt = "Mermaid 도표";
+        image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        await image.decode();
+        figure.replaceChildren(image);
+      } catch {
+        diagramFailures += 1;
+        const message = document.createElement("p");
+        message.className = "diagram-error";
+        message.textContent = "Mermaid 문법을 확인하세요. 이 도표를 인쇄하지 못했습니다.";
+        figure.replaceChildren(message);
+      } finally {
+        mount.remove();
+        document.getElementById("d" + id)?.remove();
+      }
+    }
+
+    for (const image of Array.from(document.images)) {
+      try {
+        await image.decode();
+      } catch {
+        diagramFailures += 1;
+        const message = document.createElement("p");
+        message.className = "diagram-error";
+        message.textContent = "이 시각 자료를 인쇄하지 못했습니다.";
+        image.replaceWith(message);
+      }
+    }
+
+    body.dataset.diagramFailures = String(diagramFailures);
+    body.dataset.printState = "ready";
+  } catch {
+    body.dataset.printState = "failed";
+  } finally {
+    for (const script of Array.from(document.scripts)) script.remove();
+  }
+})();

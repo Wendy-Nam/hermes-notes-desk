@@ -20,9 +20,15 @@ NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 
 일반 MP3나 M4A 녹음은 [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe)의 `groq_transcribe.py`와 Groq API 키로 전사한 뒤 결과 TXT를 올리면 됩니다. 녹음기 종류와 관계없이 쓸 수 있습니다.
 
-검색창 옆에서 분류를 선택할 수 있습니다. **의미 검색**은 관련 문단을 찾습니다. 오른쪽 아래 **AI 튜터**는 현재 노트나 전체 노트에 답합니다. 사전과 맞춤 템플릿은 **설정**에서 관리합니다.
+**전사**에는 녹음 노트가, **자료**에는 가져온 문서와 교재가 표시됩니다. 각 목록 위에서 제목과 내용을 검색할 수 있습니다. **액션**에는 노트에서 뽑은 할 일이 모입니다. 오른쪽 아래 **AI 튜터**의 **검색**에서 관련 구절을 찾거나 **질문**에서 현재 노트 또는 전체 노트에 질문하세요. 사이드바 아래 **설정**에서 사전과 맞춤 템플릿을 관리합니다. 오디오는 **원본** 탭에서 재생합니다. 검색 결과의 시간 표시를 선택하면 원본의 해당 구간으로 이동합니다.
 
 파일 형식과 기능에 따라 노트 생성 환경에 도구를 설치합니다. PDF는 `pypdf`, PPTX는 `python-pptx`, DOCX는 `python-docx`, YouTube는 `yt-dlp`, PDF 슬라이드 렌더링은 Poppler의 `pdftoppm`, PDF 내보내기는 `chromium`을 사용합니다.
+
+### 노트에서 템플릿과 도해 만들기
+
+노트를 열고 **템플릿 추가 생성**에서 정리 형식을 선택하세요. **도해 생성**에서는 구성도, 의사결정 흐름도, 계층도, 타임라인, 역할별 흐름도, 전후 비교, 개념 트리, 순환 구조, 사분면 중 하나를 선택하거나 자동 선택을 맡길 수 있습니다. 결과는 독립된 SVG 도해로 저장됩니다.
+
+도해는 프로젝트의 `.diagram-design` 색상을 사용합니다. Hermes에 설치한 `diagram-design` 스킬의 유형별 가이드도 읽습니다. 별도 디렉터리에 설치했다면 도해 생성 프로세스에 `NOTES_DESK_DIAGRAM_SKILL_DIR`를 지정하세요. **도구 → PDF 내보내기**는 현재 보고 있는 노트를 인쇄용으로 조판하며, Mermaid 렌더러는 배포 파일에 포함됩니다.
 
 ## 기존 Hermes Docker 호스트에 설치
 
@@ -52,7 +58,11 @@ curl -fsS "$notes_url/api/items" | python3 -c 'import json, sys; print(len(json.
 
 ### AI 생성과 임베딩 연결
 
-AI 생성과 튜터를 쓰려면 [`.env.example`](./.env.example)에 나온 `LLM_BASE_URL`, `LLM_API_KEY`, 제공자의 모델 이름을 설정하세요. 자격 증명은 데이터 루트의 비공개 `.env`에 관리합니다. 엔드포인트와 모델 환경변수는 로컬 서버 실행 전 또는 Hermes 컨테이너 환경에 설정합니다. 의미 검색에는 `GEMINI_API_KEY` 또는 OpenAI 호환 임베딩 모델과 제공자 자격 증명이 필요합니다. 연결 후 **설정**의 **의미 검색 관리**를 열어 **검색 데이터 갱신**을 누릅니다. 여러 노트를 근거로 답변을 만드는 기능은 LLM도 사용합니다.
+AI 생성과 튜터를 쓰려면 [`.env.example`](./.env.example)에 나온 `LLM_BASE_URL`, `LLM_API_KEY`, 제공자의 모델 이름을 설정하세요. 자격 증명은 데이터 루트의 비공개 `.env`에 관리합니다. 엔드포인트와 모델 환경변수는 로컬 서버 실행 전 또는 Hermes 컨테이너 환경에 설정합니다. 의미 검색에는 `GEMINI_API_KEY` 또는 OpenAI 호환 임베딩 모델과 제공자 자격 증명이 필요합니다. 수동으로 색인하려면 **설정**의 **검색·동기화**에서 **검색 데이터 갱신**을 누릅니다. 여러 노트를 근거로 답변을 만드는 기능은 LLM도 사용합니다.
+
+Hermes 설치기는 `notes-desk-rag-retry.timer`를 활성화합니다. 활성화 5분 뒤 처음 실행하고, 이후 작업이 끝날 때마다 15분 뒤 색인이 빠진 노트를 확인합니다. 한 번에 최대 4건을 시도하며, 제공자가 요청을 제한하면 재시도를 미룹니다. 원문만 가져온 자료는 필요할 때 **검색 데이터 갱신**으로 색인하세요. 일정은 `systemctl list-timers notes-desk-rag-retry.timer`, 결과는 `sudo journalctl -u notes-desk-rag-retry.service -n 20 --no-pager`에서 확인합니다.
+
+독립 실행 환경에서는 앱과 같은 Python 환경, `NOTES_DESK_DATA_DIR`, 임베딩 제공자 설정으로 `python notes_engine.py retry-rag --limit 4`를 15분마다 실행하도록 예약하세요. Hermes에서 별도 상태 디렉터리를 쓴다면 두 설치 명령에 호스트 절대 경로를 `NOTES_DESK_STATE_DIR`로 전달하세요. 설치기가 재시도 서비스에 맞는 컨테이너 경로로 변환합니다.
 
 ### Plaud 연결 방법
 
