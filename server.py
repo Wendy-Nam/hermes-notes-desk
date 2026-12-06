@@ -401,7 +401,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             if not ne.item_available(item_id) or not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
                 return self.send_json(404, {"ok": False, "error": "Item not found"})
             res = _call_engine(ne.save_view_edit, item_id, str(body.get("view_key") or ""), str(body.get("content") or ""))
-            return self.send_json(200, res)
+            return self.send_json(200 if res.get("ok") else 409, res)
 
         return self.send_json(404, {"ok": False, "error": "Not found"})
 
@@ -409,6 +409,20 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         path, _ = self.norm_path()
+        view = re.fullmatch(r"/api/items/([^/]+)/views/([^/]+)", path)
+        if view:
+            item_id, view_key = map(unquote, view.groups())
+            if not SAFE_ID_RE.fullmatch(item_id):
+                return self.send_json(400, {"ok": False, "error": "잘못된 노트입니다."})
+            try:
+                removed = ne.delete_view(item_id, view_key)
+            except ValueError as e:
+                return self.send_json(400, {"ok": False, "error": str(e)})
+            except (OSError, sqlite3.Error):
+                return self.send_json(503, {"ok": False, "error": "보기를 삭제하지 못했습니다. 다시 시도해 주세요."})
+            if not removed:
+                return self.send_json(404, {"ok": False, "error": "삭제할 보기를 찾을 수 없습니다."})
+            return self.send_json(200, {"ok": True, "item_id": item_id, "view_key": view_key})
         if path.startswith("/api/templates/"):
             key = unquote(path[len("/api/templates/"):])
             ok = ne.delete_custom_template(key)
@@ -588,11 +602,21 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(200, res)
 
             if action == "generate":
+                template_key = str(body.get("template_key") or "detailed")
+                difficulty = str(body.get("difficulty") or "standard")
+                try:
+                    view_key = ne.generation_view_key(template_key, difficulty)
+                except ValueError as e:
+                    return self.send_json(400, {"ok": False, "error": str(e)})
+                if not ne.get_template_def(template_key):
+                    return self.send_json(400, {"ok": False, "error": "템플릿을 찾을 수 없습니다."})
                 payload = {
                     "item_id": item_id,
-                    "template_key": str(body.get("template_key") or "detailed"),
-                    "difficulty": str(body.get("difficulty") or "standard"),
+                    "template_key": template_key,
+                    "difficulty": difficulty,
                     "model": body.get("model") or None,
+                    "restore_deleted": True,
+                    "expected_revision": ne.view_revision(item_id, view_key),
                 }
                 jid = start_job("generate", lambda: _call_engine(ne.generate_view, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})

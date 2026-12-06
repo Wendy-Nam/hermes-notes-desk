@@ -218,11 +218,11 @@
   .viewbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; height: 100%; }
   .sidebar-toggle { gap: 5px; flex-shrink: 0; font-size: var(--text-sm); font-weight: 600; }
   .view-tabs {
-    display: flex; align-items: center; gap: 14px; overflow-x: auto; height: 100%; scrollbar-width: none;
+    display: flex; align-items: center; gap: 14px; overflow-x: auto; min-width: 0; height: 100%; scrollbar-width: none;
   }
   .view-tabs::-webkit-scrollbar { display: none; }
   .vtab {
-    border: none; background: transparent; padding: 0; height: 100%;
+    border: none; background: transparent; padding: 0; height: 100%; flex-shrink: 0;
     display: inline-flex; align-items: center; gap: 6px;
     font-size: var(--text-sm); font-weight: 500; color: var(--muted);
     border-bottom: 2px solid transparent; white-space: nowrap;
@@ -266,6 +266,7 @@
     font-size: var(--text-sm); font-weight: 500; color: var(--ink); text-align: left;
   }
   .tm-row:hover { background: rgba(20, 22, 29, 0.05); }
+  .tm-row[hidden] { display: none; }
   .tm-row-left { display: flex; align-items: center; gap: 8px; }
   .tm-div { height: 1px; background: var(--rule); margin: 6px 4px; }
 
@@ -326,6 +327,7 @@
   .doc-create .btn { min-height: 40px; }
   .doc-create .btn-primary { background: var(--ink-strong); border-color: var(--ink-strong); }
   .doc-create .btn-primary:hover { background: var(--ink); border-color: var(--ink); }
+  .doc-mobile-levels { display: none; }
   .doc-headline {
     width: 100%; border: 1px solid transparent; background: transparent; padding: 2px 4px; margin: 0 -4px;
     border-radius: 8px; font-size: clamp(1.55rem, 2.15vw, 1.98rem); font-weight: 750;
@@ -716,18 +718,34 @@
   .generation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .generation-head h2 { margin: 0; font-size: var(--text-heading); }
   .generation-note { margin: 8px 0 16px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
-  .template-choices { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .template-dialog { width: min(680px, calc(100% - 24px)); max-width: 680px; }
+  .template-choices { min-width: 0; margin: 0; padding: 0; border: 0; }
   .template-choices legend { padding: 0; margin-bottom: 8px; font-size: var(--text-sm); font-weight: 650; }
+  .template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .template-more { margin-top: 12px; }
+  .template-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: 650; color: var(--ink); }
+  .template-more .template-grid { margin-top: 8px; }
   .template-choice {
-    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px;
-    padding: 8px; border: 1px solid var(--rule-strong); border-radius: 8px; cursor: pointer;
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; min-height: 64px;
+    padding: 9px; border: 1px solid var(--rule-strong); border-radius: 9px; cursor: pointer;
   }
   .template-choice:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+  .template-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
   .template-choice input { margin: 3px 0 0; accent-color: var(--accent); }
   .template-choice-details { display: grid; gap: 3px; }
   .template-choice-name { font-size: var(--text-sm); }
   .template-description, .template-availability { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  .template-availability { margin-inline-start: 5px; }
+  .template-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .template-availability { display: block; margin-top: 2px; font-weight: 650; }
+  .template-recommended { color: #a23b20; }
+  .template-settings { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: var(--text-sm); }
+  .template-settings[hidden] { display: none; }
+  .view-management .btn:disabled { opacity: 0.55; cursor: default; }
+  .view-management-dialog { width: min(440px, calc(100% - 24px)); }
+  .view-management-text { margin: 0 0 12px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .view-management-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .view-delete-button { color: #a23b20; }
+  @media (max-width: 600px) { .template-grid { grid-template-columns: minmax(0, 1fr); } }
   .generation-footer {
     display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
     position: sticky; bottom: 0; margin-top: 10px; padding: 10px 0 2px; background: var(--surface);
@@ -877,6 +895,17 @@
     .settings-footer { bottom: -22px; }
   }
 
+  @media (max-width: 600px) {
+    .viewbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 40px auto; gap: 0; height: auto; }
+    .viewbar-left { display: contents; }
+    .sidebar-toggle { grid-row: 1; grid-column: 1; justify-self: start; }
+    .viewbar-right { grid-row: 1; grid-column: 2; }
+    .view-tabs { grid-row: 2; grid-column: 1 / -1; width: 100%; height: 33px; }
+    .view-tabs:empty { display: none; }
+    #diffToggle { display: none !important; }
+    .doc-mobile-levels { display: inline-flex; margin-top: 10px; }
+  }
+
   select:not([multiple]) {
     appearance: none;
     padding-inline-end: calc(var(--chevron-inset, 10px) + var(--chevron-size) + 5px);
@@ -985,7 +1014,7 @@
                 전사 정제·화자구분
               </span>
             </button>
-            <button class="tm-row" onclick="closeToolsMenu();regenerateDeep();">
+            <button class="tm-row" id="deepRegenBtn" onclick="closeToolsMenu();regenerateDeep();" hidden>
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275Z"/></svg>
                 심화 모델 재분석
@@ -1155,7 +1184,7 @@
   <svg class="ico chat-close-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
 </button>
 
-<dialog class="modal generation-dialog" id="templateDialog" aria-labelledby="templateDialogTitle">
+<dialog class="modal generation-dialog template-dialog" id="templateDialog" aria-labelledby="templateDialogTitle">
   <div class="generation-head">
     <h2 id="templateDialogTitle">템플릿 추가 생성</h2>
     <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">닫기</button>
@@ -1165,9 +1194,42 @@
     <fieldset id="templateChoices" class="template-choices" onchange="updateTemplatePickerButton(this.form)">
       <legend>템플릿 선택</legend>
     </fieldset>
+    <div class="template-settings" id="templateLevelSettings" hidden>
+      <label for="templateLevel">교재 난이도</label>
+      <select id="templateLevel" class="btn btn-sm" name="difficulty" onchange="updateTemplatePickerButton(this.form)">
+        <option value="standard">표준</option>
+        <option value="beginner">입문</option>
+        <option value="deep">심화</option>
+      </select>
+    </div>
     <div class="generation-footer">
       <div class="generation-status" role="status"></div>
       <button type="submit" class="btn btn-primary">생성</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="modal generation-dialog view-management-dialog" id="viewManageDialog" aria-labelledby="viewManageTitle">
+  <div class="generation-head">
+    <h2 id="viewManageTitle">탭 관리</h2>
+    <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()" autofocus>닫기</button>
+  </div>
+  <p class="generation-note" id="viewManageContext"></p>
+  <p class="view-management-text" id="viewManageHelp" hidden></p>
+  <div class="view-management view-management-buttons">
+    <button type="button" class="btn" id="viewRegenerateBtn">다시 생성</button>
+    <button type="button" class="btn view-delete-button" id="viewDeleteBtn">탭 삭제</button>
+  </div>
+</dialog>
+
+<dialog class="modal generation-dialog view-management-dialog" id="viewConfirmDialog" aria-labelledby="viewConfirmTitle" aria-describedby="viewConfirmMessage">
+  <form id="viewConfirmForm">
+    <div class="generation-head"><h2 id="viewConfirmTitle"></h2></div>
+    <p class="generation-note" id="viewConfirmMessage"></p>
+    <div class="generation-footer">
+      <div class="generation-status" role="status"></div>
+      <button type="button" class="btn" id="viewConfirmCancel" autofocus>취소</button>
+      <button type="submit" class="btn btn-primary" id="viewConfirmSubmit"></button>
     </div>
   </form>
 </dialog>
@@ -1412,6 +1474,7 @@ async function switchNav(nav, itemId = null, preferredView = null, discover = fa
     openChatSearch();
     return;
   }
+  if (!confirmLeaveInlineEdit()) return false;
   const request = ++state.navigationRequest;
   const itemRequest = ++state.itemRequest;
   ++state.listRequest;
@@ -1726,7 +1789,7 @@ async function runMultiRollup() {
 
 // Open Item & Render Views
 async function openItem(itemId, preferredView = null, { closeSidebar = true } = {}) {
-  if (!itemId || state.deletedItemIds.has(itemId)) return false;
+  if (!itemId || state.deletedItemIds.has(itemId) || !confirmLeaveInlineEdit()) return false;
   const request = ++state.itemRequest;
   state.openingItemId = itemId;
   if (state.currentId !== itemId) {
@@ -1772,25 +1835,7 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   renderItemList();
   const meta = data.meta || {};
 
-  // Pick default view
-  const views = data.views || {};
-  const availableKeys = Object.keys(views);
-  const rec = meta.recommended_template || "";
-  if (preferredView && (views[preferredView] || preferredView === "refined" || preferredView === "raw")) {
-    state.activeView = preferredView;
-  } else if (views.detailed) {
-    state.activeView = "detailed";
-  } else if (rec && views[rec]) {
-    state.activeView = rec;
-  } else if (views[meta.category]) {
-    state.activeView = meta.category;
-  } else if (views.study_guide) {
-    state.activeView = "study_guide";
-  } else if (availableKeys.length) {
-    state.activeView = availableKeys[0];
-  } else {
-    state.activeView = data.refined_text ? "refined" : "raw";
-  }
+  state.activeView = defaultViewKey(data, preferredView);
 
   updateAudioView();
   document.getElementById("refineBtn").style.display = meta.kind === "transcript" ? "flex" : "none";
@@ -1800,18 +1845,54 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   return true;
 }
 
+const VIEW_LEVELS = { standard: "표준", beginner: "입문", deep: "심화" };
+const PROTECTED_VIEWS = { detailed: "상세 요약", refined: "정제 전사록", raw: "원본", legacy_summary: "기존 요약" };
+const pendingViewChanges = new Set();
+
+function viewChangeKey(itemId, viewKey) { return `${itemId}/${viewKey}`; }
+
+function templateDefinition(key) {
+  return [state.templates.transcript, state.templates.study, state.templates.custom]
+    .find(group => group && Object.hasOwn(group, key))?.[key];
+}
+
+function templateForView(key) {
+  const level = key.match(/^study_guide__(beginner|deep)$/)?.[1];
+  const templateKey = level ? "study_guide" : key;
+  if (["raw", "refined", "legacy_summary"].includes(key.split("__")[0])) return null;
+  if (!templateDefinition(templateKey)) return null;
+  return { template_key: templateKey, difficulty: level || "standard" };
+}
+
 function viewLabel(key) {
-  const all = { ...state.templates.transcript, ...state.templates.study, ...state.templates.custom };
-  const base = key.split("__")[0];
-  const diff = key.includes("__") ? key.split("__")[1] : "";
-  const t = all[base];
-  const diffMap = { beginner: " · 입문", deep: " · 심화" };
-  if (t) return `${t.name}${diffMap[diff] || ""}`;
-  if (base === "detailed") return `상세 요약${diffMap[diff] || ""}`;
-  if (key === "legacy_summary") return "기존 요약";
-  if (key === "refined") return "정제 전사록";
-  if (key === "raw") return "원본";
+  const [, base, level] = key.match(/^(.*)__(beginner|deep)$/) || [];
+  if (Object.hasOwn(PROTECTED_VIEWS, key)) return PROTECTED_VIEWS[key];
+  if (templateDefinition(key)) return templateDefinition(key).name || key;
+  if (base && (templateDefinition(base) || Object.hasOwn(PROTECTED_VIEWS, base))) return `${viewLabel(base)} · ${VIEW_LEVELS[level]}`;
   return key;
+}
+
+function viewExists(detail, key) {
+  return Object.hasOwn(detail.views || {}, key) || (key === "refined" && Boolean(detail.refined_text))
+    || (key === "raw" && Boolean(detail.raw_text || detail.has_audio));
+}
+
+function defaultViewKey(detail, preferred = "") {
+  const { recommended_template, category } = detail.meta || {};
+  return [preferred, "detailed", recommended_template, category, "study_guide", ...Object.keys(detail.views || {}), "refined"]
+    .find(key => key && viewExists(detail, key)) || "raw";
+}
+
+function viewHasStudyLevels() {
+  return state.detail?.meta?.kind === "study" || /^study_guide(?:__(?:beginner|deep))?$/.test(state.activeView);
+}
+
+function activeStudyLevel() { return state.activeView.match(/^study_guide__(beginner|deep)$/)?.[1] || "standard"; }
+
+function canDeleteView(key) {
+  const detail = state.detail;
+  return detail && Object.hasOwn(detail.views || {}, key) && !Object.hasOwn(PROTECTED_VIEWS, key.split("__")[0])
+    && (!Array.isArray(detail.deletable_views) || detail.deletable_views.includes(key));
 }
 
 function renderViewTabs() {
@@ -1824,31 +1905,39 @@ function renderViewTabs() {
   if (keys.includes("detailed")) ordered.push("detailed");
   if (rec && keys.includes(rec) && !ordered.includes(rec)) ordered.push(rec);
   for (const k of keys) {
-    if (k === "legacy_summary" && keys.includes("detailed")) continue;
     if (!ordered.includes(k)) ordered.push(k);
   }
-  if (d.refined_text) ordered.push("refined");
+  if (d.refined_text && !ordered.includes("refined")) ordered.push("refined");
   if ((d.raw_text || d.has_audio) && !ordered.includes("raw")) ordered.push("raw");
 
   const box = document.getElementById("viewTabs");
   box.innerHTML = ordered.map(k => {
     const isRec = rec && k === rec;
-    return `<button class="vtab ${state.activeView === k ? "active" : ""}" onclick="selectView('${k}')">${escapeHtml(viewLabel(k))}${isRec ? `<span class="rec-dot">추천</span>` : ""}</button>`;
+    return `<button type="button" class="vtab ${state.activeView === k ? "active" : ""}" data-view-key="${escapeHtml(k)}" ${state.activeView === k ? 'aria-current="page"' : ""}>${escapeHtml(viewLabel(k))}${isRec ? `<span class="rec-dot">추천</span>` : ""}</button>`;
   }).join("");
 
-  const showDiff = state.activeView.startsWith("study_guide") || (meta.kind === "study");
-  document.getElementById("diffToggle").style.display = showDiff ? "inline-flex" : "none";
-  const curDiff = state.activeView.includes("__") ? state.activeView.split("__")[1] : "standard";
+  document.getElementById("diffToggle").style.display = viewHasStudyLevels() ? "inline-flex" : "none";
+  const curDiff = activeStudyLevel();
   document.querySelectorAll("#diffToggle .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.d === curDiff));
+  document.getElementById("deepRegenBtn").hidden = !Object.hasOwn(d.views || {}, state.activeView) || !templateForView(state.activeView);
 }
 
 function selectView(k) {
+  if (!state.detail || !viewExists(state.detail, k)) return false;
+  if (state.activeView === k) return true;
+  if (!confirmLeaveInlineEdit()) return false;
   state.activeView = k;
   state.editMode = false;
   updateAudioView();
   renderViewTabs();
   renderMainContent();
+  return true;
 }
+
+document.getElementById("viewTabs").addEventListener("click", event => {
+  const key = event.target.closest("[data-view-key]")?.dataset.viewKey;
+  if (key && selectView(key)) document.getElementById("viewTabs").querySelector(".active")?.focus();
+});
 
 function currentMarkdownText() {
   const d = state.detail;
@@ -2016,7 +2105,11 @@ function renderDocHeaderHtml(meta) {
           <span aria-hidden="true">+</span> 템플릿 추가 생성
         </button>
         <button type="button" class="btn" aria-haspopup="dialog" onclick="openDiagramPicker()">도해 생성</button>
-      </div>`}
+        ${canDeleteView(state.activeView) ? '<button type="button" class="btn" id="viewManageBtn" aria-haspopup="dialog" onclick="openViewManagement()">탭 관리</button>' : ""}
+      </div>
+      ${viewHasStudyLevels() ? `<div class="seg-group doc-mobile-levels" role="group" aria-label="교재 난이도">
+        ${["beginner", "standard", "deep"].map(level => `<button type="button" class="seg-btn ${activeStudyLevel() === level ? "active" : ""}" onclick="switchDifficulty('${level}')">${VIEW_LEVELS[level]}</button>`).join("")}
+      </div>` : ""}`}
     </header>`;
 }
 
@@ -2033,7 +2126,7 @@ async function renderMainContent() {
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
         <strong>편집 중 — ${escapeHtml(viewLabel(state.activeView))}</strong>
         <div style="display:flex;gap:8px;">
-          <button class="btn btn-primary btn-sm" onclick="saveInlineEdit()">저장</button>
+          <button class="btn btn-primary btn-sm" id="inlineSaveBtn" onclick="saveInlineEdit()">저장</button>
           <button class="btn btn-sm" onclick="toggleEditMode()">취소</button>
         </div>
       </div>
@@ -2239,7 +2332,7 @@ function fmtMMSS(sec) {
 function jumpToTimestamp(ts) {
   const sec = parseTS(ts);
   const player = document.getElementById("audioPlayer");
-  if (state.detail?.has_audio && !audioViewIsActive()) selectView("raw");
+  if (state.detail?.has_audio && !audioViewIsActive() && !selectView("raw")) return;
   if (audioViewIsActive()) {
     if (player.readyState >= HTMLMediaElement.HAVE_METADATA) player.currentTime = sec;
     else state.pendingAudioSeek = sec;
@@ -2429,10 +2522,33 @@ async function saveItemMeta() {
   loadItems();
 }
 
-function toggleEditMode() { state.editMode = !state.editMode; renderMainContent(); }
+function hasUnsavedInlineEdit() {
+  const editor = state.editMode && document.getElementById("inlineEditor");
+  return Boolean(editor && editor.value !== editor.defaultValue);
+}
+function confirmLeaveInlineEdit() { return !hasUnsavedInlineEdit() || confirm("저장하지 않은 변경사항을 버릴까요?"); }
+
+window.addEventListener("beforeunload", event => {
+  if (hasUnsavedInlineEdit()) event.preventDefault();
+});
+
+function toggleEditMode() {
+  if (state.editMode && !confirmLeaveInlineEdit()) return;
+  if (!state.editMode && pendingViewChanges.has(viewChangeKey(state.currentId, state.activeView))) {
+    return toast("현재 보기를 갱신 중입니다.");
+  }
+  state.editMode = !state.editMode;
+  renderMainContent();
+}
 async function saveInlineEdit() {
-  const content = document.getElementById("inlineEditor").value;
+  const editor = document.getElementById("inlineEditor");
+  const button = document.getElementById("inlineSaveBtn");
   const {currentId, activeView} = state;
+  const key = viewChangeKey(currentId, activeView);
+  if (!editor || !currentId || pendingViewChanges.has(key)) return;
+  const content = editor.value;
+  pendingViewChanges.add(key);
+  button.disabled = true;
   try {
     const result = await reqJson(`/api/items/${encodeURIComponent(currentId)}/view`, {
       method: "PUT",
@@ -2440,25 +2556,27 @@ async function saveInlineEdit() {
       body: JSON.stringify({ view_key: activeView, content }),
     });
     toast(result.obsidian_synced ? "노트와 Obsidian에 저장했습니다." : "노트를 저장했습니다.");
-    if (state.currentId === currentId && state.activeView === activeView) await openItem(currentId, activeView);
+    if (editor.isConnected && state.currentId === currentId && state.activeView === activeView) {
+      editor.defaultValue = content;
+      if (editor.value === content) await openItem(currentId, activeView);
+    }
   } catch (error) {
     toast(`저장하지 못했습니다. ${error.message}`, 6000);
+  } finally {
+    pendingViewChanges.delete(key);
+    if (button.isConnected) button.disabled = false;
   }
 }
 
-async function switchDifficulty(diff) {
-  if (!state.currentId) return;
+function switchDifficulty(diff) {
+  if (!state.currentId || !Object.hasOwn(VIEW_LEVELS, diff)) return;
   const targetKey = diff === "standard" ? "study_guide" : `study_guide__${diff}`;
-  if (state.detail && state.detail.views && state.detail.views[targetKey]) {
-    selectView(targetKey); return;
-  }
-  const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/generate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ template_key: "study_guide", difficulty: diff }),
-  });
-  const res = await pollJob(r.job_id, `교재 (${diff}) 생성`);
-  await openItem(state.currentId, res.view_key);
+  if (viewExists(state.detail, targetKey)) return selectView(targetKey);
+  if (state.editMode) return toast("편집을 마친 뒤 보기를 생성하세요.");
+  const payload = templateForView(targetKey);
+  if (!payload) return toast("교재 템플릿을 찾을 수 없습니다.");
+  runViewChange({itemId: state.currentId, viewKey: targetKey, payload, kind: "generate"})
+    .catch(error => toast(error.message, 6000));
 }
 
 function openGenerationPicker(dialogId) {
@@ -2479,62 +2597,87 @@ function openGenerationPicker(dialogId) {
 
 function templateOptions() {
   const { transcript, study, custom } = state.templates;
-  return Object.entries(state.detail.meta.kind === "study"
-    ? { ...study, ...transcript, ...custom }
-    : { ...transcript, ...study, ...custom });
+  const isStudy = state.detail.meta.kind === "study";
+  const sameKind = new Set(Object.keys(isStudy ? study || {} : transcript || {}));
+  const views = state.detail.views || {};
+  const recommended = state.detail.meta.recommended_template || (isStudy ? "study_guide" : state.detail.meta.category);
+  const keys = new Set([...sameKind, ...Object.keys(isStudy ? transcript || {} : study || {}), ...Object.keys(custom || {})]);
+  return [...keys]
+    .filter(key => !["raw", "refined", "legacy_summary"].includes(key.split("__")[0]))
+    .map(key => ({
+      key, definition: templateDefinition(key), recommended: key === recommended,
+      levels: key === "study_guide" ? Object.keys(VIEW_LEVELS).filter(level => Object.hasOwn(views, templateTargetKey(key, level))) : [],
+      generated: Object.hasOwn(views, key) || (key === "study_guide" && Object.keys(VIEW_LEVELS).some(level => Object.hasOwn(views, templateTargetKey(key, level)))),
+      sameKind: sameKind.has(key) || custom?.[key]?.target === state.detail.meta.kind,
+    }))
+    .sort((a, b) => (Number(b.recommended) * 3 + Number(!b.generated) * 2 + Number(b.sameKind))
+      - (Number(a.recommended) * 3 + Number(!a.generated) * 2 + Number(a.sameKind)));
 }
 
+function templateTargetKey(key, level = "standard") {
+  return key === "study_guide" && level !== "standard" ? `study_guide__${level}` : key;
+}
+
+let templatePickerRequest = 0;
 async function openTemplatePicker() {
   const dialog = openGenerationPicker("templateDialog");
-  if (!dialog) return;
+  if (!dialog || state.editMode) return;
+  const request = ++templatePickerRequest;
   const choices = document.getElementById("templateChoices");
   const form = choices.form;
   const status = form.querySelector(".generation-status");
   const itemId = state.currentId;
   choices.innerHTML = "<legend>템플릿 선택</legend>";
+  document.getElementById("templateLevel").value = templateForView(state.activeView)?.difficulty || "standard";
   updateTemplatePickerButton(form);
+  status.textContent = "템플릿 불러오는 중…";
   dialog.showModal();
-  let options = templateOptions();
-  if (!options.length) {
-    status.textContent = "템플릿 불러오는 중…";
-    try {
-      const result = await reqJson("/api/templates");
-      if (!dialog.open || state.currentId !== itemId) return;
-      state.templates = result.templates;
-      options = templateOptions();
-    } catch (error) {
-      status.setAttribute("role", "alert");
-      status.textContent = `템플릿을 불러오지 못했습니다. ${error.message}`;
-      return;
-    }
+  try {
+    const result = await reqJson("/api/templates");
+    if (request !== templatePickerRequest || !dialog.open || state.currentId !== itemId) return;
+    state.templates = result.templates;
+    renderViewTabs();
+  } catch (error) {
+    if (request !== templatePickerRequest || !dialog.open) return;
+    status.setAttribute("role", "alert");
+    status.textContent = `템플릿을 불러오지 못했습니다. ${error.message}`;
+    return;
   }
+  const options = templateOptions();
   status.textContent = options.length ? "" : "등록된 템플릿이 없습니다.";
-  const generated = new Set(Object.keys(state.detail.views || {}).map(key => key.split("__")[0]));
-  const selected = options.find(([key]) => !generated.has(key))?.[0] || options[0]?.[0];
-  const current = state.activeView.split("__")[0];
-  choices.insertAdjacentHTML("beforeend", options.map(([key, definition], index) => {
-    const states = [key === current ? "현재 보기" : "", generated.has(key) ? "생성됨" : ""].filter(Boolean).join(" · ");
-    const nameId = `templateName${index}`;
-    const descriptionId = `templateDetail${index}`;
-    const availabilityId = `templateAvailability${index}`;
-    const descriptionRefs = states ? `${descriptionId} ${availabilityId}` : descriptionId;
+  const primary = options.slice(0, 4);
+  const selected = primary.find(option => !option.generated)?.key || primary[0]?.key;
+  const current = templateForView(state.activeView)?.template_key || state.activeView;
+  const card = ({key, definition, recommended, levels, generated}, index) => {
+    const states = [
+      recommended ? '<span class="template-recommended">추천</span>' : "",
+      key === current ? "현재 보기" : "",
+      levels.length ? `생성됨 (${levels.map(level => VIEW_LEVELS[level]).join(", ")})` : generated ? "생성됨" : "",
+    ].filter(Boolean).join(" · ");
     return `<label class="template-choice">
-      <input type="radio" name="template_key" value="${escapeHtml(key)}" aria-labelledby="${nameId}" aria-describedby="${descriptionRefs}" ${key === selected ? "checked" : ""}/>
+      <input type="radio" name="template_key" value="${escapeHtml(key)}" aria-labelledby="templateName${index}" aria-describedby="templateDetail${index}${states ? ` templateStatus${index}` : ""}" ${key === selected ? "checked" : ""}/>
       <span class="template-choice-details">
-        <span class="template-choice-name"><strong id="${nameId}">${escapeHtml(definition.name || key)}</strong><span id="${availabilityId}" class="template-availability">${states}</span></span>
-        <span class="template-description" id="${descriptionId}">${escapeHtml(definition.description || "")}</span>
+        <span class="template-choice-name"><strong id="templateName${index}">${escapeHtml(definition.name || key)}</strong>
+          ${states ? `<span class="template-availability" id="templateStatus${index}">${states}</span>` : ""}</span>
+        <span class="template-description" id="templateDetail${index}">${escapeHtml(definition.picker_hint || definition.description || "")}</span>
       </span>
     </label>`;
-  }).join(""));
+  };
+  choices.insertAdjacentHTML("beforeend", `<div class="template-grid">${primary.map(card).join("")}</div>
+    ${options.length > primary.length ? `<details class="template-more"><summary>다른 템플릿 (${options.length - primary.length})</summary>
+      <div class="template-grid">${options.slice(primary.length).map((option, i) => card(option, i + primary.length)).join("")}</div></details>` : ""}`);
   updateTemplatePickerButton(form);
   choices.querySelector(":checked")?.focus();
 }
 
 function updateTemplatePickerButton(form) {
   const button = form.querySelector('button[type="submit"]');
-  const key = new FormData(form).get("template_key");
-  button.disabled = !key || Boolean(form.dataset.running);
-  button.textContent = key && Object.hasOwn(state.detail?.views || {}, key) ? "다시 생성" : "생성";
+  const selected = new FormData(form);
+  const key = selected.get("template_key");
+  document.getElementById("templateLevelSettings").hidden = key !== "study_guide";
+  const target = templateTargetKey(key, selected.get("difficulty"));
+  button.disabled = !key || Boolean(form.dataset.running) || pendingViewChanges.has(viewChangeKey(state.currentId, target));
+  button.textContent = key && Object.hasOwn(state.detail?.views || {}, target) ? "다시 생성" : "생성";
 }
 
 async function runNoteGeneration(form, endpoint, payload, label, onSuccess) {
@@ -2569,33 +2712,197 @@ async function runNoteGeneration(form, endpoint, payload, label, onSuccess) {
 }
 
 function submitTemplatePicker(form) {
-  const templateKey = new FormData(form).get("template_key");
-  if (!templateKey) return;
+  const data = new FormData(form);
+  const templateKey = data.get("template_key");
+  if (!templateKey || !templateDefinition(templateKey) || form.dataset.running) return;
+  const dialog = form.closest("dialog");
+  const difficulty = templateKey === "study_guide" ? data.get("difficulty") : "standard";
+  const viewKey = templateTargetKey(templateKey, difficulty);
+  const action = { itemId: dialog.dataset.itemId, viewKey, payload: { template_key: templateKey, difficulty }, kind: "generate" };
+  if (Object.hasOwn(state.detail?.views || {}, viewKey)) return confirmViewChange(action, dialog);
+  return startViewChangeFromForm(form, action);
+}
+
+const viewManageDialog = document.getElementById("viewManageDialog");
+const viewConfirmDialog = document.getElementById("viewConfirmDialog");
+let viewConfirmation = null;
+let viewSubmission = 0;
+let viewManageRequest = 0;
+let viewRefreshRequest = 0;
+
+async function openViewManagement() {
+  const { currentId, activeView } = state;
+  if (!canDeleteView(activeView) || state.editMode) return;
+  const request = ++viewManageRequest;
+  const regenerate = document.getElementById("viewRegenerateBtn");
+  const remove = document.getElementById("viewDeleteBtn");
+  const help = document.getElementById("viewManageHelp");
+  regenerate.disabled = true;
+  remove.disabled = pendingViewChanges.has(viewChangeKey(currentId, activeView));
+  const action = { itemId: currentId, viewKey: activeView, kind: "delete" };
+  remove.onclick = () => confirmViewChange(action, viewManageDialog);
+  document.getElementById("viewManageContext").textContent = `${state.detail.meta.title || "현재 노트"} · ${viewLabel(activeView)}`;
+  help.hidden = false;
+  help.textContent = "연결된 템플릿을 확인하는 중…";
+  viewManageDialog.showModal();
+  try {
+    const result = await reqJson("/api/templates");
+    if (request !== viewManageRequest || !viewManageDialog.open || state.currentId !== currentId || state.activeView !== activeView) return;
+    state.templates = result.templates;
+    renderViewTabs();
+    const payload = templateForView(activeView);
+    const busy = pendingViewChanges.has(viewChangeKey(currentId, activeView));
+    regenerate.disabled = !payload || busy;
+    remove.disabled = busy;
+    regenerate.onclick = payload ? () => confirmViewChange({...action, kind: "generate", payload}, viewManageDialog) : null;
+    help.hidden = Boolean(payload) && !busy;
+    help.textContent = busy ? "이 탭을 갱신하는 중입니다." : "연결된 템플릿이 없어 다시 생성할 수 없습니다.";
+  } catch (error) {
+    if (request === viewManageRequest && viewManageDialog.open) help.textContent = `템플릿 확인 실패. ${error.message}`;
+  }
+}
+
+function confirmViewChange(action, origin = null) {
+  if (state.currentId !== action.itemId || state.editMode) return;
+  if (pendingViewChanges.has(viewChangeKey(action.itemId, action.viewKey))) return toast("이 탭을 갱신하는 중입니다.");
+  const deleting = action.kind === "delete";
+  if (deleting ? !canDeleteView(action.viewKey) : !templateForView(action.viewKey)) return;
+  viewConfirmation = { action, origin };
+  const label = deleting ? "탭 삭제" : "다시 생성";
+  viewConfirmDialog.querySelector(".generation-status").textContent = "";
+  document.getElementById("viewConfirmTitle").textContent = label;
+  const target = `‘${state.detail.meta.title || "현재 노트"}’의 ‘${viewLabel(action.viewKey)}’ 탭`;
+  document.getElementById("viewConfirmMessage").textContent = deleting
+    ? `${target}을 삭제할까요?`
+    : `${target}을 다시 생성하면 기존 내용이 바뀝니다.`;
+  document.getElementById("viewConfirmSubmit").textContent = label;
+  viewConfirmDialog.showModal();
+}
+
+document.getElementById("viewConfirmCancel").addEventListener("click", () => viewConfirmDialog.close());
+viewConfirmDialog.addEventListener("cancel", event => {
+  if (document.getElementById("viewConfirmForm").dataset.running) event.preventDefault();
+});
+document.getElementById("viewConfirmForm").addEventListener("submit", event => {
+  event.preventDefault();
+  if (viewConfirmation) startViewChangeFromForm(event.currentTarget, viewConfirmation.action, viewConfirmation.origin);
+});
+
+async function startViewChangeFromForm(form, action, origin = null) {
+  if (form.dataset.running) return;
+  const dialog = form.closest("dialog");
+  const submit = form.querySelector('button[type="submit"]');
+  const cancel = form.querySelector("#viewConfirmCancel");
+  const status = form.querySelector(".generation-status");
+  const submission = String(++viewSubmission);
+  form.dataset.running = submission;
+  submit.disabled = true;
+  if (cancel) cancel.disabled = true;
+  const release = () => {
+    if (form.dataset.running !== submission) return;
+    delete form.dataset.running;
+    submit.disabled = false;
+    if (cancel) cancel.disabled = false;
+    if (dialog.id === "templateDialog") updateTemplatePickerButton(form);
+  };
+  status.setAttribute("role", "status");
+  status.textContent = "요청 중…";
+  try {
+    await runViewChange(action, () => {
+      if (dialog.open) dialog.close();
+      if (origin?.open) origin.close();
+      release();
+    });
+  } catch (error) {
+    if (form.dataset.running === submission && dialog.open) {
+      status.setAttribute("role", "alert");
+      status.textContent = error.message;
+    } else toast(error.message, 6000);
+  } finally {
+    release();
+  }
+}
+
+async function runViewChange(action, accepted = () => {}) {
+  const { itemId, viewKey, kind, payload } = action;
+  const key = viewChangeKey(itemId, viewKey);
+  if (state.currentId !== itemId || state.editMode) throw new Error("편집을 마친 뒤 현재 노트에서 다시 시도하세요.");
+  if (pendingViewChanges.has(key)) throw new Error("이 탭을 갱신하는 중입니다.");
+  if (kind === "delete" && !canDeleteView(viewKey)) throw new Error("이 탭은 삭제할 수 없습니다.");
+  if (kind === "generate" && !templateDefinition(payload.template_key)) throw new Error("연결된 템플릿을 찾을 수 없습니다.");
+  const initialRequest = state.itemRequest;
   const initialView = state.activeView;
-  return runNoteGeneration(form, "generate", { template_key: templateKey }, `${viewLabel(templateKey)} 생성`,
-    (result, itemId) => openItem(itemId, state.activeView === initialView ? result.view_key : state.activeView));
+  const path = `/api/items/${encodeURIComponent(itemId)}`;
+  pendingViewChanges.add(key);
+  try {
+    let preferred = "";
+    if (kind === "delete") {
+      await reqJson(`${path}/views/${encodeURIComponent(viewKey)}`, {method: "DELETE"});
+      accepted();
+      if (state.currentId === itemId) {
+        delete state.detail.views[viewKey];
+        if (Array.isArray(state.detail.deletable_views)) state.detail.deletable_views = state.detail.deletable_views.filter(k => k !== viewKey);
+        if (state.activeView === viewKey) state.activeView = defaultViewKey(state.detail);
+        updateAudioView();
+        renderViewTabs();
+        if (!state.editMode) renderMainContent();
+      }
+      toast("탭을 삭제했습니다.");
+    } else {
+      const endpoint = kind === "refine" ? "refine" : "generate";
+      const request = await reqJson(`${path}/${endpoint}`, {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload || {}),
+      });
+      accepted();
+      const result = await pollJob(request.job_id, kind === "refine" ? "전사 정제" : `${viewLabel(viewKey)} 생성`);
+      preferred = result?.view_key || viewKey;
+    }
+    if (state.currentId !== itemId) return;
+    try {
+      const request = state.itemRequest;
+      const refresh = ++viewRefreshRequest;
+      const detail = await reqJson(path);
+      if (state.currentId !== itemId || request !== state.itemRequest || refresh !== viewRefreshRequest) return;
+      if (kind === "delete") {
+        delete detail.views[viewKey];
+        if (Array.isArray(detail.deletable_views)) detail.deletable_views = detail.deletable_views.filter(k => k !== viewKey);
+      }
+      if (state.editMode) {
+        state.detail.views = detail.views;
+        state.detail.deletable_views = detail.deletable_views;
+        renderViewTabs();
+        return;
+      }
+      const showGenerated = state.itemRequest === initialRequest && state.activeView === initialView && preferred;
+      state.detail = detail;
+      state.activeView = defaultViewKey(detail, showGenerated || state.activeView);
+      updateAudioView();
+      renderViewTabs();
+      renderMainContent();
+      renderSplitSource();
+      if (document.activeElement === document.body && !document.querySelector("dialog[open]")) {
+        document.getElementById("viewTabs").querySelector(".active")?.focus({preventScroll: true});
+      }
+    } catch {
+      toast("탭은 갱신됐습니다. 최신 내용을 보려면 노트를 다시 열어 주세요.", 6000);
+    }
+  } finally {
+    pendingViewChanges.delete(key);
+  }
 }
 
-async function regenerateDeep() {
-  if (!state.currentId) return;
-  const baseKey = state.activeView.split("__")[0];
-  const tplKey = (baseKey === "raw" || baseKey === "refined" || baseKey === "legacy_summary")
-    ? (state.detail.meta.category === "study" ? "study_guide" : state.detail.meta.category || "detailed")
-    : baseKey;
-  const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/generate`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ template_key: tplKey, model: "role-reason" }),
-  });
-  const res = await pollJob(r.job_id, "심화 모델 재분석");
-  await openItem(state.currentId, res.view_key);
+function regenerateDeep() {
+  const { currentId, activeView } = state;
+  const payload = templateForView(activeView);
+  if (payload && Object.hasOwn(state.detail?.views || {}, activeView)) {
+    confirmViewChange({ itemId: currentId, viewKey: activeView, payload: {...payload, model: "role-reason"}, kind: "generate" });
+  }
 }
 
-async function refineTranscript() {
-  if (!state.currentId) return;
-  const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/refine`, { method: "POST", body: "{}" });
-  await pollJob(r.job_id, "전사 정제 · 화자구분");
-  await openItem(state.currentId, "refined");
+function refineTranscript() {
+  if (!state.currentId || state.editMode) return;
+  runViewChange({ itemId: state.currentId, viewKey: "refined", kind: "refine" })
+    .catch(error => toast(error.message, 6000));
 }
 
 function openDiagramPicker() {

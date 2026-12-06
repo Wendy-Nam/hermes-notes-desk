@@ -986,6 +986,13 @@ def get_db() -> sqlite3.Connection:
             id TEXT PRIMARY KEY,
             deleted_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS note_view_changes (
+            item_id TEXT NOT NULL,
+            view_key TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            deleted INTEGER NOT NULL,
+            PRIMARY KEY (item_id, view_key)
+        );
         CREATE TABLE IF NOT EXISTS saved_actions (
             item_id TEXT NOT NULL,
             task_text TEXT NOT NULL,
@@ -1021,9 +1028,7 @@ def save_meta(item_id: str, meta: dict[str, Any]) -> None:
     meta["id"] = item_id
     meta["updated_at"] = datetime.now(KST).isoformat(timespec="seconds")
     p = item_dir(item_id) / "meta.json"
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(p)
+    _write_note_file(p, json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))
 
 
 def _item_deleted(conn: sqlite3.Connection, item_id: str) -> bool:
@@ -1033,6 +1038,35 @@ def _item_deleted(conn: sqlite3.Connection, item_id: str) -> bool:
 def item_available(item_id: str) -> bool:
     with closing(get_db()) as conn:
         return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone() is not None
+
+
+def protected_view(view_key: str) -> bool:
+    return view_key.casefold().split("__", 1)[0] in {"detailed", "raw", "refined", "legacy_summary"}
+
+
+def _valid_view_key(view_key: str) -> bool:
+    return bool(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,119}", view_key))
+
+
+def _view_state(conn: sqlite3.Connection, item_id: str, view_key: str) -> tuple[int, bool]:
+    row = conn.execute(
+        "SELECT revision, deleted FROM note_view_changes WHERE item_id = ? AND view_key = ?",
+        (item_id, view_key),
+    ).fetchone()
+    return (row["revision"], bool(row["deleted"])) if row else (0, False)
+
+
+def view_revision(item_id: str, view_key: str) -> int:
+    with closing(get_db()) as conn:
+        return _view_state(conn, item_id, view_key)[0]
+
+
+def _record_view_change(conn: sqlite3.Connection, item_id: str, view_key: str, *, deleted: bool) -> None:
+    conn.execute(
+        """INSERT INTO note_view_changes VALUES (?, ?, 1, ?)
+           ON CONFLICT(item_id, view_key) DO UPDATE SET revision = revision + 1, deleted = excluded.deleted""",
+        (item_id, view_key, deleted),
+    )
 
 
 def delete_item(item_id: str) -> bool:
@@ -1049,6 +1083,7 @@ def delete_item(item_id: str) -> bool:
         conn.execute("DELETE FROM rag_chunks WHERE item_id = ?", (item_id,))
         conn.execute("DELETE FROM rag_retry_schedule WHERE scope = ?", ("item:" + item_id,))
         conn.execute("DELETE FROM saved_actions WHERE item_id = ?", (item_id,))
+        conn.execute("DELETE FROM note_view_changes WHERE item_id = ?", (item_id,))
         return True
 
 
@@ -1056,7 +1091,10 @@ def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str
     own = conn is None
     if conn is None:
         conn = get_db()
+    transaction = not conn.in_transaction
     try:
+        if transaction:
+            conn.execute("BEGIN IMMEDIATE")
         d = item_dir(item_id)
         meta = load_meta(item_id)
         views = sorted(p.stem for p in (d / "views").glob("*.md"))
@@ -1081,9 +1119,9 @@ def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str
         meta["images"] = images
         meta["exports"] = exports
         meta["qa_count"] = len(qas)
-        conn.execute("BEGIN IMMEDIATE")
         if _item_deleted(conn, item_id):
-            conn.commit()
+            if transaction:
+                conn.commit()
             return meta
         save_meta(item_id, meta)
 
@@ -1135,11 +1173,87 @@ def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str
                 qa_txt[:100000],
             ),
         )
-        conn.commit()
+        if transaction:
+            conn.commit()
         return meta
+    except Exception:
+        if transaction:
+            conn.rollback()
+        raise
     finally:
         if own:
             conn.close()
+
+
+def _write_note_file(path: Path, data: bytes, *, mode: int | None = None) -> None:
+    if mode is None:
+        mode = path.stat().st_mode & 0o777 if path.is_file() else 0o644
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp_path = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.close()
+            os.chmod(temp_path, mode)
+            temp_path.replace(path)
+        finally:
+            temp_path.unlink(missing_ok=True)
+
+
+@contextmanager
+def _change_view_file(conn: sqlite3.Connection, path: Path, content: str | None):
+    # The database write lock is held while publishing the view and refreshing its index.
+    paths = (path, path.parent.parent / "meta.json")
+    previous = [(file, (file.read_bytes(), file.stat().st_mode & 0o777) if file.is_file() else None) for file in paths]
+    try:
+        if content is None:
+            path.unlink()
+        else:
+            _write_note_file(path, content.encode("utf-8"))
+        yield
+        conn.commit()
+    except Exception:
+        try:
+            for file, backup in previous:
+                if backup is None:
+                    file.unlink(missing_ok=True)
+                else:
+                    data, mode = backup
+                    _write_note_file(file, data, mode=mode)
+        finally:
+            conn.rollback()
+        raise
+
+
+def delete_view(item_id: str, view_key: str) -> bool:
+    if not _valid_view_key(view_key) or protected_view(view_key):
+        raise ValueError("원문과 기본 요약은 삭제할 수 없습니다." if protected_view(view_key) else "잘못된 보기입니다.")
+    with closing(get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        item = conn.execute("SELECT kind FROM items WHERE id = ?", (item_id,)).fetchone()
+        if item is None:
+            return False
+        if _view_state(conn, item_id, view_key)[1]:
+            return True
+        directory = item_dir(item_id)
+        if view_key == "study_guide" and load_meta(item_id).get("source_type") == "series_rollup":
+            raise ValueError("통합 노트의 기본 보기는 삭제할 수 없습니다.")
+        path = directory / "views" / f"{view_key}.md"
+        if path.is_symlink() or not path.is_file():
+            return False
+        removed_tasks = {match[2].strip() for _, match in _task_lines(path.read_text(encoding="utf-8", errors="replace"))}
+        with _change_view_file(conn, path, None):
+            _record_view_change(conn, item_id, view_key, deleted=True)
+            conn.execute("DELETE FROM rag_chunks WHERE item_id = ? AND source_kind = ?", (item_id, f"view:{view_key}"))
+            if removed_tasks:
+                sources = list(path.parent.glob("*.md"))
+                raw = directory / "raw.txt"
+                if item["kind"] == "study" and raw.is_file():
+                    sources.append(raw)
+                for source in sources:
+                    removed_tasks.difference_update(match[2].strip() for _, match in _task_lines(source.read_text(encoding="utf-8", errors="replace")))
+                conn.executemany("DELETE FROM saved_actions WHERE item_id = ? AND task_text = ?", ((item_id, task) for task in removed_tasks))
+            index_item(item_id, conn=conn)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -1294,7 +1408,9 @@ def sync_index() -> dict[str, int]:
 
             # Check companion -summary.md if no views yet
             views_dir = d / "views"
-            if not any(views_dir.glob("*.md")):
+            if not any(views_dir.glob("*.md")) and not conn.execute(
+                "SELECT 1 FROM note_view_changes WHERE item_id = ? AND deleted = 1 LIMIT 1", (item_id,),
+            ).fetchone():
                 sum_path = md_path.with_name(md_path.stem + "-summary.md")
                 initial_sum = summary_part
                 if sum_path.is_file():
@@ -1793,13 +1909,32 @@ def _sync_obsidian_note(item_id: str, meta: dict[str, Any], primary_md: str, qas
             md_path.write_text(base_doc + "\n", encoding="utf-8")
 
 
+def generation_view_key(template_key: str, difficulty: str) -> str:
+    if not _valid_view_key(template_key) or template_key.casefold().split("__", 1)[0] in {"raw", "refined", "legacy_summary"}:
+        raise ValueError("잘못된 템플릿입니다.")
+    if difficulty not in DIFFICULTY_PROMPTS:
+        raise ValueError("지원하지 않는 난이도입니다.")
+    return f"{template_key}__{difficulty}" if template_key == "study_guide" and difficulty != "standard" else template_key
+
+
 def generate_view(
     item_id: str,
     template_key: str,
     *,
     difficulty: str = "standard",
     model: str | None = None,
+    restore_deleted: bool = False,
+    expected_revision: int | None = None,
 ) -> dict[str, Any]:
+    view_key = generation_view_key(template_key, difficulty)
+    with closing(get_db()) as conn:
+        revision, deleted = _view_state(conn, item_id, view_key)
+        if _item_deleted(conn, item_id):
+            raise ValueError("노트를 찾을 수 없습니다.")
+    if expected_revision is not None and expected_revision != revision:
+        raise ValueError("보기가 바뀌었습니다. 새로고침 후 다시 시도해 주세요.")
+    if deleted and not restore_deleted:
+        return {"ok": True, "item_id": item_id, "view_key": view_key, "skipped": True}
     d = item_dir(item_id)
     meta = load_meta(item_id)
     tpl = get_template_def(template_key)
@@ -1861,18 +1996,27 @@ def generate_view(
         temperature=0.2,
     )
 
-    view_key = f"{template_key}__{difficulty}" if (template_key == "study_guide" and difficulty != "standard") else template_key
+    if not content.strip():
+        raise ValueError("템플릿 응답이 비어 있습니다. 다시 생성해 주세요.")
     stamp_footer = f"\n\n---\n_생성: {tpl['name']} · v3 · {used_model} · {datetime.now(KST):%Y-%m-%d %H:%M}_\n"
     out_md = content.strip() + stamp_footer
-    (d / "views" / f"{view_key}.md").write_text(out_md, encoding="utf-8")
-
-    # If primary view, sync back to Obsidian
-    if view_key in ("detailed", meta.get("category"), "study_guide"):
-        qa_p = d / "qa.json"
-        qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
-        _sync_obsidian_note(item_id, meta, out_md, qas)
-
-    index_item(item_id)
+    with closing(get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _item_deleted(conn, item_id) or _view_state(conn, item_id, view_key)[0] != revision:
+            raise ValueError("보기가 바뀌었습니다. 새로고침 후 다시 시도해 주세요.")
+        if not get_template_def(template_key):
+            raise ValueError("템플릿을 찾을 수 없습니다.")
+        path = d / "views" / f"{view_key}.md"
+        if path.is_symlink():
+            raise ValueError("지원하지 않는 보기 파일입니다.")
+        with _change_view_file(conn, path, out_md):
+            _record_view_change(conn, item_id, view_key, deleted=False)
+            index_item(item_id, conn=conn)
+            latest_meta = load_meta(item_id)
+            if view_key == "detailed" or (not restore_deleted and view_key in (latest_meta.get("category"), "study_guide")):
+                qa_p = d / "qa.json"
+                qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
+                _sync_obsidian_note(item_id, latest_meta, out_md, qas)
     try:
         index_item_embeddings(item_id)
     except Exception:
@@ -1971,8 +2115,8 @@ def process_plaud_note(
         for fut in concurrent.futures.as_completed(futs):
             tk = futs[fut]
             try:
-                fut.result()
-                generated_views.append(tk)
+                if not fut.result().get("skipped"):
+                    generated_views.append(tk)
             except Exception:
                 pass
 
@@ -2012,6 +2156,7 @@ def backfill_notes(limit: int = 10, min_chars: int = 300, force: bool = False) -
         rows = conn.execute(
             "SELECT id, chars FROM items WHERE kind = 'transcript' ORDER BY recorded_at DESC, updated_at DESC"
         ).fetchall()
+        deleted_views = set(map(tuple, conn.execute("SELECT item_id, view_key FROM note_view_changes WHERE deleted = 1")))
     finally:
         conn.close()
 
@@ -2037,7 +2182,9 @@ def backfill_notes(limit: int = 10, min_chars: int = 300, force: bool = False) -
         need_ref = force or (not ref_p.is_file()) or (ref_p.stat().st_size < 100) or ("**" not in ref_p.read_text(encoding="utf-8", errors="ignore")[:1200])
         need_det = force or (not det_p.is_file()) or ("· v3 ·" not in det_p.read_text(encoding="utf-8", errors="ignore"))
         rec_p = (d / "views" / f"{rec_tpl}.md") if rec_tpl else None
-        need_rec = force or (not rec_tpl) or (not rec_p.is_file()) or ("· v3 ·" not in rec_p.read_text(encoding="utf-8", errors="ignore"))
+        need_rec = (iid, rec_tpl) not in deleted_views and (
+            force or not rec_p or not rec_p.is_file() or "· v3 ·" not in rec_p.read_text(encoding="utf-8", errors="ignore")
+        )
 
         if not (need_ref or need_det or need_rec):
             skipped += 1
@@ -2077,7 +2224,10 @@ def backfill_notes(limit: int = 10, min_chars: int = 300, force: bool = False) -
             to_gen: list[str] = []
             if need_det:
                 to_gen.append("detailed")
-            if rec_tpl and rec_tpl != "detailed" and (force or not (d / "views" / f"{rec_tpl}.md").is_file() or ("· v3 ·" not in (d / "views" / f"{rec_tpl}.md").read_text(encoding="utf-8", errors="ignore"))):
+            if rec_tpl and rec_tpl != "detailed" and (iid, rec_tpl) not in deleted_views and (
+                force or not (d / "views" / f"{rec_tpl}.md").is_file()
+                or "· v3 ·" not in (d / "views" / f"{rec_tpl}.md").read_text(encoding="utf-8", errors="ignore")
+            ):
                 to_gen.append(rec_tpl)
 
             if to_gen:
@@ -2507,12 +2657,20 @@ def save_view_edit(item_id: str, view_key: str, new_content: str) -> dict[str, A
     elif safe_key == "refined":
         (d / "refined.md").write_text(content, encoding="utf-8")
     else:
-        (d / "views" / f"{safe_key}.md").write_text(content, encoding="utf-8")
-        if safe_key in ("detailed", meta.get("category"), "study_guide"):
-            qa_p = d / "qa.json"
-            qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
-            _sync_obsidian_note(item_id, meta, content, qas)
-    index_item(item_id)
+        with closing(get_db()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            path = d / "views" / f"{safe_key}.md"
+            if _item_deleted(conn, item_id) or _view_state(conn, item_id, safe_key)[1] or not path.is_file() or path.is_symlink():
+                return {"ok": False, "error": "이미 삭제되었거나 저장할 수 없는 보기입니다."}
+            with _change_view_file(conn, path, content):
+                _record_view_change(conn, item_id, safe_key, deleted=False)
+                index_item(item_id, conn=conn)
+                if safe_key in ("detailed", meta.get("category"), "study_guide"):
+                    qa_p = d / "qa.json"
+                    qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
+                    _sync_obsidian_note(item_id, meta, content, qas)
+    if safe_key in ("raw", "refined"):
+        index_item(item_id)
     try:
         index_item_embeddings(item_id)
     except Exception:
@@ -2777,6 +2935,9 @@ def _index_item_embeddings(item_id: str, *, force: bool, missing_only: bool) -> 
         with conn:
             conn.execute("BEGIN IMMEDIATE")
             if _item_deleted(conn, item_id):
+                return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
+            current = [(chunk["chunk_id"], chunk["content_hash"]) for chunk in _chunk_document_for_rag(item_id)]
+            if current != target_sig:
                 return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
             if missing_only:
                 already_indexed = conn.execute(
@@ -3320,7 +3481,10 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
     meta = load_meta(item_id)
     views_content: dict[str, str] = {}
     for vp in sorted((d / "views").glob("*.md")):
-        views_content[vp.stem] = vp.read_text(encoding="utf-8", errors="ignore")
+        try:
+            views_content[vp.stem] = vp.read_text(encoding="utf-8", errors="ignore")
+        except FileNotFoundError:
+            continue
     raw_txt = (d / "raw.txt").read_text(encoding="utf-8", errors="ignore") if (d / "raw.txt").is_file() else ""
     refined_txt = (d / "refined.md").read_text(encoding="utf-8", errors="ignore") if (d / "refined.md").is_file() else ""
     segs = json.loads((d / "segments.json").read_text(encoding="utf-8")) if (d / "segments.json").is_file() else []
@@ -3332,6 +3496,12 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
     return {
         "meta": meta,
         "views": views_content,
+        "deletable_views": [
+            key for key in views_content
+            if _valid_view_key(key) and not protected_view(key)
+            and not (d / "views" / f"{key}.md").is_symlink()
+            and not (key == "study_guide" and meta.get("source_type") == "series_rollup")
+        ],
         "raw_text": raw_txt,
         "refined_text": refined_txt,
         "segments": segs,
@@ -3377,7 +3547,11 @@ def list_actions() -> list[dict[str, Any]]:
             sources.insert(0, ("raw", directory / "raw.txt"))
         seen = set()
         for view_key, path in sources:
-            for _, match in _task_lines(path.read_text(encoding="utf-8", errors="replace")):
+            try:
+                content = path.read_text(encoding="utf-8", errors="replace")
+            except FileNotFoundError:
+                continue
+            for _, match in _task_lines(content):
                 text = match[2].strip()
                 if text in seen:
                     continue
@@ -3482,7 +3656,7 @@ def main(argv: list[str] | None = None) -> int:
         item_id = args[1]
         tpl_key = args[2] if len(args) > 2 else "detailed"
         diff = args[3] if len(args) > 3 else "standard"
-        print(json.dumps(generate_view(item_id, tpl_key, difficulty=diff), ensure_ascii=False))
+        print(json.dumps(generate_view(item_id, tpl_key, difficulty=diff, restore_deleted=True), ensure_ascii=False))
     elif cmd == "reprocess-file":
         md_path = args[1]
         model = args[2] if len(args) > 2 else None

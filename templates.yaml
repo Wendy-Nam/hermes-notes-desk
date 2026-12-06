@@ -11,6 +11,7 @@ readability_rules: &readability_rules |
 transcript_templates:
   detailed:
     name: "상세 요약"
+    picker_hint: "주제별 핵심 논의, 근거와 결정 사항"
     icon: ""
     tier: "detail"
     auto_default: true
@@ -40,6 +41,7 @@ transcript_templates:
 
   timeline:
     name: "타임라인 요약"
+    picker_hint: "시간대별 핵심 내용과 녹음 위치"
     icon: ""
     tier: "detail"
     description: "시간 구간별 소제목, 1줄 핵심 결론, 세부 근거 불릿으로 긴 녹음의 맥락과 시점을 빠르게 파악하고 오디오로 이동합니다."
@@ -62,6 +64,7 @@ transcript_templates:
 
   lecture:
     name: "강의노트 (초상세)"
+    picker_hint: "개념 해설, 용어 정리와 복습 퀴즈"
     icon: ""
     tier: "detail"
     description: "수업·세미나용 초상세 필기: 챕터별 상세 해설, 직관적 비유, 핵심 용어 사전, 파라미터 비교표, 접이식 복습 퀴즈를 포함합니다."
@@ -98,6 +101,7 @@ transcript_templates:
 
   coaching_in:
     name: "코칭 노트 (받는 입장)"
+    picker_hint: "받은 피드백, 대화 예시와 실천 과제"
     icon: ""
     tier: "detail"
     description: "멘토링·코칭 전용: 커리어·영업·운영 주제를 명확히 분리하고 Before/After 화법, 핵심 인용, 실행 과제를 정리합니다."
@@ -127,6 +131,7 @@ transcript_templates:
 
   tutoring_out:
     name: "수업 일지"
+    picker_hint: "수강생별 진도, 어려웠던 점과 다음 수업"
     icon: ""
     tier: "detail"
     description: "강의·과외 진행 기록: 수강생별 이해도와 막힘 포인트, 실습 단계, 다음 회차 커리큘럼 및 배포용 복습 요약을 생성합니다."
@@ -155,6 +160,7 @@ transcript_templates:
 
   sales:
     name: "세일즈콜 / 고객 상담"
+    picker_hint: "고객 요구, 반론과 후속 연락"
     icon: ""
     tier: "detail"
     description: "BANT 관점의 고객사 현황, 도입 요건, 수치, 반론 대응, 후속 액션 및 통화 셀프 리뷰를 정리합니다."
@@ -182,6 +188,7 @@ transcript_templates:
 
   meeting:
     name: "미팅 / 커피챗"
+    picker_hint: "참석자, 합의 사항과 후속 할 일"
     icon: ""
     tier: "detail"
     description: "참석자 맥락, 핵심 논의 안건, 얻은 인사이트, 합의 사항 및 후속 액션을 정리합니다."
@@ -204,6 +211,7 @@ transcript_templates:
 study_templates:
   study_guide:
     name: "상세 스터디 교재"
+    picker_hint: "난이도별 개념 해설과 연습 문제"
     icon: ""
     tier: "detail"
     auto_default: true
@@ -234,6 +242,7 @@ study_templates:
 
   paper_report:
     name: "논문 · 리포트 심층 해부"
+    picker_hint: "연구 질문, 방법, 결과와 한계"
     icon: ""
     tier: "detail"
     description: "문제 정의(Why) → 제안 구조(How) → 실험 근거 및 수치(Results) → 한계 · 실무 시사점(So What)을 분석합니다."
@@ -260,6 +269,7 @@ study_templates:
 
   executive:
     name: "1페이지 핵심 요약"
+    picker_hint: "핵심 주장과 근거를 한 장에"
     icon: ""
     tier: "detail"
     auto_default: true
@@ -286,6 +296,7 @@ study_templates:
 
   action_plan:
     name: "실무 적용 액션 플랜"
+    picker_hint: "배운 내용을 업무에 적용하는 단계"
     icon: ""
     tier: "detail"
     description: "학습 내용을 실제 업무, 워크플로우 자동화, 교육 커리큘럼에 적용하기 위한 단계별 설계서입니다."
@@ -309,6 +320,7 @@ study_templates:
 
   lecture_outline:
     name: "1시간 강의안 변환"
+    picker_hint: "시간 배분과 설명 순서를 담은 강의안"
     icon: ""
     tier: "detail"
     description: "이 자료를 기반으로 다른 사람에게 1시간 만에 쉽게 설명할 수 있는 완성형 강의안을 구성합니다."
