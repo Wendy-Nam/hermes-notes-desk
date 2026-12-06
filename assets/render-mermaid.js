@@ -1,9 +1,9 @@
 (() => {
   function repairFlowchart(source) {
     if (!/^\s*(?:%%[^\r\n]*[\r\n]+\s*)*(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b/i.test(source)) return source;
-    // Some generated labels close their quote before a parenthetical suffix.
+    // Generated labels can double the opening quote or close it before a parenthetical suffix.
     return source
-      .replace(/\["([^"\r\n]*)"[ \t]+(\([^"\r\n]*\))"\]/g, '["$1 $2"]')
+      .replace(/\["{1,2}([^"\r\n]*)"(?:[ \t]*\\n[ \t]*|[ \t]+)(\([^"\r\n]*\))"\]/g, '["$1 $2"]')
       .replace(/\[("[^"\[\]\r\n]*")[ \t]+(-->|---)/g, '[$1] $2');
   }
 

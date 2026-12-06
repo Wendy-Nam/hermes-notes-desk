@@ -55,6 +55,10 @@ class PrintMarkdownTest(unittest.TestCase):
                 ' A["1. 로컬/클라우드 GPU 환경"  (A100/H100 인스턴스)"] --> B["2. VLLM 서버 구축"  (Qwen 2.5 27B 모델 로딩)"]\n'
                 ' B --> C["3. Claude Code 연동"  (Base URL 로컬 서버로 우회)"]\n'
                 ' C --> D["4. 자율 에이전트 실행"  (계산기 프로젝트 등 툴 콜 수행)"]\n'
+                "~~~\n\n~~~mermaid\nflowchart TD\n"
+                r' A[""1. 로컬/클라우드 GPU 환경" \n(A100/H100 인스턴스)"] --> B[""2. VLLM 서버 구축" \n(Qwen 2.5 27B 모델 로딩)"]' "\n"
+                r' B --> C[""3. Claude Code 연동" \n(Base URL 로컬 서버로 우회)"]' "\n"
+                r' C --> D[""4. 자율 에이전트 실행" \n(계산기 프로젝트 등 툴 콜 수행)"]' "\n"
                 "~~~\n\n~~~mermaid\nflowchart LR\n A -->>\n~~~"
             )
             content += pdf_export.supplemental_visuals([], [image])
@@ -65,7 +69,7 @@ class PrintMarkdownTest(unittest.TestCase):
             self.assertIn("한국어 본문", extracted)
             self.assertIn("시작노드", extracted)
             self.assertIn("끝노드", extracted)
-            self.assertIn("A100/H100", extracted)
+            self.assertEqual(extracted.count("A100/H100"), 2)
             self.assertIn("Qwen 2.5 27B", extracted)
             self.assertIn("Base URL", extracted)
             self.assertIn("계산기 프로젝트", extracted)
