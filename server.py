@@ -83,9 +83,14 @@ BROWSER_FORM_TYPES = {"application/x-www-form-urlencoded", "multipart/form-data"
 
 TUTOR_SESSION_ROUTE = re.compile(r"/api/tutor/sessions(?:/([a-f0-9]{32})(/messages)?)?\Z")
 TUTOR_REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
+MCP_SETTINGS_ITEM_ROUTE = re.compile(r"/api/settings/mcp/([a-f0-9]{32})(/tools)?\Z")
+MEETING_SETTINGS_ROUTE = re.compile(r"/api/settings/meeting-connectors/(tiro|callabo|readray)(/sync)?\Z")
+READRAY_CALLBACK = "/api/settings/meeting-connectors/readray/callback"
+READRAY_OAUTH_ISSUER = "https://mcp.readray.ai"
 
 JOBS_LOCK = threading.Lock()
 JOBS: dict[str, dict[str, Any]] = {}
+AUDIO_UPLOAD_SLOTS = threading.BoundedSemaphore(2)
 
 
 def _http_origin(value: str, *, from_referrer: bool = False) -> tuple[str, str, int] | None:
@@ -128,14 +133,14 @@ def _call_engine(func, *args, **kwargs) -> Any:
         value = os.environ.get(key)
         if value:
             env[key] = str(_container_path(Path(value)))
-    if func is connection_settings.service_settings:
+    if func is connection_settings.service_settings or func.__module__ in {"mcp_connections", "meeting_sync", "readray_sync"}:
         for key in ("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "NOTES_DESK_HERMES_TUTOR_LOGIN"):
             if key in os.environ:
                 env[key] = os.environ[key]
     env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
     proc = subprocess.run(
         ["docker", "exec", "-i", "-u", "hermes", *env_args, CONTAINER_NAME, "python3", "-c", script],
-        input=payload, text=True, capture_output=True, timeout=600,
+        input=payload, text=True, capture_output=True, timeout=7200 if func is doc_ingest.ingest_audio else 600,
     )
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or f"docker exec rc={proc.returncode}")
@@ -185,6 +190,9 @@ class NotesHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         who = self.headers.get("Tailscale-User-Login", "-")
+        if fmt == '"%s" %s %s' and args and READRAY_CALLBACK in str(args[0]):
+            message = str(args[0])
+            args = (re.sub(r"(\S*" + re.escape(READRAY_CALLBACK) + r")\?\S+", r"\1", message), *args[1:])
         sys.stderr.write(f"[{who}] {fmt % args}\n")
 
     def who(self) -> str:
@@ -260,6 +268,87 @@ class NotesHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
+    def receive_audio_upload(self) -> None:
+        def fail(status: int, message: str) -> None:
+            self.close_connection = True
+            return self.send_json(status, {"ok": False, "error": message})
+
+        if self.headers.get_content_type() != "application/octet-stream":
+            return fail(415, "녹음 파일 업로드 형식을 확인해 주세요.")
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,12}", lengths[0]) or self.headers.get("Transfer-Encoding"):
+            return fail(411, "녹음 파일 크기를 확인할 수 없습니다.")
+        remaining = int(lengths[0])
+        if remaining > doc_ingest.AUDIO_UPLOAD_MAX_BYTES:
+            return fail(413, "최대 256MB까지 업로드할 수 있습니다.")
+        if remaining <= 0:
+            return fail(400, "빈 녹음 파일입니다.")
+        try:
+            filename = unquote(self.headers.get("X-Notes-Filename", ""), errors="strict")
+            title = unquote(self.headers.get("X-Notes-Title", ""), errors="strict").strip()
+        except UnicodeError:
+            return fail(400, "녹음 파일 이름을 읽지 못했습니다.")
+        if (not 1 <= len(filename) <= 255 or len(title) > 180
+                or any(char in filename for char in "\\/") or not filename.isprintable()
+                or title and not title.isprintable() or Path(filename).suffix.lower() not in doc_ingest.AUDIO_UPLOAD_FORMATS):
+            return fail(400, "녹음 파일 이름, 제목 또는 확장자를 확인해 주세요.")
+        if not AUDIO_UPLOAD_SLOTS.acquire(blocking=False):
+            return fail(429, "다른 녹음을 처리 중입니다. 잠시 후 다시 시도해 주세요.")
+
+        upload_path = None
+        job_started = False
+        try:
+            staging = ne.STATE_DIR / "audio-uploads"
+            staging.mkdir(mode=0o700, parents=True, exist_ok=True)
+            original_timeout = self.connection.gettimeout()
+            deadline = time.monotonic() + 20 * 60
+            try:
+                with tempfile.NamedTemporaryFile(dir=staging, prefix="recording-", delete=False) as target:
+                    upload_path = Path(target.name)
+                    while remaining:
+                        time_left = deadline - time.monotonic()
+                        if time_left <= 0:
+                            raise TimeoutError
+                        self.connection.settimeout(min(120, time_left))
+                        block = self.rfile.read1(min(1024 * 1024, remaining))
+                        if not block:
+                            return fail(400, "파일 업로드가 중간에 끊겼습니다. 다시 시도해 주세요.")
+                        target.write(block)
+                        remaining -= len(block)
+            finally:
+                self.connection.settimeout(original_timeout)
+            worker_path = str(_container_path(upload_path))
+
+            def process():
+                try:
+                    try:
+                        result = _call_engine(doc_ingest.ingest_audio, worker_path, filename=filename, title=title)
+                    except (OSError, RuntimeError, subprocess.SubprocessError):
+                        raise ValueError("녹음 처리를 완료하지 못했습니다. 파일을 다시 올려 주세요.") from None
+                    if result.get("error"):
+                        raise ValueError(result["error"])
+                    return result
+                finally:
+                    try:
+                        upload_path.unlink(missing_ok=True)
+                    finally:
+                        AUDIO_UPLOAD_SLOTS.release()
+
+            jid = start_job("ingest_audio", process)
+            job_started = True
+            return self.send_json(202, {"ok": True, "job_id": jid})
+        except TimeoutError:
+            return fail(408, "녹음 업로드 시간이 초과됐습니다.")
+        except (OSError, ValueError):
+            return fail(503, "녹음 파일을 저장하지 못했습니다. 다시 시도해 주세요.")
+        finally:
+            if not job_started:
+                try:
+                    if upload_path is not None:
+                        upload_path.unlink(missing_ok=True)
+                finally:
+                    AUDIO_UPLOAD_SLOTS.release()
+
     def send_json(self, code: int, obj: Any) -> None:
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -304,6 +393,101 @@ class NotesHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             if not (probe or discover):
                 raise
+
+    def mcp_settings(self, operation: str, connection_id: str = "") -> None:
+        from mcp_connections import service_mcp
+
+        login = self.who()
+        local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+        payload = {}
+        if operation in {"add", "update", "tools"}:
+            if self.headers.get_content_type() != "application/json":
+                return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
+            try:
+                payload = self.read_json_body(limit=128 * 1024)
+                if not isinstance(payload, dict):
+                    raise ValueError
+            except (UnicodeError, ValueError):
+                return self.send_json(400, {"ok": False, "error": "MCP 연결 요청을 확인해 주세요."})
+        try:
+            status, result = _call_engine(
+                service_mcp, login=login, local_admin=local_admin, operation=operation,
+                connection_id=connection_id, payload=payload,
+            )
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.log_message("MCP settings unavailable (%s)", type(error).__name__)
+            status, result = 503, {"ok": False, "error": "MCP 연결을 열지 못했습니다. 잠시 후 다시 시도해 주세요."}
+        try:
+            return self.send_json(status, result)
+        except (BrokenPipeError, ConnectionResetError):
+            if operation != "tools":
+                raise
+
+    def meeting_settings(self, operation: str, provider: str = "") -> None:
+        import meeting_sync
+
+        login = self.who()
+        local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+        payload = {}
+        if operation in {"update", "sync"}:
+            if self.headers.get_content_type() != "application/json":
+                return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
+            try:
+                payload = self.read_json_body(limit=32 * 1024)
+                if not isinstance(payload, dict) or operation == "sync" and payload:
+                    raise ValueError
+            except (UnicodeError, ValueError):
+                return self.send_json(400, {"ok": False, "error": "회의 연결 요청을 확인해 주세요."})
+        try:
+            status, result = _call_engine(
+                meeting_sync.service_settings, login, local_admin, operation=operation, provider=provider, payload=payload,
+            )
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.log_message("Meeting settings unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "회의 연결 설정을 열지 못했습니다."})
+        if operation == "sync" and status == 200:
+            jid = start_job("meeting_sync", lambda: _call_engine(meeting_sync.run_sync, provider))
+            return self.send_json(202, {"ok": True, "job_id": jid})
+        return self.send_json(status, result)
+
+    def readray_oauth(self, *, callback: dict[str, list[str]] | None = None) -> None:
+        import readray_sync
+
+        login = self.who()
+        local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+        try:
+            if callback is None:
+                origin = PUBLIC_ORIGIN or _http_origin(self.headers.get("Origin", ""))
+                if origin is None or self.headers.get_content_type() != "application/json":
+                    return self.send_json(400, {"ok": False, "error": "공개 Notes Desk 주소에서 다시 연결해 주세요."})
+                if self.read_json_body(limit=1024) != {}:
+                    return self.send_json(400, {"ok": False, "error": "Readray 연결 요청을 확인해 주세요."})
+                scheme, host, port = origin
+                authority = "[" + host + "]" if ":" in host else host
+                if port != (443 if scheme == "https" else 80):
+                    authority += f":{port}"
+                redirect_uri = f"{scheme}://{authority}{BASE_PATH}{READRAY_CALLBACK}"
+                status, result = _call_engine(readray_sync.start_oauth, login, redirect_uri, local_admin=local_admin)
+                return self.send_json(status, result)
+            code_values, state_values = callback.get("code", []), callback.get("state", [])
+            if callback.get("iss") != [READRAY_OAUTH_ISSUER]:
+                return self.send_json(400, {"ok": False, "error": "Readray 인증 응답의 발급자를 확인할 수 없습니다."})
+            if (len(code_values) != 1 or len(state_values) != 1 or not 0 < len(code_values[0]) <= 4096
+                    or not 0 < len(state_values[0]) <= 512):
+                return self.send_json(400, {"ok": False, "error": "Readray 인증이 취소되었거나 요청이 만료되었습니다."})
+            status, result = _call_engine(readray_sync.finish_oauth, login, code_values[0], state_values[0],
+                                          local_admin=local_admin)
+            if status != 200:
+                return self.send_json(status, result)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.log_message("Readray OAuth unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "Readray 인증을 완료하지 못했습니다."})
+        self.send_response(303)
+        self.send_header("Location", f"{BASE_PATH}/?nav=settings&section=meetings")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def tutor_result(self, operation, *, status: int = 200) -> None:
         try:
@@ -417,41 +601,50 @@ class NotesHandler(BaseHTTPRequestHandler):
         return {"sessions": sessions}
 
     def tutor_create(self, body: dict) -> dict:
+        kind = body.get("kind") or "tutor"
+        if kind not in ("tutor", "search"):
+            raise TutorSessionError(400, "대화 유형을 확인하세요.")
         scope, item_id, view_key = body.get("scope"), body.get("item_id"), body.get("view_key")
         quote, client_id = body.get("quote", ""), body.get("client_session_id")
-        if scope not in ("note", "all") or not isinstance(quote, str) or len(quote) > 12_000:
-            raise TutorSessionError(400, "질문할 범위나 선택한 문장을 확인하세요.")
         if client_id is not None and (not isinstance(client_id, str) or not TUTOR_REQUEST_ID.fullmatch(client_id)):
             raise TutorSessionError(400, "대화 요청 값을 확인하세요.")
-        note_title = ""
-        if scope == "note":
-            if not isinstance(item_id, str) or not SAFE_ID_RE.fullmatch(item_id):
-                raise TutorSessionError(400, "질문할 노트를 선택해 주세요.")
-            if view_key not in (None, "") and (not isinstance(view_key, str) or not ne._valid_view_key(view_key)
-                                                or ne._legacy_summary_view(view_key)):
-                raise TutorSessionError(400, "질문할 노트 보기를 확인하세요.")
-            if not ne.item_available(item_id):
-                raise TutorSessionError(404, "대화에 연결할 노트를 찾을 수 없습니다.")
-            note_title = str(ne.load_meta(item_id).get("title") or item_id)
+        if kind == "search":
+            scope, item_id, note_title, view_key, quote = "all", None, "노트 검색", None, ""
         else:
-            item_id, view_key = None, None
+            if scope not in ("note", "all") or not isinstance(quote, str) or len(quote) > 12_000:
+                raise TutorSessionError(400, "질문할 범위나 선택한 문장을 확인하세요.")
+            note_title = ""
+            if scope == "note":
+                if not isinstance(item_id, str) or not SAFE_ID_RE.fullmatch(item_id):
+                    raise TutorSessionError(400, "질문할 노트를 선택해 주세요.")
+                if view_key not in (None, "") and (not isinstance(view_key, str) or not ne._valid_view_key(view_key)
+                                                    or ne._legacy_summary_view(view_key)):
+                    raise TutorSessionError(400, "질문할 노트 보기를 확인하세요.")
+                if not ne.item_available(item_id):
+                    raise TutorSessionError(404, "대화에 연결할 노트를 찾을 수 없습니다.")
+                note_title = str(ne.load_meta(item_id).get("title") or item_id)
+            else:
+                item_id, view_key = None, None
         store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
-        result = store.create(self.tutor_owner(), scope, item_id, note_title, view_key or None, quote.strip(), client_id)
+        result = store.create(self.tutor_owner(), scope, item_id, note_title, view_key or None, quote.strip(), client_id, kind=kind)
         result["session"]["note_available"] = True
         return result
 
     def tutor_message(self, session_id: str, body: dict) -> dict:
         question, request_id = body.get("question"), body.get("request_id")
         mode, quote = body.get("mode", "free"), body.get("quote")
+        category = body.get("category", "")
         if (not isinstance(question, str) or not question.strip() or len(question) > 6_000
                 or not isinstance(request_id, str) or not TUTOR_REQUEST_ID.fullmatch(request_id)
-                or mode not in ("free", "analogy", "work", "evidence", "quiz")
+                or mode not in ("auto", "free", "analogy", "work", "evidence", "quiz", "search")
+                or not isinstance(category, str) or len(category) > 40
                 or (quote is not None and (not isinstance(quote, str) or len(quote) > 12_000))):
             raise TutorSessionError(400, "질문과 대화 요청 값을 확인하세요.")
         owner = self.tutor_owner()
-        hermes = self.tutor_hermes_context(owner=owner, session_id=session_id, request_id=request_id)
+        hermes = None if mode == "search" else self.tutor_hermes_context(owner=owner, session_id=session_id, request_id=request_id)
         store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
-        pending, lease = store.reserve(owner, session_id, request_id, question.strip(), mode, quote.strip() if quote is not None else None)
+        reserve_quote = category.strip() if mode == "search" else (quote.strip() if quote is not None else None)
+        pending, lease = store.reserve(owner, session_id, request_id, question.strip(), mode, reserve_quote)
         session = pending["session"]
         if lease is None:
             session["note_available"] = not session["item_id"] or ne.item_available(session["item_id"])
@@ -460,19 +653,29 @@ class NotesHandler(BaseHTTPRequestHandler):
         selected = pending["quote"]
         backend = {"hermes": hermes} if hermes is not None else {}
         try:
-            if session["scope"] == "note":
-                if not ne.item_available(session["item_id"]):
-                    raise TutorSessionError(404, "이 대화에 연결된 노트를 찾을 수 없습니다.")
-                answer = _call_engine(ne.ask_tutor, session["item_id"], question.strip(), quote=selected,
-                                      mode=mode, history=history, view_key=session["view_key"], cite=True, **backend)
+            session_kind = session.get("kind") or "tutor"
+            if mode == "search":
+                if session_kind != "search":
+                    raise TutorSessionError(400, "검색 세션에서만 검색할 수 있습니다.")
+                hits = _call_engine(ne.rag_search, question.strip(), category=category.strip(), top_k=8)
+                result = store.complete(owner, session_id, request_id, lease, "",
+                                        hits if isinstance(hits, list) else [])
             else:
-                answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected, **backend)
-            content = answer.get("answer") if isinstance(answer, dict) and answer.get("ok") else None
-            if not isinstance(content, str) or not content.strip():
-                raise ValueError("Empty tutor answer")
-            citations = answer.get("citations")
-            result = store.complete(owner, session_id, request_id, lease, content.strip(),
-                                    citations if isinstance(citations, list) else [])
+                if session_kind == "search":
+                    raise TutorSessionError(400, "검색 기록에는 일반 질문을 보낼 수 없습니다.")
+                if session["scope"] == "note":
+                    if not ne.item_available(session["item_id"]):
+                        raise TutorSessionError(404, "이 대화에 연결된 노트를 찾을 수 없습니다.")
+                    answer = _call_engine(ne.ask_tutor, session["item_id"], question.strip(), quote=selected,
+                                          mode=mode, history=history, view_key=session["view_key"], cite=True, **backend)
+                else:
+                    answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected, **backend)
+                content = answer.get("answer") if isinstance(answer, dict) and answer.get("ok") else None
+                if not isinstance(content, str) or not content.strip():
+                    raise ValueError("Empty tutor answer")
+                citations = answer.get("citations")
+                result = store.complete(owner, session_id, request_id, lease, content.strip(),
+                                        citations if isinstance(citations, list) else [])
         except Exception as error:
             store.fail(owner, session_id, request_id, lease)
             if isinstance(error, TutorSessionError):
@@ -480,6 +683,8 @@ class NotesHandler(BaseHTTPRequestHandler):
             self.log_message("Tutor answer unavailable (%s)", type(error).__name__)
             if hermes is not None:
                 raise TutorSessionError(503, "Hermes에서 답변을 받지 못했습니다. 같은 질문을 다시 보내 주세요.") from error
+            if mode == "search":
+                raise TutorSessionError(503, "검색 결과를 가져오지 못했습니다. 같은 검색어로 다시 시도해 주세요.") from error
             raise TutorSessionError(503, "답변을 받지 못했습니다. 같은 질문을 다시 보내 주세요.") from error
         result["session"]["note_available"] = not session["item_id"] or ne.item_available(session["item_id"])
         return result
@@ -499,46 +704,44 @@ class NotesHandler(BaseHTTPRequestHandler):
     def send_file_range(self, file_path: Path, ctype: str) -> None:
         size = file_path.stat().st_size
         rng = self.headers.get("Range")
+        start, end = 0, size - 1
+        status = 200
         if rng and rng.startswith("bytes="):
             spec = rng[6:].split(",")[0].strip()
-            s_str, _, e_str = spec.partition("-")
-            start = int(s_str) if s_str else 0
-            end = int(e_str) if e_str else size - 1
-            end = min(end, size - 1)
-            if start < 0 or start > end or start >= size:
+            match = re.fullmatch(r"(\d{0,20})-(\d{0,20})", spec, re.ASCII)
+            if match and match[1]:
+                start = int(match[1])
+                end = min(int(match[2]), end) if match[2] else end
+            elif match and match[2]:
+                start = max(0, size - int(match[2]))
+            if not match or not any(match.groups()) or start > end or start >= size:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 return
-            chunk_len = end - start + 1
-            self.send_response(206)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-            self.send_header("Content-Length", str(chunk_len))
-            self.end_headers()
-            with file_path.open("rb") as fh:
-                fh.seek(start)
-                remaining = chunk_len
-                while remaining > 0:
-                    buf = fh.read(min(65536, remaining))
-                    if not buf:
-                        break
-                    self.wfile.write(buf)
-                    remaining -= len(buf)
-            return
+            status = 206
 
-        self.send_response(200)
+        remaining = end - start + 1
+        self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Length", str(remaining))
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
         with file_path.open("rb") as fh:
-            while True:
-                buf = fh.read(65536)
+            fh.seek(start)
+            while remaining > 0:
+                buf = fh.read(min(65536, remaining))
                 if not buf:
                     break
                 self.wfile.write(buf)
+                remaining -= len(buf)
 
     def do_GET(self) -> None:
         if not self.guard():
@@ -573,6 +776,12 @@ class NotesHandler(BaseHTTPRequestHandler):
 
         if path == "/api/settings/connections":
             return self.connection_settings()
+        if path == "/api/settings/mcp":
+            return self.mcp_settings("list")
+        if path == "/api/settings/meeting-connectors":
+            return self.meeting_settings("list")
+        if path == READRAY_CALLBACK:
+            return self.readray_oauth(callback=q)
 
         tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
         if tutor_route and not tutor_route[2]:
@@ -676,6 +885,12 @@ class NotesHandler(BaseHTTPRequestHandler):
         path, _ = self.norm_path()
         if path == "/api/settings/connections":
             return self.connection_settings(write=True)
+        meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)
+        if meeting and not meeting[2]:
+            return self.meeting_settings("update", meeting[1])
+        mcp_item = MCP_SETTINGS_ITEM_ROUTE.fullmatch(path)
+        if mcp_item and not mcp_item[2]:
+            return self.mcp_settings("update", mcp_item[1])
         try:
             body = self.read_json_body()
         except Exception as e:
@@ -724,6 +939,12 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard_write():
             return
         path, _ = self.norm_path()
+        meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)
+        if meeting and not meeting[2]:
+            return self.meeting_settings("delete", meeting[1])
+        mcp_item = MCP_SETTINGS_ITEM_ROUTE.fullmatch(path)
+        if mcp_item and not mcp_item[2]:
+            return self.mcp_settings("delete", mcp_item[1])
         visual = re.fullmatch(r"/api/items/([^/]+)/(diagrams|images)", path)
         if visual:
             item_id, folder = unquote(visual[1]), visual[2]
@@ -764,6 +985,18 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard_write():
             return
         path, _ = self.norm_path()
+        if path == "/api/settings/meeting-connectors/readray/authorize":
+            return self.readray_oauth()
+        meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)
+        if meeting and meeting[2]:
+            return self.meeting_settings("sync", meeting[1])
+        if path == "/api/ingest/audio":
+            return self.receive_audio_upload()
+        if path == "/api/settings/mcp":
+            return self.mcp_settings("add")
+        mcp_item = MCP_SETTINGS_ITEM_ROUTE.fullmatch(path)
+        if mcp_item and mcp_item[2]:
+            return self.mcp_settings("tools", mcp_item[1])
         if path == "/api/settings/connections/test":
             return self.connection_settings(probe=True)
         if path == "/api/settings/connections/models":
@@ -879,6 +1112,10 @@ class NotesHandler(BaseHTTPRequestHandler):
             }
             if body.get("generate_notes") is False:
                 payload["templates"] = ()
+            if "analyze_video" in body and body.get("analyze_video") is not None:
+                if not isinstance(body.get("analyze_video"), bool):
+                    return self.send_json(400, {"ok": False, "error": "analyze_video must be a boolean"})
+                payload["analyze_video"] = body["analyze_video"]
             jid = start_job("ingest_url", lambda: _call_engine(doc_ingest.ingest_url, **payload))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
@@ -1038,6 +1275,9 @@ def main() -> int:
     srv = ThreadingHTTPServer((HOST, PORT), NotesHandler)
     mode = "docker" if CONTAINER_NAME else "local"
     sys.stderr.write(f"notes-desk listening on http://{HOST}:{PORT}{BASE_PATH or '/'} (engine={mode}, data={DATA_DIR})\n")
+    if not CONTAINER_NAME:
+        from meeting_schedule import watch
+        threading.Thread(target=watch, name="meeting-sync", daemon=True).start()
     srv.serve_forever()
     return 0
 

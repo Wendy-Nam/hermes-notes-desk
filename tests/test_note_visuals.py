@@ -425,3 +425,54 @@ Text after visual.
                 self.assertEqual(engine.get_item_detail(self.item)["images"], [])
             finally:
                 listener.shutdown()
+
+    def test_poster_prompt_preserves_json_title_labels_and_topic_grounding(self):
+        reply = json.dumps({
+            "template": "sequence",
+            "title": "스마트 청킹 RAG",
+            "labels": ["원천 PDF", "스마트 청킹", "리랭킹"],
+            "briefing": "4단계 파이프라인 박스를 순서대로 그립니다.",
+        }, ensure_ascii=False)
+        selected, prompt = poster_design.create_poster_prompt(
+            "auto", reply, topic="RAG 파이프라인 고도화", focus="리랭킹 흐름",
+        )
+        self.assertEqual(selected, "sequence")
+        self.assertIn('Headline: "스마트 청킹 RAG"', prompt)
+        self.assertIn('Labels: "원천 PDF", "스마트 청킹", "리랭킹"', prompt)
+        self.assertIn("Subject: RAG 파이프라인 고도화", prompt)
+        self.assertIn("Focus: 리랭킹 흐름", prompt)
+        self.assertIn("4단계 파이프라인 박스를 순서대로 그립니다.", prompt)
+
+    def test_truncated_poster_json_retries_and_never_calls_image_provider_with_stub(self):
+        truncated = '```json\n{"template":"sequence","briefing":"잘린 JSON'
+        with self.assertRaises(ValueError):
+            poster_design.create_poster_prompt("auto", truncated)
+
+        valid = json.dumps({
+            "template": "sequence",
+            "title": "RAG 흐름",
+            "labels": ["청킹", "리랭킹"],
+            "briefing": "문서 분할부터 재정렬까지 2단계로 연결합니다.",
+        }, ensure_ascii=False)
+        with (
+            patch.object(engine, "llm_chat", side_effect=[(truncated, "first"), (valid, "retry")]) as model,
+            patch.object(engine, "_provider_image", return_value=tiny_image()) as image,
+        ):
+            job = engine.generate_visual_image(self.item, mode="auto", focus="청킹", view_key="detailed")
+        self.assertEqual(model.call_count, 2)
+        self.assertGreaterEqual(model.call_args_list[0].kwargs["max_tokens"], 2000)
+        self.assertEqual(job["poster_template"], "sequence")
+        self.assertIn("RAG 흐름", image.call_args.args[0])
+        self.assertIn("청킹", image.call_args.args[0])
+
+        with (
+            patch.object(engine, "llm_chat", side_effect=[(truncated, "first"), (truncated, "retry")]),
+            patch.object(engine, "_provider_image") as image,
+            self.assertRaises(engine.VisualImageError),
+        ):
+            engine.generate_visual_image(self.item, mode="auto", focus="청킹", view_key="detailed")
+        image.assert_not_called()
+
+        for bad_reply in ("[]", '{"template":"concept","briefing":"   "}', "   "):
+            with self.subTest(bad_reply=bad_reply), self.assertRaises(ValueError):
+                poster_design.create_poster_prompt("auto", bad_reply)

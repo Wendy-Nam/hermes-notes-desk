@@ -464,15 +464,19 @@ def _discover_models(state_dir: Path, baseline: Mapping[str, str], payload: dict
     return result
 
 
+def is_settings_admin(baseline: Mapping[str, str], login: str, local_admin: bool) -> bool:
+    admin = (baseline.get("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "").strip()
+             or baseline.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "").strip())
+    return local_admin or bool(admin and login.strip().casefold() == admin.casefold())
+
+
 def service_settings(login: str, local_admin: bool, *, payload: dict | None = None,
                      write: bool = False, probe: bool = False, discover: bool = False) -> tuple[int, dict]:
     """Run inside the worker environment so status reflects the same runtime configuration."""
     import notes_engine as engine
 
     baseline = installation_settings(engine.load_env_map(), os.environ)
-    admin = (baseline.get("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "").strip()
-             or baseline.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "").strip())
-    if not local_admin and not (admin and login.strip().casefold() == admin.casefold()):
+    if not is_settings_admin(baseline, login, local_admin):
         return 403, {"ok": False, "error": "연결 설정을 변경할 관리자 권한이 없습니다."}
     try:
         if discover:

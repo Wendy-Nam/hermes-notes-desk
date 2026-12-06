@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     quote TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'tutor' CHECK (kind IN ('tutor', 'search')),
     UNIQUE(owner, client_id)
 );
 CREATE INDEX IF NOT EXISTS sessions_by_owner ON sessions(owner, updated_at DESC);
@@ -64,9 +65,11 @@ CREATE INDEX IF NOT EXISTS turns_by_session ON turns(session_id, status, complet
 
 
 def _public_session(row: sqlite3.Row) -> dict:
-    return {key: row[key] for key in (
+    session = {key: row[key] for key in (
         "id", "title", "scope", "item_id", "note_title", "view_key", "quote", "created_at", "updated_at",
     )}
+    session["kind"] = row["kind"] if "kind" in row.keys() and row["kind"] else "tutor"
+    return session
 
 
 class TutorSessions:
@@ -92,6 +95,9 @@ class TutorSessions:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA foreign_keys = ON")
             conn.executescript(_SCHEMA)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+            if "kind" not in columns:
+                conn.execute("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'tutor'")
         except Exception:
             conn.close()
             raise
@@ -117,7 +123,7 @@ class TutorSessions:
             request_id = row["request_id"]
             messages.extend((
                 {"id": request_id + ":user", "request_id": request_id, "role": "user", "content": row["question"],
-                 "quote": row["quote"], "created_at": row["created_at"]},
+                 "mode": row["mode"], "quote": row["quote"], "created_at": row["created_at"]},
                 {"id": request_id + ":assistant", "request_id": request_id, "role": "assistant", "content": row["answer"],
                  "citations": json.loads(row["citations"]), "created_at": row["completed_at"]},
             ))
@@ -145,20 +151,30 @@ class TutorSessions:
             return {"session": _public_session(session), "messages": self._messages(conn, session_id)}
 
     def create(self, owner: str, scope: str, item_id: str | None, note_title: str,
-               view_key: str | None, quote: str, client_id: str | None = None) -> dict:
+               view_key: str | None, quote: str, client_id: str | None = None, *, kind: str = "tutor") -> dict:
+        if kind not in ("tutor", "search"):
+            raise TutorSessionError(400, "대화 유형을 확인하세요.")
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             if client_id:
                 session = conn.execute("SELECT * FROM sessions WHERE owner = ? AND client_id = ?", (owner, client_id)).fetchone()
                 if session:
-                    if (session["scope"], session["item_id"], session["view_key"], session["quote"]) != (scope, item_id, view_key, quote):
+                    session_kind = session["kind"] if "kind" in session.keys() and session["kind"] else "tutor"
+                    if (session_kind, session["scope"], session["item_id"], session["view_key"], session["quote"]) != (
+                        kind, scope, item_id, view_key, quote
+                    ):
                         raise TutorSessionError(409, "다른 대화에 사용한 요청입니다.")
                     return {"session": _public_session(session), "messages": self._messages(conn, session["id"])}
             session_id, created = uuid.uuid4().hex, _now()
-            conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
-                session_id, owner, client_id, note_title or "전체 노트", scope, item_id, note_title,
-                view_key, quote, created, created,
-            ))
+            conn.execute(
+                """INSERT INTO sessions (
+                       id, owner, client_id, title, scope, item_id, note_title, view_key, quote, created_at, updated_at, kind
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    session_id, owner, client_id, note_title or ("노트 검색" if kind == "search" else "전체 노트"),
+                    scope, item_id, note_title, view_key, quote, created, created, kind,
+                ),
+            )
             return {"session": _public_session(self._owned_session(conn, owner, session_id)), "messages": []}
 
     def reserve(self, owner: str, session_id: str, request_id: str, question: str, mode: str, quote: str | None):

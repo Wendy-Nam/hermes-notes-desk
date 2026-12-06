@@ -281,8 +281,8 @@ def get_client(timeout):
                 self.assertEqual([call.args[1].document for call in fetch.call_args_list], ["doc_0", "doc_1", "doc_2"])
                 candidates[0] = sync.replace(candidates[0], version="2")
                 self.assertEqual(sync.main(["--limit", "1"]), 0)
-                self.assertEqual(fetch.call_args.args[1].version, "2")
-                self.assertEqual(sync.saved_versions(ne.DB_PATH)["doc_0"], "2")
+                self.assertEqual(fetch.call_count, 3)
+                self.assertEqual(sync.saved_versions(ne.DB_PATH)["doc_0"], "1")
 
     def test_poll_rotates_unavailable_and_versionless_documents_at_a_small_limit(self):
         candidates = [sync.Candidate(doc, "", version=version) for doc, version in (
@@ -303,9 +303,86 @@ def get_client(timeout):
                  patch.object(sync, "google_oauth_reader", return_value=object()), \
                  patch.object(sync, "discover", return_value=candidates), \
                  patch.object(sync, "fetch_material", side_effect=fetch), patch("builtins.print"):
-                for expected in (1, 0, 0, 0, 1, 0):
+                for expected in (1, 0, 0, 0, 1, 1):
                     self.assertEqual(sync.main(["--provider", "google", "--limit", "1"]), expected)
-        self.assertEqual(fetched, ["forbidden", "unrelated", "versionless_new", "versionless_old", "forbidden", "versionless_new"])
+        self.assertEqual(fetched, ["forbidden", "unrelated", "versionless_new", "versionless_old", "forbidden", "forbidden"])
+
+    def test_poll_groups_late_meet_artifacts_by_conference_without_recreating_deleted_meeting(self):
+        conference = "conferenceRecords/session"
+        summary = sync.Candidate("summary_doc", "", kind="summary", conference=conference)
+        script = sync.Candidate("script_doc", "", kind="transcript", conference=conference)
+        discovered = [summary]
+        def material(_, candidate):
+            if candidate.document == summary.document:
+                return sync.Material(candidate, "Weekly meeting", "## 회의록\n\nSaved decision", ("summary",), "Saved decision")
+            return sync.Material(candidate, "Script", "## 스크립트\n\nExact conversation", ("transcript",), script="Exact conversation")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with (patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                 STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"),
+                  patch.object(sync, "discover", side_effect=lambda *_: discovered),
+                  patch.object(sync, "fetch_material", side_effect=material) as fetch):
+                def poll():
+                    stats = sync.Counter()
+                    sync.collect(ne, None, SimpleNamespace(check=False, dry_run=False, limit=5), "", stats, "google")
+                    return stats
+                self.assertEqual(poll()["imported"], 1)
+                item, = ne.search_items(kind="transcript")
+                item_id = item["id"]
+                (ne.item_dir(item_id) / "views/brief.md").write_text("Local edit", encoding="utf-8")
+                discovered[:] = [script, summary]
+                self.assertEqual(poll()["updated"], 1)
+                updated = ne.get_item_detail(item_id)
+                self.assertEqual(updated["views"]["brief"], "Local edit")
+                self.assertEqual(updated["refined_text"], "Exact conversation")
+                self.assertEqual([row["id"] for row in ne.search_items(kind="transcript")], [item_id])
+                self.assertEqual(poll()["cached"], 2)
+                self.assertTrue(ne.delete_item(item_id))
+                discovered[:] = [script, sync.replace(summary, document="new_alias")]
+                self.assertEqual(poll()["cached"], 2)
+                self.assertEqual(fetch.call_count, 2)
+                self.assertEqual(ne.search_items(kind="transcript"), [])
+
+    def test_discovered_conference_keeps_legacy_ids_and_uses_cached_complement(self):
+        candidates = [
+            sync.Candidate("legacy_summary", "", kind="summary", conference="conferenceRecords/session"),
+            sync.Candidate("legacy_script", "", kind="transcript", conference="conferenceRecords/session"),
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with (patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                 STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"),
+                  patch.object(sync, "discover", return_value=candidates),
+                  patch.object(sync, "fetch_material", side_effect=AssertionError("legacy documents already imported"))):
+                sync.save_material(ne, sync.Material(candidates[0], "Meeting", "## 회의록\n\nLegacy recap",
+                                                     ("summary",), "Legacy recap"))
+                sync.save_material(ne, sync.Material(candidates[1], "Meeting transcript", "## 스크립트\n\nLegacy speech",
+                                                     ("transcript",), script="Legacy speech"))
+                before = {row["id"] for row in ne.search_items(kind="transcript")}
+                stats = sync.Counter()
+                sync.collect(ne, None, SimpleNamespace(check=False, dry_run=False, limit=5), "", stats, "google")
+                self.assertEqual(stats["updated"], 1)
+                self.assertEqual({row["id"] for row in ne.search_items(kind="transcript")}, before)
+                summary_id = "meet_" + sync.content_digest(candidates[0].document)[:32]
+                self.assertEqual(ne.get_item_detail(summary_id)["refined_text"], "Legacy speech")
+
+    def test_legacy_meet_identity_suppresses_new_artifact_after_original_was_deleted(self):
+        old = sync.Candidate("old_doc", "", artifact="conferenceRecords/session/smartNotes/old", kind="summary")
+        new = sync.Candidate("new_doc", "", kind="transcript", conference="conferenceRecords/session")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with (patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                 STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"),
+                  patch.object(sync, "discover", return_value=[new]),
+                  patch.object(sync, "fetch_material", side_effect=AssertionError("deleted conference"))):
+                summary = sync.Material(old, "Meeting", "## 회의록\n\nLegacy recap", ("summary",), "Legacy recap")
+                self.assertEqual(sync.save_material(ne, summary), "imported")
+                item_id = "meet_" + sync.content_digest(old.document)[:32]
+                self.assertTrue(ne.delete_item(item_id))
+                stats = sync.Counter()
+                sync.collect(ne, None, SimpleNamespace(check=False, dry_run=False, limit=5), "", stats, "google")
+                self.assertEqual(stats["cached"], 1)
+                self.assertFalse(ne.search_items(kind="transcript"))
 
     def test_dry_run_fetches_document_and_never_writes_to_notes_desk(self):
         with patch("scripts.google_meet_sync.google_oauth_reader", return_value=object()), \

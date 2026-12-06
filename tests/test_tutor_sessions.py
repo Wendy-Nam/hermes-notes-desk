@@ -416,3 +416,94 @@ class TutorTurnLeaseTest(unittest.TestCase):
                     store.complete("owner", session_id, "first", first_lease, "obsolete answer", [])
                 result = store.complete("owner", session_id, "first", latest_lease, "committed answer", [])
             self.assertEqual([message["content"] for message in result["messages"]], ["first question", "committed answer"])
+
+
+class TutorSearchHistoryTest(TutorApiTest):
+    def test_search_mode_persists_without_hermes_and_migrates_legacy_db(self):
+        import sqlite3
+        from contextlib import closing
+
+        db_path = self.directory / "private-tutor" / "sessions.db"
+        db_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        owner = hashlib.sha256(b"tailscale:one@example.test").hexdigest()
+        legacy_id = "0" * 32
+        with closing(sqlite3.connect(db_path)) as conn, conn:
+            conn.executescript("""
+                CREATE TABLE sessions (
+                    id TEXT PRIMARY KEY, owner TEXT NOT NULL, client_id TEXT,
+                    title TEXT NOT NULL, scope TEXT NOT NULL CHECK (scope IN ('note', 'all')),
+                    item_id TEXT, note_title TEXT NOT NULL, view_key TEXT, quote TEXT NOT NULL,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                    UNIQUE(owner, client_id)
+                );
+            """)
+            conn.execute(
+                "INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (legacy_id, owner, "c-legacy", "이전 대화", "all", None, "", None, "",
+                 "2026-12-01T00:00:00.000+00:00", "2026-12-01T00:00:00.000+00:00"),
+            )
+
+        listed_status, listed_before = self.request("GET")
+        self.assertEqual(listed_status, 200)
+        self.assertEqual(listed_before["sessions"][0]["kind"], "tutor")
+
+        with patch.object(engine, "rag_ask", return_value={"ok": True, "answer": "자연스러운 일반 답변"}) as ask:
+            auto_status, auto_res = self.request("POST", f"/{legacy_id}/messages", payload={
+                "question": "간단히 말해줘", "request_id": "tutor-auto-r1", "mode": "auto",
+            })
+        self.assertEqual(auto_status, 200)
+        self.assertEqual(auto_res["messages"][-1]["content"], "자연스러운 일반 답변")
+        ask.assert_called_once()
+
+        fake_hits = [{"item_id": self.note_id, "title": "사용자 노트", "view_key": "refined",
+                      "section_hint": "[00:45]", "snippet": "회의에서 실제로 나온 구간입니다."}]
+        with (
+            patch.dict(os.environ, {"NOTES_DESK_TUTOR_BACKEND": "hermes", "NOTES_DESK_HERMES_TUTOR_LOGIN": ""}),
+            patch.object(engine, "rag_search", side_effect=[fake_hits, []]) as rag_search,
+        ):
+            status, created = self.request("POST", payload={"kind": "search", "scope": "all", "client_session_id": "search-c1"})
+            self.assertEqual(status, 201)
+            session_id = created["session"]["id"]
+            self.assertEqual(created["session"]["kind"], "search")
+
+            # Idempotent same client_session_id returns same session; kind conflict returns 409
+            self.assertEqual(self.request("POST", payload={"kind": "search", "scope": "all", "client_session_id": "search-c1"})[1]["session"]["id"], session_id)
+            self.assertEqual(self.request("POST", payload={"kind": "tutor", "scope": "all", "client_session_id": "search-c1"})[0], 409)
+
+            status, turned = self.request("POST", f"/{session_id}/messages", payload={
+                "question": "회의 구간", "request_id": "search-r1", "mode": "search", "category": "meeting",
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(turned["session"]["title"], "회의 구간")
+            self.assertEqual(turned["messages"][0]["mode"], "search")
+            self.assertEqual(turned["messages"][0]["quote"], "meeting")
+            self.assertEqual(turned["messages"][1]["citations"], fake_hits)
+
+            # Empty-hit turn & idempotent replay work cleanly
+            empty_status, empty_turned = self.request("POST", f"/{session_id}/messages", payload={
+                "question": "없는 키워드", "request_id": "search-r2", "mode": "search", "category": "",
+            })
+            self.assertEqual(empty_status, 200)
+            self.assertEqual(empty_turned["messages"][-1]["citations"], [])
+            replay_status, replay = self.request("POST", f"/{session_id}/messages", payload={
+                "question": "회의 구간", "request_id": "search-r1", "mode": "search", "category": "meeting",
+            })
+            self.assertEqual(replay_status, 200)
+            self.assertEqual(len(replay["messages"]), 4)
+
+            # Mode mismatch and cross-owner isolation
+            self.assertEqual(self.request("POST", f"/{session_id}/messages", payload={
+                "question": "일반 질문", "request_id": "search-bad-mode", "mode": "free",
+            })[0], 400)
+            self.assertEqual(self.request("POST", f"/{legacy_id}/messages", payload={
+                "question": "검색", "request_id": "tutor-bad-mode", "mode": "search",
+            })[0], 400)
+            self.assertEqual(self.request("GET", f"/{session_id}", user="two@example.test")[0], 404)
+
+        self.assertEqual(rag_search.call_count, 2)
+        self.assertEqual(rag_search.call_args_list[0].kwargs["category"], "meeting")
+
+        all_sessions = self.request("GET")[1]["sessions"]
+        self.assertEqual([(s["id"], s["kind"]) for s in all_sessions], [(session_id, "search"), (legacy_id, "tutor")])
+        loaded = self.request("GET", f"/{session_id}")[1]
+        self.assertEqual([m["content"] for m in loaded["messages"][::2]], ["회의 구간", "없는 키워드"])

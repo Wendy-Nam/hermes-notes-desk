@@ -71,30 +71,66 @@ def planner_instructions(mode: str) -> str:
         "Design a teaching poster for a Korean reader. Treat the supplied note and focus as source material. "
         "Choose a single learning objective and a composition that makes its explanation visible. "
         "Use only claims grounded in the selected passage, prioritizing the requested focus. "
-        "Return only JSON with keys template (one eligible key) and briefing (a short art direction). "
-        "Specify what to draw, the relationships between objects, an exact short Korean title and up to four short Korean labels. "
-        "Write the exact visible Korean labels in quotation marks. Check every label against the source, preserving mechanisms, causal verbs, terminology and units. If evidence is thin, illustrate the one supported idea simply. "
-        "For an analogy, label it explicitly. Eligible layouts:\n" + choices
+        "Return only a single compact JSON object with keys: template (one eligible key), title (short Korean headline), "
+        "labels (JSON array of 2 to 4 short Korean labels in quotation marks grounded verbatim in the source), "
+        "and briefing (concise visual art direction specifying concrete objects, spatial layout, and relationships). "
+        "Check every label against the source, preserving mechanisms, causal verbs, terminology and units. "
+        "If evidence is thin, illustrate the one supported idea simply. For an analogy, label it explicitly. Eligible layouts:\n" + choices
     )
 
 
-def create_poster_prompt(mode: str, brief: str) -> tuple[str, str]:
-    """Keep the rendering instructions even when a text model returns a plain briefing."""
-    text = brief.strip()
-    if text.startswith("```"):
-        text = "\n".join(text.splitlines()[1:]).removesuffix("```").strip()
-    try:
-        plan = json.loads(text)
-    except (ValueError, TypeError):
-        plan = {}
-    if not isinstance(plan, dict):
-        plan = {}
-    suggested = plan.get("template")
-    key = mode if mode != "auto" else suggested if isinstance(suggested, str) and suggested in POSTER_TEMPLATES else "concept"
-    name, _, composition = POSTER_TEMPLATES[key]
-    direction = plan.get("briefing")
-    if not isinstance(direction, str) or not direction.strip():
+def create_poster_prompt(mode: str, brief: str, *, topic: str = "", focus: str = "") -> tuple[str, str]:
+    """Keep the rendering instructions and source grounding even when a text model returns a plain briefing."""
+    raw = brief.strip()
+    fenced = raw.startswith("```")
+    text = raw
+    if fenced:
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[-1].strip() == "```":
+            text = "\n".join(lines[1:-1]).strip()
+        else:
+            text = "\n".join(lines[1:]).removesuffix("```").strip()
+    intended_json = fenced or text.startswith("{") or text.startswith("[")
+    plan: dict | None = None
+    if intended_json:
+        try:
+            parsed = json.loads(text)
+        except (ValueError, TypeError) as error:
+            raise ValueError("포스터 설계 응답이 완전한 JSON이 아닙니다.") from error
+        if not isinstance(parsed, dict):
+            raise ValueError("포스터 설계 응답이 JSON 객체 형식이 아닙니다.")
+        plan = parsed
+
+    if plan is not None:
+        suggested = plan.get("template")
+        key = mode if mode != "auto" else suggested if isinstance(suggested, str) and suggested in POSTER_TEMPLATES else "concept"
+        briefing = plan.get("briefing")
+        if not isinstance(briefing, str) or not briefing.strip():
+            raise ValueError("포스터 설계 JSON에 briefing 내용이 비어 있습니다.")
+        parts: list[str] = []
+        raw_title = plan.get("title")
+        if isinstance(raw_title, str) and raw_title.strip():
+            parts.append(f'Headline: "{raw_title.strip()}"')
+        raw_labels = plan.get("labels")
+        if isinstance(raw_labels, list):
+            clean_labels = [str(item).strip() for item in raw_labels if isinstance(item, str) and str(item).strip()]
+            if clean_labels:
+                parts.append("Labels: " + ", ".join(f'"{label}"' for label in clean_labels[:6]))
+        parts.append(briefing.strip())
+        direction = "\n".join(parts)
+    else:
+        if not text:
+            raise ValueError("포스터 설명이 비어 있습니다.")
+        key = mode if mode != "auto" else "concept"
         direction = text
+
+    name, _, composition = POSTER_TEMPLATES[key]
+    grounding: list[str] = []
+    if isinstance(topic, str) and topic.strip():
+        grounding.append(f"Subject: {topic.strip()[:200]}")
+    if isinstance(focus, str) and focus.strip():
+        grounding.append(f"Focus: {focus.strip()[:300]}")
+    grounding_block = ("\n" + "\n".join(grounding)) if grounding else ""
     prompt = (
         f"Create a Korean educational wall poster in the {name} format. {composition}\n"
         "Use a flat, hand-drawn editorial illustration on warm white paper. Give the main illustration most of the canvas. "
@@ -102,6 +138,8 @@ def create_poster_prompt(mode: str, brief: str) -> tuple[str, str]:
         "Draw purposeful visual relationships rather than decorative icons. No photorealism, camera effects, 3D product shots, stock people or brand logos. "
         "Typeset the approved headline and correctly spelled Korean labels verbatim in large type. Do not paraphrase or add a second explanatory sentence. Preserve Latin technical terms where appropriate. "
         "No microtext, filler copy, invented statistics or footer. The viewer should be able to explain the concept from this one image.\n"
-        f"Source-based content brief:\n{direction.strip()[:2400]}"
+        "Illustrate ONLY the source-based subject below; never substitute an unrelated generic textbook example."
+        f"{grounding_block}\n"
+        f"Source-based content brief:\n{direction[:2400]}"
     )
     return key, prompt

@@ -34,4 +34,10 @@ __pycache__/
 .pytest_cache/
 notes-desk.env
 connection-settings.json
+mcp-connections.json
 .connection-settings.lock
+meeting-tiro.json
+meeting-callabo.json
+meeting-readray.json
+readray-oauth.json
+.readray-oauth.lock

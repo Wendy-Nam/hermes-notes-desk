@@ -40,3 +40,16 @@ class TutorEvidenceTest(unittest.TestCase):
             out = engine.rag_ask("어떤 근거가 있어?")
         self.assertEqual(out["citations"][0]["timestamp"], "")
         self.assertEqual(out["citations"][0]["section_hint"], "스크립트")
+
+    def test_auto_mode_uses_detail_model_and_natural_guidance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "views").mkdir()
+            (directory / "views" / "detailed.md").write_text("## 요약\n\n본문 설명입니다.")
+            with (patch.object(engine, "item_dir", return_value=directory),
+                  patch.object(engine, "load_meta", return_value={"title": "요약", "category": "meeting"}),
+                  patch.object(engine, "llm_chat", return_value=("자연스러운 답변입니다.", "test")) as model):
+                result = engine.ask_tutor("sample", "핵심만 쉽게 알려줘", mode="auto", cite=True, view_key="detailed")
+            self.assertEqual(model.call_args.kwargs["tier"], "detail")
+            self.assertIn("의도에 맞춰", model.call_args.args[0][0]["content"])
+            self.assertEqual(result["answer"], "자연스러운 답변입니다.")

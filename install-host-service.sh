@@ -63,7 +63,7 @@ STATE_DIR="${NOTES_DESK_STATE_DIR:-$DATA_DIR/state/notes-desk}"
 
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
-  connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
+  mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
   assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
   persona.example.yaml requirements.txt scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py server.py
   skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py
@@ -113,6 +113,10 @@ PYTHON_CHECK='import sqlite3, sys, yaml; assert sys.version_info >= (3, 10); sql
   fail "Install Python 3.10+ with PyYAML and SQLite FTS5 on the host."
 DOCKER_CONFIG="$DOCKER_CONFIG_DIR" "${RUN_AS_HERMES[@]}" docker --host "unix://$DOCKER_SOCKET" exec -u hermes "$CONTAINER" python3 -B -c "$PYTHON_CHECK" ||
   fail "Verify Docker access for service UID $SERVICE_UID and Python 3.10+ with PyYAML and SQLite FTS5 in '$CONTAINER'."
+
+# URL imports execute under this interpreter in the Hermes container.
+YOUTUBE_CHECK='import importlib.util, os, shutil; print("available" if shutil.which("yt-dlp") or os.access("/opt/hermes/.venv/bin/yt-dlp", os.X_OK) or importlib.util.find_spec("yt_dlp") else "optional; configure Gemini for video notes or install yt-dlp here for captions")'
+DOCKER_CONFIG="$DOCKER_CONFIG_DIR" "${RUN_AS_HERMES[@]}" docker --host "unix://$DOCKER_SOCKET" exec -u hermes "$CONTAINER" python3 -B -c "print('YouTube captions (container): ', end=''); $YOUTUBE_CHECK"
 
 printf 'Host data: %s\nContainer data: %s:%s\nApplication: %s\nListen: 127.0.0.1:%s%s\n' \
   "$DATA_DIR" "$CONTAINER" "$CONTAINER_DATA_DIR" "$APP_DIR" "$PORT" "$BASE_PATH"
@@ -190,6 +194,26 @@ OnUnitInactiveSec=15min
 [Install]
 WantedBy=timers.target
 UNIT
+cat > "$UNIT_TMP/notes-desk-meetings@.service" <<UNIT
+[Unit]
+Description=Collect enabled Notes Desk meeting sources inside their configured windows
+After=network-online.target docker.service
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+Environment=DOCKER_CONFIG=${DOCKER_CONFIG_DIR}
+Environment="NOTES_DESK_STATE_DIR=${CONTAINER_STATE_DIR}"
+ExecStart=${RUN_AS_HERMES[*]} docker --host "unix://${DOCKER_SOCKET}" exec -u hermes -e "NOTES_DESK_DATA_DIR=${CONTAINER_DATA_DIR}" -e "NOTES_DESK_APP_DIR=${CONTAINER_APP_DIR}" -e NOTES_DESK_STATE_DIR ${CONTAINER} python3 -B "${CONTAINER_APP_DIR}/meeting_schedule.py" --provider %i
+UNIT
+cat > "$UNIT_TMP/notes-desk-meetings@.timer" <<'UNIT'
+[Unit]
+Description=Check Notes Desk meeting sync schedules every minute
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
 chmod 0644 "$UNIT_TMP"/*
 mv -f -- "$UNIT_TMP"/* "$UNIT_DIR/"
 
@@ -197,7 +221,7 @@ systemctl daemon-reload
 systemctl enable notes-desk.service
 systemctl restart notes-desk.service
 systemctl is-active notes-desk.service
-systemctl enable --now notes-desk-rag-retry.timer
+systemctl enable --now notes-desk-rag-retry.timer notes-desk-meetings@{tiro,callabo,readray}.timer
 
 if command -v tailscale >/dev/null; then
   tailscale serve --bg --set-path "$BASE_PATH" "http://127.0.0.1:$PORT"

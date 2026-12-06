@@ -143,7 +143,7 @@
   .multi-bar.show { display: flex; }
 
   .item-list { flex: 1; overflow-y: auto; padding: 6px 8px 20px; }
-  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); }
+  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: #EAEAE7; }
   .sidebar-settings {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 0 9px;
     border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font-weight: 650;
@@ -762,6 +762,30 @@
   .connection-model-picker select { flex: 1 1 100px; min-width: 0; max-width: 100%; }
   .connection-model-picker [hidden] { display: none; }
   .connection-model-picker [data-model-show-all] { flex: 0 0 auto; }
+  .mcp-list { display: grid; gap: 10px; }
+  .mcp-entry, .mcp-editor { padding: 13px 14px; border: 1px solid var(--rule); border-radius: 10px; }
+  .mcp-editor { display: grid; gap: 12px; margin-bottom: 16px; }
+  .mcp-editor .field, .mcp-editor h4 { margin: 0; }
+  .mcp-editor input:not([type="checkbox"]) { width: 100%; }
+  .mcp-entry h4 { margin: 0; overflow-wrap: anywhere; }
+  .mcp-entry .mcp-endpoint { margin: 5px 0 10px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .mcp-entry .mcp-tools { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--rule); }
+  .mcp-tools ul { margin: 9px 0 0; padding-inline-start: 20px; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .mcp-tools li + li { margin-top: 7px; }
+  .mcp-tools li p { margin: 3px 0 0; color: var(--muted); white-space: pre-wrap; }
+  .mcp-toggle[aria-checked="true"] { background: var(--accent-tint); color: var(--ink-strong); }
+  .meeting-apps { display: grid; gap: 10px; }
+  .meeting-app { border: 1px solid var(--rule); border-radius: 10px; padding: 13px 14px; }
+  .meeting-app-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .meeting-app-header h4 { margin: 0; }
+  .meeting-app-status { margin: 7px 0 10px; overflow-wrap: anywhere; }
+  .meeting-app-editor { margin-top: 10px; }
+  .meeting-app-editor form { padding: 12px 0 0; display: grid; gap: 11px; }
+  .meeting-app-editor .field { margin: 0; min-width: 0; }
+  .meeting-app-editor input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+  .meeting-schedule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .meeting-schedule-grid .field { margin: 0; min-width: 0; }
+  .meeting-schedule-grid input { width: 100%; min-width: 0; }
 
   .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .settings-pane [hidden] { display: none; }
@@ -939,6 +963,7 @@
   .ingest-head { justify-content: space-between; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
   .ingest-head h2 { margin: 0; color: var(--ink-strong); font-size: var(--text-heading); }
   .ingest-form { display: grid; gap: 20px; padding: 20px 22px; }
+  .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
   .ingest-source { display: flex; gap: 3px; width: fit-content; padding: 3px; border-radius: 9px; background: var(--stone); }
   .ingest-source button { min-width: 64px; padding: 6px 15px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
@@ -956,6 +981,10 @@
   .ingest-footer { justify-content: flex-end; gap: 8px; }
   .ingest-footer button { min-height: 37px; padding-inline: 16px; }
   .ingest-footer button:disabled { opacity: .48; cursor: default; }
+  .recording-progress { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); }
+  .recording-progress p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .recording-progress progress { width: 100%; height: 5px; accent-color: var(--accent); }
+  .recording-indicator { margin: 0 12px 7px; text-align: left; }
   @media (max-width: 430px) { .ingest-head { padding: 14px 16px; } .ingest-form { padding: 16px; gap: 16px; } .ingest-meta { grid-template-columns: 1fr; gap: 12px; } }
 
   .md-body input[data-note-task] { accent-color: var(--accent); cursor: pointer; }
@@ -1069,6 +1098,8 @@
       <button type="button" data-nav="transcript" aria-current="page" onclick="switchNav('transcript')">전사</button>
       <button type="button" data-nav="study" onclick="switchNav('study')">자료</button>
     </nav>
+
+    <button class="btn btn-sm recording-indicator" id="recordingIndicator" type="button" onclick="openIngestModal('audio')" hidden></button>
 
     <div class="search-box" id="searchBox">
       <form class="search-row" role="search" aria-label="노트 목록 검색" onsubmit="event.preventDefault(); loadItems()">
@@ -1287,7 +1318,10 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 6-6 6 6 6m-6-6h12"/></svg>
         <span>대화로</span>
       </button>
-      <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-sm" id="chatNewSearchBtn" onclick="startSearchConversation()">새 검색</button>
+        <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
+      </div>
     </div>
     <p class="chat-history-status" id="chatHistoryStatus" role="status"></p>
     <button type="button" class="btn btn-sm" id="chatHistoryRetry" onclick="loadChatHistory()" hidden>기록 다시 불러오기</button>
@@ -1324,6 +1358,7 @@
         <option value="workspace">전체 노트</option>
       </select>
       <select id="chatMode" class="btn btn-sm" aria-label="답변 방식">
+        <option value="auto">자동 (일반)</option>
         <option value="free">상세 설명</option>
         <option value="analogy">일상 비유</option>
         <option value="work">실무 적용</option>
@@ -1500,13 +1535,22 @@
 <!-- Ingest Modal -->
 <dialog class="modal ingest-modal" id="ingestModal" aria-labelledby="ingestHeading">
   <div class="ingest-head">
-    <h2 id="ingestHeading">자료 추가</h2>
-    <button type="button" class="icon-btn" onclick="closeIngestModal()" aria-label="자료 추가 닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <h2 id="ingestHeading">추가</h2>
+    <button type="button" class="icon-btn" onclick="closeIngestModal()" aria-label="추가 닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </div>
   <form class="ingest-form" id="ingestForm">
-    <div class="ingest-source" aria-label="자료 가져오기 방식" role="group">
-      <button type="button" data-source="file" aria-pressed="true">파일</button>
+    <div class="ingest-source" aria-label="추가할 유형" role="group">
+      <button type="button" data-source="audio" aria-pressed="false">녹음</button>
+      <button type="button" data-source="file" aria-pressed="true">문서</button>
       <button type="button" data-source="url" aria-pressed="false">링크</button>
+    </div>
+    <div id="ingestAudioField" hidden>
+      <button class="dropzone" type="button" id="audioDropZone" onclick="document.getElementById('audioInput').click()">
+        <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5a3 3 0 1 1 6 0v7a3 3 0 1 1-6 0zM5 12a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/></svg>
+        <span id="ingestAudioName">녹음 파일 선택 또는 끌어놓기</span>
+        <small>MP3 · M4A · AAC · WAV · FLAC · OGG · OPUS · WebM · MP4<br/>최대 256 MB · 4시간</small>
+      </button>
+      <input type="file" id="audioInput" hidden accept=".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.webm,.mp4"/>
     </div>
     <div id="ingestFileField">
       <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
@@ -1521,11 +1565,20 @@
       <input type="url" id="ingestUrl" placeholder="https://" disabled aria-describedby="ingestLinkHint"/>
       <small id="ingestLinkHint">YouTube, GitHub 저장소, 웹 문서</small>
     </div>
-    <div class="ingest-meta">
+    <div class="field" id="ingestAudioTitleField" hidden>
+      <label for="ingestAudioTitle">녹음 제목 <small>선택</small></label>
+      <input id="ingestAudioTitle" placeholder="자동 감지" maxlength="180"/>
+      <small>완료한 녹음은 전사 탭에서 볼 수 있습니다.</small>
+    </div>
+    <div class="recording-progress" id="recordingProgress" hidden>
+      <progress id="recordingProgressBar" aria-label="녹음 처리 중"></progress>
+      <p id="recordingProgressMessage" role="status" aria-live="polite"></p>
+    </div>
+    <div class="ingest-meta" id="ingestMeta">
       <div class="field"><label for="ingestTitle">제목 <small>선택</small></label><input id="ingestTitle" placeholder="자동 감지"/></div>
       <div class="field"><label for="ingestSeries">시리즈 태그 <small>선택</small></label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
     </div>
-    <div class="ingest-ai">
+    <div class="ingest-ai" id="ingestAi">
       <label><input type="checkbox" id="ingestGenerateNotes" aria-describedby="ingestAiHint"/> AI 요약 교재도 생성</label>
       <small id="ingestAiHint">AI 요약은 서버에 연결된 AI 모델을 사용합니다. 선택을 끄면 원문만 가져옵니다.</small>
       <div class="field" id="ingestDifficultyField" hidden>
@@ -1535,7 +1588,7 @@
         </select>
       </div>
     </div>
-    <div class="ingest-footer"><button class="btn" type="button" onclick="closeIngestModal()">취소</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
+    <div class="ingest-footer"><button class="btn" type="button" id="ingestClose" onclick="closeIngestModal()">취소</button><button class="btn" type="button" id="ingestGeminiVideo" hidden disabled onclick="submitUrlIngest({analyzeVideo: true})">Gemini 시청 노트</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
   </form>
 </dialog>
 
@@ -1582,9 +1635,10 @@ let state = {
   chatScopePreference: null,
   chatAction: "question",
   tutorThread: null,
-  searchThread: {turns: [], draft: "", quote: "", mode: "free", category: ""},
+  searchThread: null,
   chatThreads: new Map(),
   pendingAudioSeek: null,
+  audioRate: 1,
   templates: { transcript: {}, study: {}, custom: {} },
   glossary: { terms: [], corrections: {} },
 };
@@ -1834,7 +1888,7 @@ function renderItemList() {
     const categoryLabel = it.kind === "study" ? MATERIAL_TYPES[it.source_category] || "자료" : CAT_NAMES[it.category] || it.category;
     const metaParts = [
       `<span class="cat-txt">${escapeHtml(categoryLabel)}</span>`,
-      (it.source_type === "google_meet" || it.source_category === "google_meet") ? "Google Meet" : "",
+      meetingSourceName(it.source_type) || (it.source_category === "google_meet" ? "Google Meet" : ""),
       it.series ? escapeHtml(it.series) : "",
       dt ? escapeHtml(dt) : "",
       it.duration ? escapeHtml(it.duration) : "",
@@ -2106,10 +2160,16 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   state.activeView = defaultViewKey(data, preferredView);
   updateChatScope();
   document.getElementById("splitLabel").textContent = kind === "transcript" ? "원문 비교" : "원본 비교";
-  document.getElementById("splitBtn").hidden = isGoogleMeet(data) && !viewExists(data, "refined");
+  const missingExternalScript = isExternalMeeting(data) && !viewExists(data, "refined");
+  const splitButton = document.getElementById("splitBtn");
+  splitButton.hidden = missingExternalScript;
+  if (missingExternalScript) {
+    document.getElementById("workspaceBody").classList.remove("split");
+    splitButton.classList.remove("active-toggle");
+  }
 
   updateAudioView();
-  document.getElementById("refineBtn").style.display = meta.kind === "transcript" && !isGoogleMeet(data) ? "flex" : "none";
+  document.getElementById("refineBtn").style.display = meta.kind === "transcript" && !isGoogleMeet(data) && !missingExternalScript ? "flex" : "none";
   renderViewTabs();
   renderMainContent();
   renderSplitSource();
@@ -2131,6 +2191,35 @@ function isGoogleMeet(detail) { return detail?.meta?.source_type === "google_mee
 
 function isGoogleMeetSourceView(detail, key) { return isGoogleMeet(detail) && ["brief", "refined"].includes(key); }
 
+const externalMeetingSources = {
+  google_meet: {name: "Google Meet", hosts: ["docs.google.com"]},
+  tiro: {name: "Tiro", hosts: ["tiro.ooo"]},
+  callabo: {name: "Callabo", hosts: ["callabo.ai", "app.callabo.ai"]},
+  readray: {name: "Readray", hosts: ["readray.ai", "www.readray.ai", "app.readray.ai"]},
+};
+
+function meetingSourceName(source) {
+  return Object.hasOwn(externalMeetingSources, source) ? externalMeetingSources[source].name : "";
+}
+
+function isExternalMeeting(detail) {
+  return detail?.meta?.kind === "transcript" && Boolean(meetingSourceName(detail.meta.source_type));
+}
+
+function meetingSourceLink(meta) {
+  if (!meetingSourceName(meta.source_type) || !meta.source_ref) return "";
+  try {
+    const target = new URL(meta.source_ref);
+    const {hosts} = externalMeetingSources[meta.source_type];
+    if (target.protocol !== "https:" || !hosts.includes(target.hostname) || target.port
+        || target.username || target.password || target.search || target.hash || target.pathname === "/") return "";
+    if (meta.source_type === "google_meet" && !/^\/document\/d\/[A-Za-z0-9_-]+\/edit$/.test(target.pathname)) return "";
+    return target.href;
+  } catch {
+    return "";
+  }
+}
+
 function templateDefinition(key) {
   return [state.templates.transcript, state.templates.study, state.templates.custom]
     .find(group => group && Object.hasOwn(group, key))?.[key];
@@ -2147,7 +2236,7 @@ function templateForView(key) {
 function viewLabel(key) {
   const [, base, level] = key.match(/^(.*)__(beginner|deep)$/) || [];
   if (state.detail?.meta?.kind === "study") {
-    if (key === "raw") return "원본";
+    if (key === "raw") return state.detail.meta.source_method === "gemini_video" ? "시청 노트" : "원본";
     if (key === "executive") return "핵심 요약";
     if (key === "study_guide" || base === "study_guide") return `교재 (${VIEW_LEVELS[level || "standard"]})`;
   }
@@ -2164,7 +2253,7 @@ function viewExists(detail, key) {
   }
   if (detail.meta?.kind === "transcript") {
     if (viewBaseKey(key) === "raw") return false;
-    if (key === "refined") return true;
+    if (key === "refined") return !isExternalMeeting(detail) || Boolean(detail.refined_text?.trim());
   }
   return Object.hasOwn(detail.views || {}, key) || (key === "refined" && Boolean(detail.refined_text))
     || (key === "raw" && Boolean(detail.raw_text));
@@ -2173,7 +2262,7 @@ function viewExists(detail, key) {
 function defaultViewKey(detail, preferred = "") {
   const { recommended_template, category } = detail.meta || {};
   return [preferred, "detailed", "brief", recommended_template, category, "study_guide", ...Object.keys(detail.views || {}), "refined"]
-    .find(key => key && viewExists(detail, key)) || (isGoogleMeet(detail) ? "" : "raw");
+    .find(key => key && viewExists(detail, key)) || (isExternalMeeting(detail) ? "" : "raw");
 }
 
 function canDeleteView(key) {
@@ -2548,16 +2637,18 @@ function renderDocHeaderHtml(meta) {
   const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");
   const rec = (meta.recorded_at || "").slice(0, 16);
   const dur = meta.duration ? ` · ${escapeHtml(meta.duration)}` : "";
-  const meetSource = meta.source_type === "google_meet"
-    ? (/^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]+\/edit$/.test(meta.source_ref || "")
-      ? `<a class="doc-source-link" href="${escapeHtml(meta.source_ref)}" target="_blank" rel="noopener noreferrer"
-             aria-label="Google Meet 원문 (새 탭에서 열기)">
-           <span>Google Meet 원문</span>
+  const sourceName = meetingSourceName(meta.source_type);
+  const sourceLink = meetingSourceLink(meta);
+  const meetSource = sourceName
+    ? (sourceLink
+      ? `<a class="doc-source-link" href="${escapeHtml(sourceLink)}" target="_blank" rel="noopener noreferrer"
+             aria-label="${sourceName} 원문 (새 탭에서 열기)">
+           <span>${sourceName} 원문</span>
            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
              <path d="M14 4h6v6m0-6-9 9m-1-7H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
            </svg>
          </a>`
-      : '<span class="doc-source-name">Google Meet</span>')
+      : `<span class="doc-source-name">${sourceName}</span>`)
     : "";
   return `
     <header class="doc-header${meetSource ? " with-source" : ""}">
@@ -2739,6 +2830,10 @@ function renderSplitSource() {
 
   if (d.meta?.kind === "transcript") {
     titleEl.textContent = "스크립트";
+    if (isExternalMeeting(d) && !viewExists(d, "refined")) {
+      box.replaceChildren();
+      return;
+    }
     box.innerHTML = isGoogleMeet(d)
       ? `<div class="md-body">${formatEditorialMarkdown(d.refined_text || "", state.currentId, "", Boolean(d.has_audio))}</div>`
       : renderFormattedTranscript(d.refined_text);
@@ -2755,7 +2850,7 @@ function renderSplitSource() {
     return;
   }
 
-  titleEl.textContent = "원본";
+  titleEl.textContent = viewLabel("raw");
   box.innerHTML = d.meta?.source_type === "txt"
     ? `<div style="white-space:pre-wrap">${escapeHtml(d.raw_text || "")}</div>`
     : `<div class="md-body">${formatEditorialMarkdown(d.raw_text || "", state.currentId)}</div>`;
@@ -2765,7 +2860,9 @@ function renderSplitSource() {
 
 // 3-Way Sync
 function audioViewIsActive() {
-  return state.activeView === "refined" && state.detail?.meta?.kind === "transcript" && Boolean(state.detail.has_audio);
+  if (state.detail?.meta?.kind !== "transcript" || !state.detail.has_audio) return false;
+  const splitOpen = document.getElementById("workspaceBody").classList.contains("split");
+  return state.activeView === "refined" || state.activeView === "raw" || splitOpen;
 }
 
 function updateAudioView() {
@@ -2775,6 +2872,7 @@ function updateAudioView() {
   if (active) {
     const source = api(`/api/audio/${encodeURIComponent(state.currentId)}`);
     if (player.getAttribute("src") !== source) player.src = source;
+    player.playbackRate = state.audioRate || 1;
   } else {
     state.pendingAudioSeek = null;
     player.pause();
@@ -2786,7 +2884,9 @@ audioPlayer.addEventListener("play", event => {
   if (!audioViewIsActive()) event.currentTarget.pause();
 });
 audioPlayer.addEventListener("loadedmetadata", event => {
-  if (audioViewIsActive() && state.pendingAudioSeek !== null) {
+  if (!audioViewIsActive()) return;
+  event.currentTarget.playbackRate = state.audioRate || 1;
+  if (state.pendingAudioSeek !== null) {
     event.currentTarget.currentTime = state.pendingAudioSeek;
     state.pendingAudioSeek = null;
   }
@@ -2800,14 +2900,16 @@ function parseTS(ts) {
 function jumpToTimestamp(ts) {
   const sec = parseTS(ts);
   const player = document.getElementById("audioPlayer");
-  if (state.detail?.meta?.kind !== "transcript" || !selectView("refined")) return;
-  if (document.getElementById("workspaceBody").classList.contains("split")) toggleSplit();
+  if (state.detail?.meta?.kind !== "transcript") return;
+  const splitOpen = document.getElementById("workspaceBody").classList.contains("split");
+  if (!splitOpen && !selectView("refined") && !selectView("raw")) return;
   if (audioViewIsActive()) {
     if (player.readyState >= HTMLMediaElement.HAVE_METADATA) player.currentTime = sec;
     else state.pendingAudioSeek = sec;
     player.play().catch(() => {});
   }
-  const lines = Array.from(document.querySelectorAll("#readerCard .turn-block[data-sec]"));
+  const scopeSelector = splitOpen ? "#splitContent" : "#readerCard";
+  const lines = Array.from(document.querySelectorAll(`${scopeSelector} .turn-block[data-sec]`));
   if (lines.length) {
     let best = lines[0], bestDiff = Infinity;
     for (const ln of lines) {
@@ -2821,6 +2923,7 @@ function jumpToTimestamp(ts) {
 }
 
 function setSpeed(rate) {
+  state.audioRate = rate;
   document.getElementById("audioPlayer").playbackRate = rate;
   document.querySelectorAll("#audioBar .seg-btn").forEach(b => b.classList.toggle("active", b.textContent === rate + "x"));
 }
@@ -2833,6 +2936,7 @@ function toggleSplit() {
   if (document.getElementById("splitBtn").hidden) return;
   const on = document.getElementById("workspaceBody").classList.toggle("split");
   document.getElementById("splitBtn").classList.toggle("active-toggle", on);
+  updateAudioView();
 }
 function isSidebarOpen() {
   if (mobileLayout.matches) return document.getElementById("sidebar").classList.contains("mobile-open");
@@ -3013,17 +3117,23 @@ function toggleTutorHistory() {
 }
 
 function openChatSearch(query = "") {
-  if (query) state.searchThread.draft = query;
+  if (query) (state.searchThread ||= emptySearchThread()).draft = query;
   toggleChat(true, "search");
 }
 
 function emptyTutorThread(target = null) {
-  return {target, session: null, clientId: null, initialQuote: "", turns: [], draft: "", quote: "", mode: "free"};
+  return {target, session: null, clientId: null, initialQuote: "", turns: [], draft: "", quote: "", mode: "auto"};
 }
+
+function emptySearchThread() {
+  return {session: null, clientId: null, turns: [], draft: "", quote: "", mode: "search", category: ""};
+}
+
+state.searchThread = emptySearchThread();
 
 function activeChatThread() {
   if (state.chatAction === "history") return null;
-  if (state.chatAction === "search") return state.searchThread;
+  if (state.chatAction === "search") return state.searchThread ||= emptySearchThread();
   return state.tutorThread ||= emptyTutorThread();
 }
 
@@ -3218,6 +3328,13 @@ function startTutorConversation() {
   returnToTutor();
 }
 
+function startSearchConversation() {
+  discardTutorNoteEdit();
+  state.searchThread = emptySearchThread();
+  setChatAction("search");
+  focusTutorInput();
+}
+
 function updateChatScope(remember = false) {
   const scope = document.getElementById("chatScope");
   const isHistory = state.chatAction === "history";
@@ -3228,7 +3345,7 @@ function updateChatScope(remember = false) {
   if (remember && thread && !thread.session && !thread.turns.length) {
     state.chatScopePreference = scope.value;
     thread.target = null;
-    if (scope.value === "workspace") thread.mode = "free";
+    if (scope.value === "workspace") thread.mode = "auto";
   }
   const target = thread && !isSearch ? tutorTarget(thread) : null;
   const isNote = target?.scope === "note";
@@ -3290,9 +3407,12 @@ async function loadChatHistory() {
       button.type = "button";
       button.className = "chat-session";
       button.dataset.tutorSession = session.id;
-      if (state.tutorThread?.session?.id === session.id) button.setAttribute("aria-current", "true");
+      if (state.tutorThread?.session?.id === session.id || state.searchThread?.session?.id === session.id) {
+        button.setAttribute("aria-current", "true");
+      }
       title.textContent = session.title || "제목 없는 대화";
-      const source = session.scope === "note" ? session.note_title || "연결된 노트" : "전체 노트";
+      const source = session.kind === "search" ? "노트 검색"
+        : session.scope === "note" ? session.note_title || "연결된 노트" : "전체 노트";
       const when = new Date(session.updated_at || session.created_at);
       context.textContent = [source, Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString("ko-KR")].filter(Boolean).join(" · ");
       button.append(title, context);
@@ -3314,10 +3434,17 @@ document.getElementById("chatSessionList").addEventListener("click", async event
     const id = row.dataset.tutorSession;
     const result = await reqJson(`/api/tutor/sessions/${encodeURIComponent(id)}`);
     if (request !== tutorHistoryRequest || state.chatAction !== "history") return;
-    const thread = state.chatThreads.get(id) || emptyTutorThread();
+    const isSearch = result.session?.kind === "search";
+    const thread = state.chatThreads.get(id) || (isSearch ? emptySearchThread() : emptyTutorThread());
     if (!thread.turns.some(turn => turn.status === "pending")) applyTutorSession(thread, result);
-    state.tutorThread = thread;
-    returnToTutor();
+    if (isSearch) {
+      state.searchThread = thread;
+      setChatAction("search");
+      focusTutorInput();
+    } else {
+      state.tutorThread = thread;
+      returnToTutor();
+    }
   } catch (error) {
     if (request === tutorHistoryRequest) chatHistoryMessage(`대화를 열지 못했습니다. ${error.message}`, true);
   } finally {
@@ -4673,6 +4800,7 @@ function applyTutorSession(thread, {session, messages}) {
   thread.session = session;
   state.chatThreads.set(session.id, thread);
   const existing = new Map(thread.turns.filter(turn => turn.requestId).map(turn => [turn.requestId, turn]));
+  const isSearch = session.kind === "search";
   const turns = [];
   for (let i = 0; i < messages.length - 1; i++) {
     const question = messages[i];
@@ -4680,9 +4808,15 @@ function applyTutorSession(thread, {session, messages}) {
     if (question.role !== "user" || answer.role !== "assistant") continue;
     const previous = existing.get(question.request_id);
     turns.push(Object.assign(previous || {}, {
-      action: "question", itemId: session.item_id || null, requestId: question.request_id,
-      question: question.content, quote: question.quote || previous?.quote || "",
-      answer: answer.content, citations: answer.citations || [], status: "done",
+      action: isSearch ? "search" : "question",
+      itemId: isSearch ? null : (session.item_id || null),
+      requestId: question.request_id,
+      question: question.content,
+      category: isSearch ? (question.quote || previous?.category || "") : "",
+      quote: isSearch ? "" : (question.quote || previous?.quote || ""),
+      answer: answer.content || "",
+      citations: answer.citations || [],
+      status: "done",
     }));
     i++;
   }
@@ -4696,11 +4830,18 @@ async function runChatTurn(thread, turn) {
   try {
     const opts = {method: "POST", headers: {"Content-Type": "application/json"}};
     if (turn.action === "search") {
-      const result = await reqJson("/api/rag/search", {
-        ...opts, body: JSON.stringify({query: turn.question, category: turn.category, top_k: 8}),
+      if (!thread.session) {
+        const created = await reqJson("/api/tutor/sessions", {
+          ...opts, body: JSON.stringify({kind: "search", scope: "all", client_session_id: thread.clientId}),
+        });
+        thread.session = created.session;
+        state.chatThreads.set(created.session.id, thread);
+      }
+      const id = encodeURIComponent(thread.session.id);
+      const result = await reqJson(`/api/tutor/sessions/${id}/messages`, {
+        ...opts, body: JSON.stringify({question: turn.question, request_id: turn.requestId, mode: "search", category: turn.category || ""}),
       });
-      turn.citations = result.hits || result.citations || [];
-      turn.status = "done";
+      applyTutorSession(thread, result);
     } else {
       if (!thread.session) {
         const target = thread.target;
@@ -4732,16 +4873,14 @@ function sendChat() {
   const searching = state.chatAction === "search";
   if (!searching && tutorUnavailable(thread)) return;
   const target = searching ? null : tutorTarget(thread);
-  if (!searching) {
-    thread.target = target;
-    if (!thread.session && !thread.clientId) {
-      thread.clientId = crypto.randomUUID();
-      thread.initialQuote = thread.quote;
-    }
+  if (!searching) thread.target = target;
+  if (!thread.session && !thread.clientId) {
+    thread.clientId = crypto.randomUUID();
+    if (!searching) thread.initialQuote = thread.quote;
   }
   const turn = {
     action: state.chatAction, itemId: target?.item_id, question, quote: thread.quote, mode: thread.mode,
-    category: thread.category, requestId: searching ? null : crypto.randomUUID(),
+    category: thread.category, requestId: crypto.randomUUID(),
   };
   thread.turns.push(turn);
   thread.draft = "";
@@ -4886,6 +5025,8 @@ const settingsSections = {
   templates: {label: "템플릿"},
   tutor: {label: "AI 튜터"},
   connections: {label: "연결"},
+  mcp: {label: "외부 연결"},
+  meetings: {label: "회의 앱"},
   search: {label: "검색·동기화"},
 };
 let activeSettings = "terms";
@@ -4959,6 +5100,16 @@ async function showSettingsSection(section) {
       if (request === settingsLoad) renderConnectionSettings(card, connections);
       return;
     }
+    if (section === "mcp") {
+      const {connections} = await settingsJson("/api/settings/mcp");
+      if (request === settingsLoad) renderMcpSettings(card, connections);
+      return;
+    }
+    if (section === "meetings") {
+      const data = await settingsJson("/api/settings/meeting-connectors");
+      if (request === settingsLoad) renderMeetingSettings(card, data);
+      return;
+    }
     if (section === "templates") {
       const data = await settingsJson("/api/templates");
       if (request !== settingsLoad) return;
@@ -4987,6 +5138,481 @@ document.getElementById("settingsNavigation").addEventListener("click", event =>
   showSettingsSection(button.dataset.settings);
   document.querySelector(`[data-settings="${activeSettings}"]`).focus();
 });
+
+const mcpSettingsPath = "/api/settings/mcp";
+
+function renderMcpSettings(card, connections) {
+  card.innerHTML = `<section data-mcp-settings aria-labelledby="mcpHeading">
+    <div class="settings-pane-heading">
+      <h3 id="mcpHeading">MCP 연결</h3>
+      <button type="button" class="btn btn-primary btn-sm" id="mcpAdd">연결 추가</button>
+    </div>
+    <p class="settings-note">MCP 서버를 등록하고 제공하는 도구 목록을 확인할 수 있습니다.</p>
+    <p class="connection-test-status" id="mcpStatus" role="status" aria-live="polite"></p>
+    <form class="mcp-editor" id="mcpEditor" aria-labelledby="mcpEditorHeading" hidden>
+      <h4 id="mcpEditorHeading">연결 추가</h4>
+      <div class="field"><label for="mcpName">표시 이름</label><input id="mcpName" name="name" maxlength="100" required /></div>
+      <div class="field"><label for="mcpUrl">MCP 서버 주소</label>
+        <input id="mcpUrl" name="url" type="url" placeholder="https://example.com/mcp" maxlength="2000" aria-describedby="mcpUrlHint" required />
+        <p class="connection-key-status" id="mcpUrlHint">공개 HTTPS 주소를 입력하세요.</p>
+      </div>
+      <div class="field"><label for="mcpToken">Bearer 토큰 <small>선택</small></label>
+        <input id="mcpToken" name="token" type="password" maxlength="4096" spellcheck="false" autocomplete="new-password"
+          aria-describedby="mcpTokenState" data-connection-secret />
+        <p class="connection-key-status" id="mcpTokenState"></p>
+        <div class="connection-clear" id="mcpClearField" hidden><label class="connection-clear-label">
+          <input type="checkbox" id="mcpClearToken" />저장 시 토큰 제거
+        </label></div>
+      </div>
+      <p class="connection-test-status" id="mcpEditorStatus" role="status" aria-live="polite"></p>
+      <div class="connection-actions"><button type="submit" class="btn btn-primary">저장</button>
+        <button type="button" class="btn" id="mcpCancel">취소</button>
+      </div>
+    </form>
+    <div class="mcp-list" id="mcpList" aria-label="등록된 MCP 연결"></div>
+  </section>`;
+  const panel = card.querySelector("[data-mcp-settings]");
+  const add = panel.querySelector("#mcpAdd");
+  const form = panel.querySelector("#mcpEditor");
+  const list = panel.querySelector("#mcpList");
+  const status = panel.querySelector("#mcpStatus");
+  const editorStatus = form.querySelector("#mcpEditorStatus");
+  const token = form.elements.token;
+  const clear = form.querySelector("#mcpClearToken");
+  const modal = document.getElementById("settingsModal");
+  const revision = settingsLoad;
+  const discoveries = new Map();
+  let editing = null;
+  let saving = false;
+  let confirming = false;
+
+  const current = () => revision === settingsLoad && modal.open && panel.isConnected;
+  const endpointFor = id => `${mcpSettingsPath}/${encodeURIComponent(id)}`;
+  const findAction = (id, action) => list.querySelector(`[data-mcp-id="${CSS.escape(id)}"] [data-mcp-action="${action}"]`);
+  function clearDiscovery(id) {
+    discoveries.get(id)?.controller?.abort();
+    discoveries.delete(id);
+  }
+  connectionRequestResets.set(panel, () => {
+    for (const id of discoveries.keys()) clearDiscovery(id);
+  });
+
+  function showTools(entry) {
+    const button = findAction(entry.id, "tools");
+    const result = button.closest("[data-mcp-id]").querySelector(".mcp-tools");
+    const probe = discoveries.get(entry.id);
+    button.disabled = saving || !entry.enabled || Boolean(probe?.controller);
+    result.hidden = !probe;
+    settingsMessage(probe?.message || "", Boolean(probe?.error), result.querySelector("p"));
+    result.querySelector("ul").replaceChildren(...(probe?.tools || []).map(tool => {
+      const item = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = tool.name;
+      item.append(name);
+      if (tool.description) {
+        const description = document.createElement("p");
+        description.textContent = tool.description;
+        item.append(description);
+      }
+      return item;
+    }));
+  }
+
+  function drawList() {
+    list.innerHTML = connections.length ? connections.map(({id, name, url, enabled, has_token: hasToken}) => `
+      <article class="mcp-entry" data-mcp-id="${escapeHtml(id)}" aria-labelledby="mcp-name-${escapeHtml(id)}">
+        <h4 id="mcp-name-${escapeHtml(id)}">${escapeHtml(name)}</h4>
+        <p class="mcp-endpoint">${escapeHtml(url)} · ${hasToken ? "토큰 설정됨" : "토큰 없음"}</p>
+        <div class="connection-actions">
+          <button type="button" role="switch" class="btn btn-sm mcp-toggle" data-mcp-action="toggle"
+             aria-label="${escapeHtml(name)} 연결" aria-checked="${enabled}">${enabled ? "켜짐" : "꺼짐"}</button>
+          <button type="button" class="btn btn-sm" data-mcp-action="tools" ${enabled ? "" : "disabled"}>도구 확인</button>
+          <button type="button" class="btn btn-sm" data-mcp-action="edit" ${form.hidden ? "" : "disabled"}>편집</button>
+          <button type="button" class="btn btn-sm" data-mcp-action="delete">삭제</button>
+        </div>
+        <div class="mcp-tools" hidden><p class="connection-test-status" role="status" aria-live="polite"></p><ul></ul></div>
+      </article>`).join("") : '<p class="settings-note">등록된 MCP 연결이 없습니다.</p>';
+    connections.forEach(showTools);
+    add.disabled = !form.hidden;
+  }
+
+  function hideEditor() {
+    form.hidden = true;
+    token.value = "";
+    editing = null;
+  }
+
+  function showEditor(entry = null) {
+    editing = entry;
+    form.reset();
+    form.querySelector("h4").textContent = entry ? "연결 편집" : "연결 추가";
+    form.elements.name.value = entry?.name || "";
+    form.elements.url.value = entry?.url || "";
+    token.disabled = false;
+    token.placeholder = entry?.has_token ? "새 토큰을 입력해 교체" : "서버에서 제공받은 토큰";
+    form.querySelector("#mcpTokenState").textContent = entry?.has_token ? "설정됨 · 비워 두면 현재 토큰을 유지합니다." : "미설정";
+    form.querySelector("#mcpClearField").hidden = !entry?.has_token;
+    settingsMessage("", false, editorStatus);
+    form.hidden = false;
+    drawList();
+    form.elements.name.focus();
+  }
+
+  async function mutate(path, method, payload, message, {entry, action, editor = false} = {}) {
+    if (saving) return;
+    const feedback = editor ? editorStatus : status;
+    saving = true;
+    for (const control of [add, ...form.elements, ...list.querySelectorAll("button")]) control.disabled = true;
+    if (entry) clearDiscovery(entry.id);
+    settingsMessage("저장 중…", false, feedback);
+    try {
+      const result = await settingsJson(path, {method, ...(payload ? {
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+      } : {})});
+      if (!current()) return;
+      connections = result.connections;
+      if (editor || (action === "delete" && entry?.id === editing?.id)) hideEditor();
+      settingsMessage(message, false, status);
+    } catch (error) {
+      if (current()) settingsMessage(error.message, true, feedback);
+    } finally {
+      saving = false;
+      if (current()) {
+        for (const control of form.elements) control.disabled = false;
+        token.disabled = clear.checked;
+        drawList();
+        (form.hidden ? (entry && action ? findAction(entry.id, action) : null) || add
+          : form.querySelector('button[type="submit"]')).focus({preventScroll: true});
+      }
+    }
+  }
+
+  async function discover(entry) {
+    if (!entry.enabled || discoveries.get(entry.id)?.controller) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 40000);
+    discoveries.set(entry.id, {controller, message: "도구 목록을 불러오는 중…"});
+    showTools(entry);
+    try {
+      const result = await reqJson(`${endpointFor(entry.id)}/tools`, {method: "POST", signal: controller.signal,
+        headers: {"Content-Type": "application/json"}, body: "{}"});
+      if (!current() || discoveries.get(entry.id)?.controller !== controller) return;
+      let message = result.tools.length ? `도구 ${result.tools.length}개를 찾았습니다.` : "등록된 도구가 없습니다.";
+      if (result.truncated) message += " 목록 일부를 표시합니다.";
+      discoveries.set(entry.id, {message, tools: result.tools});
+    } catch (error) {
+      if (!current() || discoveries.get(entry.id)?.controller !== controller) return;
+      const message = error.name === "AbortError" ? "도구 목록 응답 시간이 초과되었습니다."
+        : error instanceof TypeError ? "Notes Desk에 연결하지 못했습니다. 다시 시도해 주세요." : error.message;
+      discoveries.set(entry.id, {message, error: true});
+    } finally {
+      clearTimeout(timer);
+      if (current() && connections.some(other => other.id === entry.id && other.enabled)) {
+        showTools(connections.find(other => other.id === entry.id));
+      }
+    }
+  }
+
+  add.onclick = () => showEditor();
+  clear.onchange = () => { token.disabled = clear.checked; };
+  form.querySelector("#mcpCancel").onclick = () => {
+    const entry = editing;
+    hideEditor();
+    drawList();
+    ((entry && findAction(entry.id, "edit")) || add).focus();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const name = form.elements.name.value.trim();
+    const url = form.elements.url.value.trim();
+    const newToken = token.value.trim();
+    if (!name) return settingsMessage("표시 이름을 입력하세요.", true, editorStatus);
+    if (!/^https:\/\//i.test(url)) return settingsMessage("공개 HTTPS 주소를 입력하세요.", true, editorStatus);
+    if (editing?.has_token && editing.url !== url && !newToken && !clear.checked) {
+      return settingsMessage("주소를 바꾸려면 기존 토큰을 교체하거나 제거하세요.", true, editorStatus);
+    }
+    const payload = {name, url};
+    if (clear.checked) payload.clear_token = true;
+    else if (newToken) payload.token = newToken;
+    mutate(editing ? endpointFor(editing.id) : mcpSettingsPath, editing ? "PUT" : "POST", payload,
+      editing ? "연결을 저장했습니다." : "연결을 추가했습니다. 사용할 때 켜 주세요.", {entry: editing, editor: true});
+  };
+  list.addEventListener("click", async event => {
+    const button = event.target.closest("[data-mcp-action]");
+    if (!button || saving || confirming) return;
+    const entry = connections.find(item => item.id === button.closest("[data-mcp-id]").dataset.mcpId);
+    const action = button.dataset.mcpAction;
+    if (action === "edit") return showEditor(entry);
+    if (action === "tools") return discover(entry);
+    if (action === "toggle") return mutate(endpointFor(entry.id), "PUT", {enabled: !entry.enabled},
+      entry.enabled ? "연결을 껐습니다." : "연결을 켰습니다.", {entry, action});
+    confirming = true;
+    const confirmed = await confirmSettingsDeletion(entry.name);
+    confirming = false;
+    if (confirmed && current()) return mutate(endpointFor(entry.id), "DELETE", null, "연결을 삭제했습니다.", {entry, action});
+  });
+  drawList();
+}
+
+const meetingSettingsPath = "/api/settings/meeting-connectors";
+const meetingProviders = {
+  tiro: {name: "Tiro", workspace: "작업공간 ID (선택)"},
+  callabo: {name: "Callabo", workspace: "작업공간 슬러그"},
+  readray: {name: "Readray", workspace: "폴더 ID (선택)"},
+};
+const meetingScheduleDefault = {timezone: "Asia/Seoul", start: "09:00", end: "18:00", interval_minutes: 30};
+
+function meetingAppMarkup(provider, {name, workspace}) {
+  const readray = provider === "readray";
+  return `<article class="meeting-app" data-meeting-provider="${provider}" aria-labelledby="meeting-${provider}">
+    <div class="meeting-app-header">
+      <h4 id="meeting-${provider}">${name}</h4>
+      <button type="button" role="switch" class="btn btn-sm mcp-toggle" data-meeting-toggle aria-label="${name} 자동 동기화" aria-checked="false">꺼짐</button>
+    </div>
+    <p class="settings-note meeting-app-status" data-meeting-last></p>
+    <div class="connection-actions">
+      <button type="button" class="btn btn-sm" data-meeting-sync>지금 동기화</button>
+      ${readray ? '<button type="button" class="btn btn-sm" data-meeting-authorize>Readray 계정 연결</button>' : ""}
+    </div>
+    <p class="connection-test-status" role="status" aria-live="polite" data-meeting-status></p>
+    <details class="meeting-app-editor">
+      <summary>연결 설정</summary>
+      <form>
+        ${readray ? '<p class="settings-note" data-meeting-auth-state></p>' : `
+          <div class="field"><label for="meeting-token-${provider}">${name} API 토큰</label>
+            <input type="password" name="token" id="meeting-token-${provider}" maxlength="4096" autocomplete="new-password" spellcheck="false" data-connection-secret />
+            <p class="connection-key-status" data-meeting-auth-state></p>
+            <div class="connection-clear" data-meeting-clear hidden><label class="connection-clear-label">
+              <input type="checkbox" name="clear_token" /> 저장 시 토큰 제거 및 연결 끄기
+            </label></div>
+          </div>`}
+        <div class="field"><label for="meeting-workspace-${provider}">${workspace}</label>
+          <input id="meeting-workspace-${provider}" name="workspace" maxlength="120" autocomplete="off" spellcheck="false" ${provider === "callabo" ? "required" : ""} />
+        </div>
+        <details class="connection-group" data-meeting-schedule>
+          <summary>자동 동기화 시간</summary>
+          <div class="connection-fields meeting-schedule-grid">
+            <div class="field"><label for="meeting-timezone-${provider}">시간대</label>
+              <input id="meeting-timezone-${provider}" name="timezone" list="meetingTimezones" required />
+            </div>
+            <div class="field"><label for="meeting-interval-${provider}">수집 간격 (분)</label>
+              <input type="number" id="meeting-interval-${provider}" name="interval_minutes" min="1" max="1440" required />
+            </div>
+            <div class="field"><label for="meeting-start-${provider}">시작</label>
+              <input type="time" id="meeting-start-${provider}" name="start" required />
+            </div>
+            <div class="field"><label for="meeting-end-${provider}">종료</label>
+              <input type="time" id="meeting-end-${provider}" name="end" required />
+            </div>
+            <p class="settings-note" style="grid-column:1/-1">시작과 종료 시간이 같으면 하루 종일 수집합니다.</p>
+          </div>
+        </details>
+        <div class="connection-actions">
+          <button type="submit" class="btn btn-primary btn-sm">저장</button>
+          <button type="button" class="btn btn-sm" data-meeting-remove hidden>연결 해제</button>
+        </div>
+      </form>
+    </details>
+  </article>`;
+}
+
+function meetingLastResult(last, timezone) {
+  if (!last?.at && !last?.status) return "아직 동기화한 기록이 없습니다.";
+  if (last.status === "running") return "동기화하는 중입니다.";
+  let date = "";
+  try {
+    date = last.at ? new Intl.DateTimeFormat("ko-KR", {dateStyle: "short", timeStyle: "short", timeZone: timezone}).format(new Date(last.at)) : "";
+  } catch {}
+  const detail = last.error || `새 회의 ${last.imported || 0}건${last.unchanged ? ` · ${last.unchanged}건 건너뜀` : ""}${last.more ? " · 남은 기록 있음" : ""}`;
+  return [date, detail].filter(Boolean).join(" · ");
+}
+
+function renderMeetingSettings(card, data) {
+  const timezones = [...new Set(["Asia/Seoul", "Asia/Tokyo", "UTC", ...(Intl.supportedValuesOf?.("timeZone") || [])])];
+  card.innerHTML = `<section data-meeting-settings aria-labelledby="meetingHeading">
+    <div class="settings-pane-heading"><h3 id="meetingHeading">회의 앱</h3></div>
+    <p class="settings-note">새 회의만 전사 탭으로 가져옵니다.</p>
+    <datalist id="meetingTimezones">${timezones.map(zone => `<option value="${escapeHtml(zone)}">`).join("")}</datalist>
+    <div class="meeting-apps">${Object.entries(meetingProviders).map(([provider, info]) => meetingAppMarkup(provider, info)).join("")}</div>
+  </section>`;
+  const panel = card.querySelector("[data-meeting-settings]");
+  const modal = document.getElementById("settingsModal");
+  const revision = settingsLoad;
+  const running = new Map();
+  const pending = new Set();
+  const entries = new Map(data.connectors.map(connector => [connector.provider, connector]));
+  const current = () => revision === settingsLoad && modal.open && panel.isConnected;
+  const pathFor = provider => `${meetingSettingsPath}/${provider}`;
+  connectionRequestResets.set(panel, () => { for (const controller of running.values()) controller.abort(); });
+
+  for (const row of panel.querySelectorAll("[data-meeting-provider]")) {
+    const provider = row.dataset.meetingProvider;
+    const path = pathFor(provider);
+    const controls = row.querySelector("form");
+    const editor = controls.parentElement;
+    const toggle = row.querySelector("[data-meeting-toggle]");
+    const sync = row.querySelector("[data-meeting-sync]");
+    const remove = row.querySelector("[data-meeting-remove]");
+    const authorize = row.querySelector("[data-meeting-authorize]");
+    const feedback = row.querySelector("[data-meeting-status]");
+    const token = controls.elements.token;
+    const clearToken = controls.elements.clear_token;
+    const status = row.querySelector("[data-meeting-last]");
+    const getEntry = () => entries.get(provider) || {enabled: false, has_token: false};
+
+    function updateEntry(snapshot, syncOnly = false) {
+      if (!snapshot.connectors) return;
+      const entry = snapshot.connectors.find(connector => connector.provider === provider);
+      if (entry) entries.set(provider, syncOnly ? {...getEntry(), last_sync: entry.last_sync} : entry);
+      else if (!syncOnly) entries.delete(provider);
+    }
+
+    function paint(resetForm = false) {
+      const entry = getEntry();
+      const schedule = {...meetingScheduleDefault, ...entry.schedule};
+      const busy = pending.has(provider);
+      const isSyncing = running.has(provider) || entry.last_sync?.status === "running";
+      const canEnable = entry.has_token && (provider !== "callabo" || entry.workspace);
+      const lastResult = entry.has_token ? meetingLastResult(entry.last_sync, schedule.timezone) : "계정을 연결해 주세요.";
+      const startEnd = schedule.start === schedule.end ? "하루 종일" : `${schedule.start}~${schedule.end}`;
+      status.textContent = entry.enabled ? `${startEnd} · ${schedule.interval_minutes}분마다 / ${lastResult}` : lastResult;
+      toggle.disabled = busy || (!entry.enabled && !canEnable);
+      toggle.setAttribute("aria-checked", String(entry.enabled));
+      toggle.textContent = entry.enabled ? "켜짐" : "꺼짐";
+      sync.disabled = busy || isSyncing || !entry.enabled;
+      sync.textContent = isSyncing ? "동기화 중" : "지금 동기화";
+      remove.hidden = !entry.has_token;
+      row.querySelector("[data-meeting-auth-state]").textContent = entry.has_token
+        ? token ? "설정됨 · 비워 두면 현재 토큰을 유지합니다." : "Readray 계정이 연결되어 있습니다."
+        : token ? "미설정" : "Readray 계정에 로그인해 접근을 승인해 주세요.";
+      if (authorize) {
+        authorize.disabled = busy;
+        authorize.textContent = entry.has_token ? "Readray 계정 다시 연결" : "Readray 계정 연결";
+      }
+      for (const control of controls.elements) control.disabled = busy;
+      if (token) {
+        row.querySelector("[data-meeting-clear]").hidden = !entry.has_token;
+        token.disabled = busy || clearToken.checked;
+        token.placeholder = entry.has_token ? "새 토큰을 입력해 교체" : "발급받은 API 토큰";
+      }
+      if (!resetForm) return;
+      controls.elements.workspace.value = entry.workspace || "";
+      for (const [field, value] of Object.entries(schedule)) {
+        if (controls.elements[field]) controls.elements[field].value = value;
+      }
+      if (token) {
+        token.value = "";
+        clearToken.checked = false;
+        token.disabled = busy;
+      }
+    }
+
+    async function save(payload, message, method = "PUT") {
+      if (pending.has(provider)) return;
+      pending.add(provider);
+      paint();
+      settingsMessage("저장 중…", false, feedback);
+      try {
+        const result = await settingsJson(path, {method, ...(payload ? {
+          headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+        } : {})});
+        if (!current()) return;
+        updateEntry(result.connectors ? result : await settingsJson(meetingSettingsPath));
+        if (!current()) return;
+        if (payload?.schedule || method === "DELETE") paint(true);
+        settingsMessage(message, false, feedback);
+      } catch (error) {
+        if (current()) settingsMessage(error.message, true, feedback);
+      } finally {
+        pending.delete(provider);
+        if (current()) paint();
+      }
+    }
+
+    async function runSync() {
+      if (!getEntry().enabled || running.has(provider) || pending.has(provider)) return;
+      const controller = new AbortController();
+      running.set(provider, controller);
+      paint();
+      settingsMessage("새 회의를 가져오는 중…", false, feedback);
+      try {
+        const {job_id: jobId} = await settingsJson(`${path}/sync`, {method: "POST",
+          headers: {"Content-Type": "application/json"}, body: "{}"});
+        if (!jobId) throw new Error("동기화 작업 번호를 받지 못했습니다.");
+        for (let tries = 0; tries < 120 && current() && !controller.signal.aborted; tries++) {
+          const {job} = await reqJson(`/api/jobs/${encodeURIComponent(jobId)}`, {signal: controller.signal});
+          if (job.status === "done" || job.status === "error") {
+            if (current()) {
+              const snapshot = await settingsJson(meetingSettingsPath);
+              if (!current()) return;
+              updateEntry(snapshot, true);
+              const error = job.error || job.result?.error || (job.result?.status === "disabled" ? "동기화하기 전에 연결이 꺼졌습니다." : "");
+              settingsMessage(error || "동기화를 마쳤습니다.", Boolean(error), feedback);
+              if (state.nav === "transcript") loadItems({quiet: true});
+            }
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 2500));
+        }
+        if (current()) settingsMessage("동기화가 계속 진행 중입니다. 잠시 후 설정에서 결과를 확인하세요.", false, feedback);
+      } catch (error) {
+        if (current() && !controller.signal.aborted) {
+          settingsMessage(error instanceof TypeError ? "동기화 상태를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요." : error.message, true, feedback);
+        }
+      } finally {
+        if (running.get(provider) === controller) running.delete(provider);
+        if (current()) paint();
+      }
+    }
+
+    toggle.onclick = () => {
+      const enable = !getEntry().enabled;
+      return save({enabled: enable}, enable ? "자동 동기화를 켰습니다." : "자동 동기화를 껐습니다.");
+    };
+    sync.onclick = runSync;
+    remove.onclick = async () => {
+      if (await confirmSettingsDeletion(`${meetingProviders[provider].name} 연결`) && current()) {
+        await save(null, "연결을 해제했습니다.", "DELETE");
+      }
+    };
+    if (clearToken) clearToken.onchange = () => paint();
+    controls.onsubmit = event => {
+      event.preventDefault();
+      const {workspace, timezone, start, end, interval_minutes: interval} = controls.elements;
+      const payload = {workspace: workspace.value.trim(), schedule: {timezone: timezone.value.trim(),
+        start: start.value, end: end.value, interval_minutes: Number(interval.value)}};
+      if (clearToken?.checked) {
+        payload.clear_token = true;
+        payload.enabled = false;
+      } else if (token?.value.trim()) payload.token = token.value.trim();
+      save(payload, "연결 설정을 저장했습니다.");
+    };
+    controls.addEventListener("invalid", event => {
+      const schedule = event.target.closest("[data-meeting-schedule]");
+      if (schedule) schedule.open = true;
+    }, true);
+    if (authorize) authorize.onclick = async () => {
+      pending.add(provider);
+      paint();
+      settingsMessage("Readray 계정 연결 화면을 준비하는 중…", false, feedback);
+      try {
+        const result = await settingsJson(`${path}/authorize`, {method: "POST",
+          headers: {"Content-Type": "application/json"}, body: "{}"});
+        const target = new URL(result.url);
+        if (`${target.origin}${target.pathname}` !== "https://mcp.readray.ai/oauth/authorize" || target.username || target.password) {
+          throw new Error("Readray 연결 주소를 확인할 수 없습니다.");
+        }
+        if (current()) location.assign(target.href);
+      } catch (error) {
+        if (current()) settingsMessage(error.message, true, feedback);
+      } finally {
+        pending.delete(provider);
+        if (current()) paint();
+      }
+    };
+    paint(true);
+  }
+}
 
 function renderTutorSettings(card, profile) {
   card.innerHTML = `
@@ -5094,8 +5720,8 @@ const modelChoiceLimit = 200;
 const connectionRequestResets = new WeakMap();
 
 function resetConnectionRequests(container) {
-  for (const button of container.querySelectorAll("[data-connection-test], [data-model-list-load]")) {
-    connectionRequestResets.get(button)?.();
+  for (const control of container.querySelectorAll("[data-connection-test], [data-model-list-load], [data-mcp-settings], [data-meeting-settings]")) {
+    connectionRequestResets.get(control)?.();
   }
 }
 
@@ -5605,7 +6231,7 @@ function renderGlossaryEntry() {
     const value = field === "aliases" ? (row?.aliases || []).join(", ") : (row?.[field] ?? "");
     const id = `glossary-field-${field}`;
     const required = field === groups[0][0] || field === "right" ? " required" : "";
-    const disabled = row?.hidden ? " disabled" : "";
+    const disabled = row?.hidden && field !== groups[0][0] ? " disabled" : "";
     const long = field === "context" || field === "summary";
     const input = long
       ? `<textarea id="${id}" name="${field}" rows="3" maxlength="2000"${disabled}>${escapeHtml(String(value))}</textarea>`
@@ -5649,9 +6275,14 @@ function renderGlossaryEntry() {
   form.onsubmit = event => {
     event.preventDefault();
     if (save && !save.disabled) saveGlossaryEntry(form, "save", fieldChanges(), selectedGlossaryKey);
+    else if (row?.hidden && form.reportValidity()) saveGlossaryEntry(form, "restore", fieldChanges(), selectedGlossaryKey);
   };
   form.querySelectorAll("[data-entry-action]").forEach(button => {
-    button.onclick = () => changeGlossaryVisibility(button, button.dataset.entryAction, selectedGlossaryKey);
+    button.onclick = () => {
+      if (button.dataset.entryAction === "restore") {
+        if (form.reportValidity()) saveGlossaryEntry(form, "restore", fieldChanges(), selectedGlossaryKey);
+      } else changeGlossaryVisibility(button, button.dataset.entryAction, selectedGlossaryKey);
+    };
   });
   area.querySelector("#glossaryBack").onclick = returnToGlossaryList;
   (row ? area.querySelector("h3") : form.elements[0]).focus({preventScroll: true});
@@ -5687,6 +6318,7 @@ async function saveGlossaryEntry(source, action, changes, key) {
     });
     if (request !== settingsLoad) return;
     state.glossary = data.glossary;
+    if (action === "restore") showDeletedGlossary = false;
     if (isEditor && source.isConnected) {
       selectedGlossaryKey = data.key;
       returnToGlossaryList();
@@ -5984,26 +6616,69 @@ async function deleteCustomTpl(key, button) {
 
 // Ingest Modal
 const ingest = document.getElementById("ingestModal");
+const audioInput = document.getElementById("audioInput");
+const recordingTitle = document.getElementById("ingestAudioTitle");
+const recordingJobKey = `notes-desk-recording-job-v1:${apiBase}`;
+const recording = {file: null, jobId: "", itemId: "", status: "", message: ""};
 let ingestSource = "file";
 let ingestFile = null;
 
 function updateIngestControls() {
   const isFile = ingestSource === "file";
+  const isAudio = ingestSource === "audio";
+  const isUrl = ingestSource === "url";
+  const processing = ["uploading", "running"].includes(recording.status);
   const url = document.getElementById("ingestUrl");
   for (const button of ingest.querySelectorAll("[data-source]")) {
     button.setAttribute("aria-pressed", String(button.dataset.source === ingestSource));
   }
+  document.getElementById("ingestAudioField").hidden = !isAudio || Boolean(recording.jobId);
+  document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
+  document.getElementById("audioDropZone").disabled = processing;
+  recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestFileField").hidden = !isFile;
-  document.getElementById("ingestUrlField").hidden = isFile;
-  url.disabled = isFile;
+  document.getElementById("ingestUrlField").hidden = !isUrl;
+  document.getElementById("ingestMeta").hidden = isAudio;
+  document.getElementById("ingestAi").hidden = isAudio;
+  url.disabled = !isUrl;
+  let youtube = false;
+  if (isUrl) {
+    try {
+      const host = new URL(url.value.trim()).hostname.toLowerCase();
+      youtube = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com", "youtu.be"].includes(host);
+    } catch {}
+  }
+  const geminiBtn = document.getElementById("ingestGeminiVideo");
+  geminiBtn.hidden = !(isUrl && youtube);
+  geminiBtn.disabled = !(isUrl && youtube);
+  document.getElementById("ingestAiHint").textContent = youtube
+    ? "자막이 없을 때 AI 요약을 선택하거나, ‘Gemini 시청 노트’로 교재 없이 바로 영상 시청 노트를 만들 수 있습니다. AI 요약을 끄면 자막만 가져옵니다."
+    : "AI 요약은 서버에 연결된 AI 모델을 사용합니다. 선택을 끄면 원문만 가져옵니다.";
   document.getElementById("ingestFileName").textContent = ingestFile?.name || "파일 선택 또는 끌어놓기";
-  document.getElementById("ingestSubmit").disabled = isFile ? !ingestFile : !url.value.trim();
+  document.getElementById("ingestAudioName").textContent = recording.file?.name || "녹음 파일 선택 또는 끌어놓기";
+  const submit = document.getElementById("ingestSubmit");
+  if (isAudio) {
+    submit.textContent = ({done: "전사 보기", paused: "상태 확인", running: "전사 중", uploading: "업로드 중"})[recording.status] || "전사 시작";
+    submit.disabled = processing || !(recording.file || recording.itemId || recording.jobId);
+  } else {
+    submit.textContent = "가져오기";
+    submit.disabled = isFile ? !ingestFile : !url.value.trim();
+  }
+  document.getElementById("ingestClose").textContent = isAudio && processing ? "백그라운드에서 계속"
+    : isAudio && recording.jobId ? "닫기" : "취소";
+  document.getElementById("recordingProgress").hidden = !isAudio || !recording.message;
+  document.getElementById("recordingProgressBar").hidden = !processing;
+  const progressMessage = document.getElementById("recordingProgressMessage");
+  if (progressMessage.textContent !== recording.message) progressMessage.textContent = recording.message;
+  const indicator = document.getElementById("recordingIndicator");
+  indicator.hidden = !recording.status || recording.status === "invalid";
+  indicator.textContent = ({uploading: "녹음 업로드 중", running: "녹음 전사 중", done: "녹음 전사 완료", paused: "녹음 전사 상태 확인"})[recording.status] || "녹음 전사 다시 시도";
   const generate = document.getElementById("ingestGenerateNotes").checked;
   document.getElementById("ingestDifficultyField").hidden = !generate;
-  document.getElementById("ingestDiff").disabled = !generate;
+  document.getElementById("ingestDiff").disabled = !generate || isAudio;
 }
 function openIngestModal(source) {
-  if (source === "file" || source === "url") ingestSource = source;
+  ingestSource = source || (state.nav === "study" ? "file" : "audio");
   updateIngestControls();
   if (!ingest.open) ingest.showModal();
   if (source === "url") document.getElementById("ingestUrl").focus();
@@ -6020,38 +6695,148 @@ document.getElementById("fileInput").addEventListener("change", e => {
 });
 document.getElementById("ingestForm").addEventListener("submit", e => {
   e.preventDefault();
-  if (ingestSource === "url") submitUrlIngest();
+  if (ingestSource === "audio") submitRecording();
+  else if (ingestSource === "url") submitUrlIngest();
   else if (ingestFile) uploadFile(ingestFile);
 });
-const dz = document.getElementById("dropZone");
-dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
-dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
-dz.addEventListener("drop", e => {
-  e.preventDefault(); dz.classList.remove("drag");
-  if (e.dataTransfer.files[0]) {
-    ingestFile = e.dataTransfer.files[0];
-    updateIngestControls();
-  }
-});
 
-async function submitUrlIngest() {
+function bindIngestDrop(zone, takeFile) {
+  zone.addEventListener("dragover", e => { e.preventDefault(); if (!zone.disabled) zone.classList.add("drag"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("drag"));
+  zone.addEventListener("drop", e => {
+    e.preventDefault();
+    zone.classList.remove("drag");
+    if (!zone.disabled && e.dataTransfer.files[0]) takeFile(e.dataTransfer.files[0]);
+  });
+}
+bindIngestDrop(document.getElementById("dropZone"), file => {
+  ingestFile = file;
+  updateIngestControls();
+});
+bindIngestDrop(document.getElementById("audioDropZone"), selectRecording);
+audioInput.addEventListener("change", () => { if (audioInput.files[0]) selectRecording(audioInput.files[0]); });
+
+function selectRecording(file) {
+  const accepted = audioInput.accept.split(",").includes(file.name.match(/\.[^.]+$/)?.[0].toLowerCase());
+  const problem = !accepted ? "지원하는 녹음 파일 형식을 선택해 주세요."
+    : !file.size ? "파일이 비어 있습니다. 다른 녹음을 선택해 주세요."
+    : file.size > 256 * 1024 * 1024 ? "256 MB 이하의 녹음 파일을 선택해 주세요." : "";
+  recording.file = problem ? null : file;
+  if (problem) audioInput.value = "";
+  updateRecordingStatus(problem ? "invalid" : "", problem);
+}
+
+function updateRecordingStatus(status, message) {
+  recording.status = status;
+  recording.message = message;
+  updateIngestControls();
+}
+
+function rememberRecordingJob(jobId) {
+  recording.jobId = jobId;
+  try {
+    if (jobId) sessionStorage.setItem(recordingJobKey, jobId);
+    else sessionStorage.removeItem(recordingJobKey);
+  } catch {}
+}
+
+async function submitRecording() {
+  if (recording.status === "done") return openRecording();
+  if (recording.status === "paused") return monitorRecording();
+  if (!recording.file || recording.jobId || recording.status === "uploading") return;
+  const file = recording.file;
+  updateRecordingStatus("uploading", "녹음 파일을 업로드하는 중입니다.");
+  try {
+    const headers = {"Content-Type": "application/octet-stream", "X-Notes-Filename": encodeURIComponent(file.name)};
+    if (recordingTitle.value.trim()) headers["X-Notes-Title"] = encodeURIComponent(recordingTitle.value.trim());
+    const data = await reqJson("/api/ingest/audio", {method: "POST", headers, body: file});
+    if (!data.job_id) throw new Error("녹음 작업 번호를 받지 못했습니다. 다시 시도해 주세요.");
+    rememberRecordingJob(data.job_id);
+  } catch (error) {
+    const message = error instanceof TypeError ? "서버에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도해 주세요."
+      : error.status === 413 && !error.hasServerMessage ? "서버에서 허용한 업로드 크기를 초과했습니다." : error.message;
+    updateRecordingStatus("error", message);
+    return;
+  }
+  return monitorRecording();
+}
+
+async function monitorRecording() {
+  updateRecordingStatus("running", "녹음을 전사하고 노트를 만드는 중입니다. 창을 닫아도 계속됩니다.");
+  let failures = 0;
+  while (recording.jobId) {
+    let job;
+    try {
+      ({job} = await reqJson(`/api/jobs/${encodeURIComponent(recording.jobId)}`));
+      failures = 0;
+    } catch (error) {
+      if (error.status === 404) {
+        rememberRecordingJob("");
+        updateRecordingStatus("error", "전사 작업을 찾을 수 없습니다. 전사 탭을 확인하거나 녹음을 다시 올려 주세요.");
+        return;
+      }
+      if (++failures === 3) {
+        updateRecordingStatus("paused", "전사 상태를 확인하지 못했습니다. 연결이 복구되면 상태를 다시 확인할 수 있습니다.");
+        return;
+      }
+    }
+    if (job?.status === "error" || (job?.status === "done" && !job.result?.item_id)) {
+      rememberRecordingJob("");
+      updateRecordingStatus("error", job.error || job.result?.error || "전사를 완료하지 못했습니다. 다시 시도해 주세요.");
+      return;
+    }
+    if (job?.status === "done") {
+      const result = job.result;
+      const partial = result.pending_views?.length || result.refinement_pending;
+      recording.itemId = result.item_id;
+      updateRecordingStatus("done", partial ? "전사를 마쳤습니다. 생성되지 않은 노트는 같은 파일을 다시 올려 만들 수 있습니다." : "전사를 마쳤습니다.");
+      if (ingest.open && ingestSource === "audio" && !partial) await openRecording();
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+}
+
+async function openRecording() {
+  if (!recording.itemId || !await switchNav("transcript", recording.itemId)) return;
+  if (ingest.open && ingestSource === "audio") {
+    closeIngestModal();
+    viewTabTrigger(state.activeView)?.focus({preventScroll: true});
+  }
+  rememberRecordingJob("");
+  recording.file = null;
+  recording.itemId = "";
+  audioInput.value = "";
+  recordingTitle.value = "";
+  updateRecordingStatus("", "");
+}
+
+try { recording.jobId = sessionStorage.getItem(recordingJobKey) || ""; } catch {}
+if (recording.jobId) monitorRecording();
+
+async function submitUrlIngest(options = {}) {
   const url = document.getElementById("ingestUrl").value.trim();
   if (!url) return;
-  const generateNotes = document.getElementById("ingestGenerateNotes").checked;
+  const analyzeVideo = options?.analyzeVideo === true;
+  const generateNotes = analyzeVideo ? false : document.getElementById("ingestGenerateNotes").checked;
   closeIngestModal();
+  const body = {
+    url,
+    title: document.getElementById("ingestTitle").value.trim(),
+    series: document.getElementById("ingestSeries").value.trim(),
+    difficulty: document.getElementById("ingestDiff").value,
+    generate_notes: generateNotes,
+  };
+  if (analyzeVideo) body.analyze_video = true;
   try {
     const r = await reqJson("/api/ingest/url", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url,
-        title: document.getElementById("ingestTitle").value.trim(),
-        series: document.getElementById("ingestSeries").value.trim(),
-        difficulty: document.getElementById("ingestDiff").value,
-        generate_notes: generateNotes,
-      }),
+      body: JSON.stringify(body),
     });
-    const res = await pollJob(r.job_id, generateNotes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
+    const label = analyzeVideo ? "Gemini 영상 시청 노트 생성" : (generateNotes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
+    const res = await pollJob(r.job_id, label);
     await switchNav("study", res?.item_id);
+    if (res?.warning) toast(res.warning, 7000);
   } catch (e) {
     toast(`URL 가져오기 실패. ${e.message}`, 6000);
   }

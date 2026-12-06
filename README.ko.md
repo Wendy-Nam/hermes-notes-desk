@@ -18,7 +18,7 @@ NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 
 `http://127.0.0.1:8767/notes`를 열면 빈 보관함에 **자료 요약실**이 표시됩니다. **파일 올리기** 또는 **링크 추가**에서 시작하세요. Markdown·TXT 원문을 가져와 읽거나 키워드로 검색하는 데 API 키는 필요 없습니다. AI 모델을 연결했다면 **AI 요약 교재도 생성**을 선택하거나, 가져온 자료에서 **만들기 → 템플릿 탭 추가**를 누르세요. 같은 환경에서 CLI로 원문을 가져오려면 `python doc_ingest.py file ./meeting.md --source-only`를 실행합니다.
 
-일반 MP3나 M4A 녹음은 [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe)의 `groq_transcribe.py`와 Groq API 키로 전사한 뒤 결과 TXT를 올리면 됩니다. 녹음기 종류와 관계없이 쓸 수 있습니다.
+일반 녹음은 **+ 추가 → 녹음**에서 올리세요. 파일당 최대 256 MiB, 4시간까지 지원합니다. 서버에 FFmpeg와 ffprobe가 필요하며 **설정 → 연결 → 고급 설정**에서 Groq API 키를 입력할 수 있습니다. 전사한 스크립트는 **전사**에 저장됩니다. 텍스트 모델을 연결하면 상세 노트와 요약도 생성합니다. Plaud 계정 없이 사용할 수 있습니다.
 
 **전사**에는 녹음 노트가, **자료**에는 가져온 문서와 교재가 표시됩니다. 외부 고객과의 영업 미팅·통화는 **세일즈**, 내부 협업과 업무 논의는 **회의**로 분류합니다. 두 목록 모두 검색창의 **전체**를 눌러 분류를 고르고 제목·내용 검색과 함께 쓸 수 있습니다. 전사는 강의·코칭 같은 분류로, 자료는 PDF·웹·영상 같은 출처 형식으로 좁힙니다. 생성된 노트 본문의 체크리스트에서 할 일을 완료하거나 다시 열 수 있습니다. 오른쪽 아래 **AI 튜터**의 **검색**에서 관련 구절을 찾거나 **질문**에서 현재 노트 또는 전체 노트에 질문하세요. 사이드바 아래 **설정**에서 사전과 맞춤 템플릿을 관리합니다. 오디오는 **스크립트** 탭에서 재생합니다. 검색 결과의 시간 표시를 선택하면 스크립트의 해당 구간으로 이동합니다.
 
@@ -52,7 +52,7 @@ NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
 **설정 → AI 튜터**에서 내 계정의 Hermes와 일반 모델 API를 전환할 수 있습니다. 기존 대화도 다음 질문부터 전환한 방식을 사용합니다. 플로팅 버튼은 **AI 튜터**, Hermes 채팅창은 게이트웨이가 알려 주는 프로필 이름으로 표시됩니다. 별칭을 쓰거나 게이트웨이 이름이 기본값이면 `NOTES_DESK_HERMES_DISPLAY_NAME`을 지정하세요.
 
 
-파일 형식과 기능에 따라 노트 생성 환경에 도구를 설치합니다. PDF는 `pypdf`, PPTX는 `python-pptx`, DOCX는 `python-docx`, YouTube는 `yt-dlp`, PDF 슬라이드 렌더링은 Poppler의 `pdftoppm`, PDF 내보내기는 `chromium`을 사용합니다.
+파일 형식과 기능에 따라 노트 생성 환경에 도구를 설치합니다. PDF는 `pypdf`, PPTX는 `python-pptx`, DOCX는 `python-docx`, YouTube 자막은 `yt-dlp`, PDF 슬라이드 렌더링은 Poppler의 `pdftoppm`, PDF 내보내기는 `chromium`을 사용합니다.
 
 노트 목록에서 우클릭하거나 항목 옆의 메뉴를 열고 **삭제**를 선택하세요. 노트 제목을 확인한 뒤 **예**를 누르면 작업공간과 검색에서 제거됩니다. Obsidian 원문과 녹음 파일은 보관되며 동기화를 다시 해도 삭제한 노트는 목록에 돌아오지 않습니다. 사전 항목은 설정의 목록 또는 편집 화면에서 삭제합니다.
 
@@ -161,7 +161,7 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 
 ### 4. 통합 문서·영상·레포 인제스트 (`doc_ingest.py`)
 - **PDF** (`pypdf` + `pdftoppm` + Vision 모델 도표·슬라이드 해설), **PPTX**, **DOCX**, **Markdown**
-- **YouTube URL** (`yt-dlp` 자막 추출 및 Groq Whisper 자동 폴백)
+- **YouTube URL**. **+ 추가 → 링크**에서 공개 영상 주소를 붙여 넣습니다. 자막만 가져오려면 Hermes 컨테이너의 Python 환경에 `yt-dlp`를 설치하세요. Compose 이미지에는 포함되어 있습니다. **AI 요약 교재도 생성**을 선택하면 자막을 구할 수 없을 때 설정한 Gemini API 키로 영상을 직접 읽어 시청 노트를 만듭니다. 시청 노트에는 출처와 시점이 표시됩니다. 컨테이너에 설정된 `GEMINI_API_KEY` 또는 Notes Desk의 Gemini 키를 사용하며, 별도 Hermes 스킬 설치는 선택 사항입니다.
 - **GitHub 레포 URL** (README, 디렉토리 구조, `.ipynb` 노트북, 핵심 코드 파싱)
 - **웹 아티클 URL**
 
@@ -176,9 +176,17 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 
 보관함, 오디오, SQLite 인덱스, 자격 증명, 앱의 비공개 설정은 비공개 데이터 루트에 보관하세요. Git은 `.env`, `*.local.yaml`, `*.learned.yaml`, `templates.custom.yaml`, 로컬 작업공간 예시 `.notes-data/`를 무시합니다.
 
+### 회의 앱 연결과 즉시 동기화
+
+**설정 → 회의 앱**에서 Tiro API 키, Callabo 개인 액세스 토큰과 워크스페이스 슬러그, 또는 Readray 읽기 전용 계정을 연결하세요. 처음에는 세 앱 모두 꺼져 있습니다. 가져온 회의는 이 Notes Desk에 접근할 수 있는 사용자에게 보입니다. Readray는 기본적으로 녹음·회의 유형을 찾습니다. 전용 폴더를 지정하면 그 폴더의 자료를 대상으로 합니다.
+
+원하는 앱을 켜고 시간대, 시작·종료 시각, 실행 간격을 선택하세요. 기본 일정은 서울 시간 09:00~18:00에 30분 간격입니다. 자정을 넘기는 시간대도 지원합니다. **지금 동기화**는 예약 시간과 관계없이 새 회의를 확인합니다. 앱은 목록에서 같은 외부 ID를 만나면 상세 조회를 건너뜁니다. 이미 편집한 노트를 보존하며, 삭제한 노트를 되살리지 않습니다. 서로 다른 앱에서 녹음한 회의는 별도 출처로 관리합니다.
+
+**설정 → 외부 연결**에서는 공개 HTTPS 원격 MCP 서버와 선택적 토큰을 등록할 수 있습니다. 연결을 켠 뒤 **도구 확인**을 누르면 서버가 제공하는 도구 목록을 볼 수 있습니다. 회의 자동 수집에는 위의 앱별 연결을 사용하세요.
+
 ### Google Meet 회의록과 전사록 자동 수집
 
-Google Workspace 또는 Hermes의 Composio MCP에 읽기 권한이 있으면 Gemini 회의록과 전사록을 **전사**에서 볼 수 있습니다. 가져온 회의록 요약은 **요약**, 전사록은 **스크립트** 탭에 표시됩니다. **Google Meet 원문**을 누르면 Google 문서가 열립니다. 같은 문서의 탭과 하위 탭도 함께 읽으며, 문서가 바뀌면 갱신합니다. Meet 기록을 조회할 수 없는 계정은 Drive의 Meet 녹화 폴더에서 접근 가능한 자료를 찾습니다.
+Google Workspace 또는 Hermes의 Composio MCP에 읽기 권한이 있으면 Gemini 회의록과 전사록을 **전사**에서 볼 수 있습니다. 가져온 회의록 요약은 **요약**, 전사록은 **스크립트** 탭에 표시됩니다. **Google Meet 원문**을 누르면 Google 문서가 열립니다. 공식 회의 ID가 같은 요약과 전사록은 한 노트에 모읍니다. 이미 가져온 문서는 건너뛰고 이후 도착한 자료로 비어 있는 탭만 채웁니다. Drive에서만 찾은 자료는 문서 ID로 구분합니다. Meet 기록을 조회할 수 없는 계정은 Drive의 Meet 녹화 폴더에서 접근 가능한 자료를 찾습니다.
 
 Hermes 컨테이너 **안에서** 다음을 실행하세요. 먼저 `--check`로 연결을 확인하고, 명령을 한 번 실행해 실제로 가져옵니다. 계정당 예약 작업은 한 번만 등록하세요.
 

@@ -50,9 +50,9 @@ Both note and library conversations use that profile’s personality and memory.
 In **설정 → AI 튜터**, switch your account between Hermes and the regular model API. The next question uses your selection, including in existing conversations. The floating button keeps its **AI 튜터** label. The panel shows the gateway’s primary profile name in Hermes mode. Set `NOTES_DESK_HERMES_DISPLAY_NAME` for a custom display name or a gateway that advertises a generic name.
 
 
-For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
+To transcribe a recording, open **+ 추가** and select **녹음**. Upload a file of up to 256 MiB and four hours. The server needs FFmpeg, ffprobe and a Groq API key under **설정 → 연결 → 고급 설정**. The transcript appears under **전사**. Connect a text model for the detailed note and summary. Plaud is optional.
 
-Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
+Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube captions, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
 
 
 ### Create a note view or diagram
@@ -151,7 +151,7 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
   - **Study Materials**: `study_guide` (template picker with Beginner, Standard, and Deep levels), `paper_report` (research question, evidence, limitations), `executive`, `action_plan`, `lecture_outline`, `comparison`, `recall_cards`
   - **Custom Template Builder** in the web UI (section-by-section prompt builder)
 - **Universal Document & Media Ingestor (`doc_ingest.py`)**
-  - PDF (hybrid text + `pdftoppm` + Vision diagram/table explanation), PPTX, DOCX, Markdown, YouTube (`yt-dlp` subtitles or Whisper fallback), GitHub repositories (`.ipynb` + key source files), and web articles
+  - PDF (hybrid text + `pdftoppm` + Vision diagram/table explanation), PPTX, DOCX, Markdown, YouTube (captions, Gemini viewing notes or Whisper transcription), GitHub repositories (`.ipynb` + key source files), and web articles
 - **Editorial Light Web UI (`server.py`, `index.html`)**
   - Tailscale Serve ready (`127.0.0.1:8767` → `/notes`) with HTTP `Range` (`206`) instant audio seeking
   - Timestamp links: select an `[MM:SS]` badge to open **스크립트** and jump to the matching passage and audio position.
@@ -165,9 +165,21 @@ Keep vaults, audio, SQLite indexes, credentials, and app overlays in the private
 
 To remove a note, open its list menu (or right-click it), select **삭제**, and confirm the note title with **예**. Notes Desk removes the note from its index and skips it during future syncs. Source documents and audio stay in the private vault. Glossary entries have a delete control in both the list and editor.
 
+### Import a YouTube video
+
+Paste a public video URL into **+ 추가 → 링크**. Caption-only imports require `yt-dlp` in the Hermes container’s Python environment. The Compose image includes it. Enable **AI 요약 교재도 생성** to let Gemini read the public video when captions are unavailable. The generated viewing notes identify their source and timestamps. Notes Desk uses its saved Gemini API key or `GEMINI_API_KEY` from the runtime. The separate Hermes YouTube skill is optional.
+
+### Connect a meeting app
+
+In **Settings → 회의 앱**, connect Tiro with its API key, Callabo with a personal access token and workspace slug, or Readray with its read-only account authorization. Each connector starts disabled. Imported records are visible to users with access to this Notes Desk workspace. Readray looks for recordings and meetings by default. Selecting a dedicated folder uses the materials in that folder.
+
+Enable the desired app and set its time zone, start and end times, and polling interval. The default is every 30 minutes from 09:00 to 18:00 in Asia/Seoul. Windows can cross midnight. **지금 동기화** checks for new meetings immediately, including outside the schedule. The importer recognizes each vendor's stable record ID before fetching details. It preserves local edits and remembers deleted records. Recordings from separate vendors keep their own identities.
+
+**Settings → 외부 연결** lets the administrator register a public HTTPS remote MCP server and an optional token. Enable the connection and select **도구 확인** to discover published tools. The meeting connectors above handle scheduled imports.
+
 ### Collect Google Meet documents
 
-A connected Google Workspace account or Hermes Composio MCP can import Gemini notes and available transcripts into **전사**. Notes Desk shows an imported summary under **요약** and an imported transcript under **스크립트**. Open **Google Meet 원문** to see the Google document. The importer reads nested Google Docs tabs and updates changed files by document ID. With Drive access only, it searches accessible Meet recording folders. In the Hermes container, use the following commands. Register the schedule once per account.
+A connected Google Workspace account or Hermes Composio MCP can import Gemini notes and available transcripts into **전사**. Notes Desk shows an imported summary under **요약** and an imported transcript under **스크립트**. Open **Google Meet 원문** to see the Google document. The importer reads nested Google Docs tabs. When the Meet API provides a conference record ID, a later summary or transcript fills the missing tab on the same note. Matching uses document IDs for Drive-only sources. Already imported documents are skipped. With Drive access only, it searches accessible Meet recording folders. In the Hermes container, use the following commands. Register the schedule once per account.
 
 ```bash
 profile=${HERMES_HOME:-/opt/data}

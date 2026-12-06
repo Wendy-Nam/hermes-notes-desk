@@ -198,6 +198,7 @@ class Candidate:
     artifact: str = ""
     kind: str = ""
     version: str = ""
+    conference: str = ""
 
 
 def meet_documents(reader, since, *, allow_unavailable_smart_notes):
@@ -221,7 +222,7 @@ def meet_documents(reader, since, *, allow_unavailable_smart_notes):
             for item in items:
                 doc = (item.get("docsDestination") or {}).get("document", "")
                 if item.get("state") == "FILE_GENERATED" and DOCUMENT_ID.fullmatch(doc):
-                    yield Candidate(doc, conference.get("startTime", ""), item.get("name", ""), kind)
+                    yield Candidate(doc, conference.get("startTime", ""), item.get("name", ""), kind, conference=name)
 
 
 def drive_documents(reader, since, folders):
@@ -413,15 +414,95 @@ def ensure_artifact_table(conn):
             conn.execute(f"ALTER TABLE google_meet_artifacts ADD COLUMN {name} {definition}")
 
 
+def conference_targets(ne, candidates):
+    """Bind authoritative Meet identities to one original document without replacing legacy notes."""
+    groups = {}
+    for candidate in candidates:
+        if CONFERENCE_NAME.fullmatch(candidate.conference):
+            groups.setdefault(candidate.conference, []).append(candidate)
+    if not groups and not ne.DB_PATH.is_file():
+        return {}
+    with closing(ne.get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if groups:
+            ensure_artifact_table(conn)
+            conn.execute("""CREATE TABLE IF NOT EXISTS google_meet_conferences (
+                conference_id TEXT PRIMARY KEY, primary_document TEXT NOT NULL
+            )""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS google_meet_conference_docs (
+                document_id TEXT PRIMARY KEY, conference_id TEXT NOT NULL
+            )""")
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='google_meet_conference_docs'").fetchone():
+            return {}
+        stored = {}
+        legacy = {}
+        if groups:
+            for doc, item, complete, linked in conn.execute("""
+                SELECT a.document_id, a.item_id, a.brief_hash != '' AND a.script_hash != '', d.conference_id
+                FROM google_meet_artifacts a LEFT JOIN google_meet_conference_docs d ON a.document_id=d.document_id
+                WHERE a.item_id IN (SELECT id FROM items) OR a.item_id IN (SELECT id FROM deleted_items)
+            """):
+                stored[doc] = complete
+                if linked or not DOCUMENT_ID.fullmatch(doc) or not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", item):
+                    continue
+                try:
+                    path = ne.ITEMS_DIR / item / "meta.json"
+                    meta = json.loads(path.read_text(encoding="utf-8"))
+                    conference = "/".join(meta.get("google_meet_artifact", "").split("/")[:2])
+                except (OSError, ValueError, AttributeError):
+                    continue
+                if conference in groups and meta.get("source_type") == "google_meet":
+                    legacy.setdefault(conference, []).append(doc)
+        for conference, members in groups.items():
+            ordered = sorted(members, key=lambda row: (row.kind != "summary", row.document))
+            documents = list(dict.fromkeys([*(row.document for row in ordered), *sorted(legacy.get(conference, []))]))
+            existing = [doc for doc in documents if doc in stored]
+            primary = max(existing, key=stored.__getitem__) if existing else documents[0]
+            conn.execute("INSERT OR IGNORE INTO google_meet_conferences VALUES (?, ?)", (conference, primary))
+            conn.executemany("INSERT OR IGNORE INTO google_meet_conference_docs VALUES (?, ?)",
+                             ((doc, conference) for doc in documents))
+        return dict(conn.execute("""
+            SELECT d.document_id, c.primary_document FROM google_meet_conference_docs d
+            JOIN google_meet_conferences c ON d.conference_id=c.conference_id
+        """))
+
+
+def polling_state(db_path):
+    """Return completed imports, their available sections, and all suppressed document aliases."""
+    if not db_path.is_file():
+        return {}, set()
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(google_meet_artifacts)")}
+        if "projection_version" not in columns:
+            return {}, set()
+        complete = {document: {kind for kind, exists in (("summary", brief), ("transcript", script)) if exists}
+                    for document, brief, script in conn.execute("""
+                        SELECT a.document_id, a.brief_hash != '', a.script_hash != '' FROM google_meet_artifacts a
+                        JOIN items i ON i.id=a.item_id WHERE a.projection_version >= ?
+                    """, (PROJECTION_VERSION,))}
+        removed = {doc for doc, in conn.execute("""
+            SELECT a.document_id FROM google_meet_artifacts a JOIN deleted_items d ON a.item_id=d.id
+        """)}
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name='google_meet_conference_docs'").fetchone():
+            removed.update(doc for doc, in conn.execute("""
+                SELECT alias.document_id FROM google_meet_conference_docs alias
+                JOIN google_meet_conference_docs member ON member.conference_id=alias.conference_id
+                JOIN google_meet_artifacts a ON a.document_id=member.document_id
+                JOIN deleted_items d ON d.id=a.item_id
+            """))
+        return complete, removed
+
+
 def file_digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
 
-def save_material(ne, material):
+def save_material(ne, material, *, first_import_only=False, source_document=""):
     doc = material.candidate.document
+    fill_missing_only = bool(source_document)
     doc_item_id = "meet_" + content_digest(doc)[:32]
     text, title = material.text, material.title
-    source_ref = f"https://docs.google.com/document/d/{doc}/edit"
+    source_ref = f"https://docs.google.com/document/d/{source_document or doc}/edit"
     hash_value = content_digest(text)
     brief, script = material.brief, material.script
     try:
@@ -436,6 +517,18 @@ def save_material(ne, material):
         item_id = previous["item_id"] if previous else doc_item_id
         if ne._item_deleted(conn, item_id):
             return "removed"
+        if fill_missing_only and conn.execute("""
+            SELECT 1 FROM google_meet_conferences c
+            JOIN google_meet_conference_docs alias ON c.conference_id=alias.conference_id
+            JOIN google_meet_artifacts a ON a.document_id=alias.document_id
+            JOIN deleted_items d ON d.id=a.item_id WHERE c.primary_document=?
+        """, (doc,)).fetchone():
+            return "removed"
+        indexed = conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone()
+        if first_import_only and previous and indexed and previous["projection_version"] >= PROJECTION_VERSION:
+            no_new_sections = (previous["brief_hash"] or not brief) and (previous["script_hash"] or not script)
+            if not fill_missing_only or no_new_sections:
+                return "unchanged"
         directory = ne.item_dir(item_id)
         meta = ne.load_meta(item_id)
         raw_path = directory / "raw.txt"
@@ -443,11 +536,21 @@ def save_material(ne, material):
         refined_path = directory / "refined.md"
         md_path = ne.STUDY_DIR / f"{item_id}.md"
         meta_path = directory / "meta.json"
-        if meta.get("source_ref") not in (None, "", source_ref):
+        previous_ref = meta.get("source_ref")
+        if fill_missing_only and previous_ref:
+            linked = re.fullmatch(r"https://docs\.google\.com/document/d/([A-Za-z0-9_-]+)/edit", previous_ref)
+            if not linked or not conn.execute("""
+                SELECT 1 FROM google_meet_conferences c JOIN google_meet_conference_docs alias
+                ON c.conference_id=alias.conference_id WHERE c.primary_document=? AND alias.document_id=?
+            """, (doc, linked[1])).fetchone():
+                return "conflict"
+            source_ref = previous_ref
+        if previous_ref not in (None, "", source_ref):
             return "conflict"
         if any(path.is_symlink() for path in (raw_path, brief_path, refined_path, md_path, meta_path)):
             return "conflict"
         md_hash = ""
+        existing_text = ""
         if md_path.is_file():
             _, existing_text = ne._parse_frontmatter(md_path.read_text(encoding="utf-8"))
             md_hash = content_digest(existing_text.strip())
@@ -457,12 +560,25 @@ def save_material(ne, material):
         old_brief_hash = previous["brief_hash"] if previous else ""
         old_script_hash = previous["script_hash"] if previous else ""
         old_projection = previous["projection_version"] if previous else 0
+        if fill_missing_only and indexed and old_projection >= PROJECTION_VERSION:
+            archived_brief, archived_script = split_archived_material(existing_text)
+            if (old_brief_hash and not archived_brief) or (old_script_hash and not archived_script):
+                return "conflict"
+            new_content = [existing_text.strip()]
+            if brief and not old_brief_hash:
+                new_content.append("## 회의록\n\n" + brief)
+            if script and not old_script_hash:
+                new_content.append("## 스크립트\n\n" + script)
+            brief = archived_brief if old_brief_hash else brief
+            script = archived_script if old_script_hash else script
+            text = "\n\n".join(filter(None, new_content))
+            hash_value = content_digest(text)
+            title = meta.get("orig_title") or title
         raw_hash = file_digest(raw_path)
         if old_projection and raw_hash not in {"", old_script_hash, content_digest(script) if script else ""}:
             return "conflict"
         if not old_projection and raw_hash not in expected_hashes:
             return "conflict"
-        indexed = conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone()
         projection_present = (not brief or brief_path.is_file()) and (not script or (raw_path.is_file() and refined_path.is_file()))
         if previous and indexed and old_projection >= PROJECTION_VERSION and md_hash == hash_value and meta.get("orig_title") == title and projection_present:
             if material.candidate.version:
@@ -480,7 +596,7 @@ def save_material(ne, material):
             "kind": "transcript", "category": category, "title": note_title,
             "orig_title": title, "recorded_at": recorded_at, "chars": len(raw_content), "md_path": str(md_path),
             "source_ref": source_ref, "source_type": "google_meet", "google_meet_artifact": material.candidate.artifact or meta.get("google_meet_artifact", ""),
-            "google_meet_kinds": list(material.kinds),
+            "google_meet_kinds": [kind for kind, value in (("summary", brief), ("transcript", script)) if value],
         })
         header = {"item_id": item_id, "title": meta["title"], "kind": "transcript", "category": category,
                   "source_type": "google_meet", "source_ref": source_ref, "created": recorded_at}
@@ -498,6 +614,9 @@ def save_material(ne, material):
         current_brief = file_digest(brief_path)
         if brief and current_brief in {"", old_brief_hash}:
             files.append((brief_path, brief.encode("utf-8")))
+            saved_brief_hash = content_digest(brief)
+        elif fill_missing_only and brief and not old_brief_hash:
+            # The archive has the provider summary even when a local brief is already there.
             saved_brief_hash = content_digest(brief)
         elif not brief and current_brief and current_brief == old_brief_hash:
             files.append((brief_path, None))
@@ -617,15 +736,50 @@ def record_poll(ne, provider, candidate, outcome):
         ))
 
 
+def archived_candidate(ne, candidate):
+    """Use a previously imported provider archive when a legacy sibling joins a conference."""
+    with closing(ne.get_db()) as conn:
+        row = conn.execute("""
+            SELECT i.md_path, i.title, a.content_hash FROM google_meet_artifacts a
+            JOIN items i ON a.item_id=i.id WHERE a.document_id=?
+        """, (candidate.document,)).fetchone()
+    if not row or not row["md_path"]:
+        return None
+    path = Path(row["md_path"])
+    if not path.is_file() or not path.resolve().is_relative_to(ne.STUDY_DIR.resolve()):
+        return None
+    _, text = ne._parse_frontmatter(path.read_text(encoding="utf-8"))
+    if content_digest(text.strip()) != row["content_hash"]:
+        return None
+    brief, script = split_archived_material(text)
+    kinds = tuple(kind for kind, value in (("summary", brief), ("transcript", script)) if value)
+    return Material(candidate, row["title"], text.strip(), kinds, brief, script) if kinds else None
+
+
 def collect(ne, reader, args, since, stats, provider):
     candidates = discover(reader, args, since, stats)
     stats["candidates"] = len(candidates)
     if args.check:
         return
-    known = {} if args.dry_run else saved_versions(ne.DB_PATH)
+    targets = {} if args.dry_run else conference_targets(ne, candidates)
+    complete, removed = ({}, set()) if args.dry_run else polling_state(ne.DB_PATH)
     history = {} if args.dry_run else poll_history(ne.DB_PATH, provider)
-    pending = [candidate for candidate in candidates if known.get(candidate.document, "") is not None
-               and (not candidate.version or known.get(candidate.document) != candidate.version)]
+
+    def needs(candidate):
+        doc = candidate.document
+        if doc in removed:
+            return False
+        target = targets.get(doc)
+        if not target:
+            return doc not in complete
+        available = complete.get(target, set())
+        if available == {"summary", "transcript"}:
+            return False
+        if doc in complete:
+            return doc != target and bool(complete[doc] - available)
+        return not candidate.kind or candidate.kind not in available
+
+    pending = [candidate for candidate in candidates if needs(candidate)]
     today = datetime.now(timezone.utc).timestamp() - 86400
     pending = [candidate for candidate in pending if not (candidate.version
                and candidate.document in history and history[candidate.document][:2] == (candidate.version, "unclassified")
@@ -636,8 +790,12 @@ def collect(ne, reader, args, since, stats, provider):
     attempted = pending[:args.limit]
     unauthorized = 0
     for candidate in attempted:
+        if not needs(candidate):
+            stats["cached"] += 1
+            continue
         try:
-            material = fetch_material(reader, candidate)
+            material = (archived_candidate(ne, candidate) if candidate.document in complete
+                        else fetch_material(reader, candidate))
         except RemoteError as exc:
             if exc.status not in (401, 403, 404):
                 raise
@@ -656,7 +814,14 @@ def collect(ne, reader, args, since, stats, provider):
             stats[kind] += 1
         stats["combined_summary_transcript"] += len(material.kinds) == 2
         if not args.dry_run:
-            outcome = save_material(ne, material)
+            target = targets.get(candidate.document)
+            if target:
+                material = replace(material, candidate=replace(candidate, document=target))
+            outcome = save_material(ne, material, first_import_only=True,
+                                    source_document=candidate.document if target else "")
+            if outcome in ("imported", "updated", "unchanged", "migrated"):
+                available = complete.setdefault(target or candidate.document, set())
+                available.update(kind for kind, value in (("summary", material.brief), ("transcript", material.script)) if value)
             stats[outcome] += 1
             record_poll(ne, provider, candidate, outcome)
     if attempted and unauthorized == len(attempted) and not stats["cached"]:
@@ -668,7 +833,7 @@ def main(argv=None):
     parser.add_argument("--provider", choices=("auto", "google", "composio"), help="Default: try Google first, then the Hermes Composio connection if authorization is unavailable.")
     parser.add_argument("--source", choices=("auto", "meet", "drive"), help="Default: discover with Meet and Drive.")
     parser.add_argument("--days", type=int, help="Lookback window in days (default: 14).")
-    parser.add_argument("--limit", type=int, help="Maximum new or changed documents fetched per invocation (default: 200).")
+    parser.add_argument("--limit", type=int, help="Maximum new documents fetched per invocation (default: 200).")
     parser.add_argument("--drive-folder-id", action="append", default=[], help="Explicit Drive folder ID (repeatable).")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Check discovery without fetching Google Docs text or writing data.")

@@ -211,7 +211,6 @@ def split_audio_silence_aware(clean_path: str, chunk_dir: str) -> list[tuple[str
     cut_points.append(dur)
 
     chunks: list[tuple[str, float]] = []
-    cum_offset = 0.0
     for idx in range(len(cut_points) - 1):
         st = cut_points[idx]
         en = cut_points[idx + 1]
@@ -222,9 +221,7 @@ def split_audio_silence_aware(clean_path: str, chunk_dir: str) -> list[tuple[str
             "-i", clean_path, "-c:a", "libmp3lame", "-b:a", "64k", cpath,
         ]
         subprocess.run(cmd, check=True, timeout=180)
-        real_dur = _probe_duration(cpath) or max(0.0, en - st)
-        chunks.append((cpath, cum_offset))
-        cum_offset += real_dur
+        chunks.append((cpath, st))
     return chunks
 
 
@@ -336,10 +333,36 @@ def transcribe_verbose(
     raise RuntimeError(f"Groq transcription failed: {last_err}")
 
 
+def transcribe_preprocessed_audio(
+    clean_mp3: str, chunk_dir: str, key: str, *, context_hint: str, settings: dict[str, str],
+) -> tuple[str, list[dict]]:
+    ne = _load_notes_engine()
+    chunks = split_audio_silence_aware(clean_mp3, chunk_dir)
+    all_segs: list[dict] = []
+    texts: list[str] = []
+    prev_tail = ""
+    for idx, (cpath, offset) in enumerate(chunks, 1):
+        prompt = ne.load_glossary_prompt(800, prev_tail, context_hint=context_hint) if ne else prev_tail[-140:]
+        with open(cpath, "rb") as f:
+            ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, prompt=prompt, settings=settings)
+        if not csegs and ctext.strip():
+            csegs = [{"start": 0.0, "end": _probe_duration(cpath), "text": ctext.strip()}]
+        for s in csegs:
+            s_shifted = dict(s)
+            s_shifted["start"] = round(s["start"] + offset, 2)
+            s_shifted["end"] = round(s["end"] + offset, 2)
+            all_segs.append(s_shifted)
+        if ctext.strip():
+            texts.append(ctext.strip())
+            prev_tail = ctext.strip()[-160:]
+        log(f"chunk {idx}/{len(chunks)} offset={offset:.1f}s segs={len(csegs)}")
+    transcript = "\n\n".join(texts)
+    return (ne.format_segments_transcript(all_segs, transcript) if ne and all_segs else transcript), all_segs
+
+
 def transcribe_file(
     path: str, key: str | None = None, *, context_hint: str = "", settings: dict[str, str] | None = None,
 ) -> tuple[str, list[dict]]:
-    ne = _load_notes_engine()
     if settings is None:
         settings = _transcription_config()
     if key is None:
@@ -348,30 +371,7 @@ def transcribe_file(
     try:
         clean_mp3 = os.path.join(tmp_dir, "clean.mp3")
         preprocess_speech_audio(path, clean_mp3)
-        chunks = split_audio_silence_aware(clean_mp3, tmp_dir)
-
-        all_segs: list[dict] = []
-        texts: list[str] = []
-        prev_tail = ""
-        for idx, (cpath, offset) in enumerate(chunks, 1):
-            prompt = ne.load_glossary_prompt(800, prev_tail, context_hint=context_hint) if ne else prev_tail[-140:]
-            with open(cpath, "rb") as f:
-                ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, prompt=prompt, settings=settings)
-            for s in csegs:
-                s_shifted = dict(s)
-                s_shifted["start"] = round(s["start"] + offset, 2)
-                s_shifted["end"] = round(s["end"] + offset, 2)
-                all_segs.append(s_shifted)
-            if ctext.strip():
-                texts.append(ctext.strip())
-                prev_tail = ctext.strip()[-160:]
-            log(f"chunk {idx}/{len(chunks)} offset={offset:.1f}s segs={len(csegs)}")
-
-        if ne and all_segs:
-            formatted = ne.format_segments_transcript(all_segs, "\n\n".join(texts))
-        else:
-            formatted = "\n\n".join(texts)
-        return formatted, all_segs
+        return transcribe_preprocessed_audio(clean_mp3, tmp_dir, key, context_hint=context_hint, settings=settings)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 

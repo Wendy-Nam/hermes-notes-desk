@@ -4,6 +4,10 @@
 !server.py
 !notes_engine.py
 !connection_settings.py
+!mcp_connections.py
+!meeting_schedule.py
+!meeting_sync.py
+!readray_sync.py
 !notes_jev.py
 !hermes_tutor.py
 !mermaid_design.py
