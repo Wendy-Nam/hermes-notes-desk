@@ -1842,6 +1842,7 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   renderViewTabs();
   renderMainContent();
   renderSplitSource();
+  viewTabTrigger(state.activeView)?.closest(".view-tab-control")?.scrollIntoView({block: "nearest", inline: "nearest"});
   return true;
 }
 
@@ -1899,23 +1900,25 @@ function renderViewTabs() {
   closeViewTabMenu();
   const d = state.detail;
   const meta = d.meta || {};
-  const keys = Object.keys(d.views || {});
   const rec = meta.recommended_template || "";
-  // Put detailed + recommended first, then any additional generated views, then refined, then raw
-  const ordered = [];
-  if (keys.includes("detailed")) ordered.push("detailed");
-  if (rec && keys.includes(rec) && !ordered.includes(rec)) ordered.push(rec);
-  for (const k of keys) {
-    if (!ordered.includes(k)) ordered.push(k);
+  const views = d.views || {};
+  const keys = new Set(["detailed", rec].filter(key => Object.hasOwn(views, key)));
+  for (const key of Object.keys(views)) keys.add(key);
+  if (d.refined_text) keys.add("refined");
+  if (d.raw_text || d.has_audio) keys.add("raw");
+
+  const optionalTabs = [];
+  const protectedTabs = [];
+  for (const key of keys) {
+    const group = canDeleteView(key) ? optionalTabs : protectedTabs;
+    group.push(key);
   }
-  if (d.refined_text && !ordered.includes("refined")) ordered.push("refined");
-  if ((d.raw_text || d.has_audio) && !ordered.includes("raw")) ordered.push("raw");
 
   const box = document.getElementById("viewTabs");
   const previousScroll = box.scrollLeft;
   const previousFocus = box.contains(document.activeElement) ? document.activeElement : null;
   const previousKey = previousFocus?.dataset.viewMore || previousFocus?.dataset.viewKey;
-  box.innerHTML = ordered.map(k => {
+  box.innerHTML = [...optionalTabs, ...protectedTabs].map(k => {
     const isRec = rec && k === rec;
     const label = escapeHtml(viewLabel(k));
     const key = escapeHtml(k);
