@@ -39,7 +39,7 @@ def _render_plan(text: str) -> str:
     return "\n".join(lines)
 
 
-def generate_source(source: str, focus: str, model: str, llm_chat) -> str:
+def generate_source(source: str, focus: str, model: str | None, llm_chat) -> str:
     guide = (
         "Summarize the relationships or steps in the supplied note as a Mermaid flowchart plan. "
         "Use only source evidence and prioritize the focus. Use short Korean labels while preserving technical terms. "

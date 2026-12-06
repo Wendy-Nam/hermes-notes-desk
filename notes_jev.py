@@ -2,7 +2,6 @@
 from functools import lru_cache
 import importlib.util
 from pathlib import Path
-import os
 import sys
 
 
@@ -22,14 +21,13 @@ def _load_client(path):
 
 def _ask(state, question, purpose):
     # Use the operator's existing client, including its provider and privacy policy.
-    from notes_engine import DATA_DIR, load_env_map
+    from notes_engine import DATA_DIR, runtime_config
 
     try:
-        settings = load_env_map()
-        if (os.getenv("NOTES_DESK_JEV") or settings.get("NOTES_DESK_JEV", "")).lower() not in {"1", "true", "yes"}:
+        settings = runtime_config()
+        if settings.get("NOTES_DESK_JEV", "").lower() not in {"1", "true", "yes"}:
             return None
-        path = Path(os.getenv("NOTES_DESK_JEV_CLIENT") or settings.get("NOTES_DESK_JEV_CLIENT")
-                    or DATA_DIR / "plugins/_shared/jev_client.py")
+        path = Path(settings.get("NOTES_DESK_JEV_CLIENT") or DATA_DIR / "plugins/_shared/jev_client.py")
         if not path.is_file():
             return None
         client = _load_client(path)

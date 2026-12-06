@@ -3,6 +3,7 @@
 !requirements.txt
 !server.py
 !notes_engine.py
+!connection_settings.py
 !notes_jev.py
 !hermes_tutor.py
 !mermaid_design.py
@@ -20,3 +21,5 @@
 !assets/*
 !scripts/
 !scripts/google_meet_sync.py
+!scripts/plaud_sync.py
+!scripts/hermes_job.py

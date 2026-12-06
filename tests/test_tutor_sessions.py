@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sys
@@ -218,10 +219,12 @@ class TutorApiTest(unittest.TestCase):
             patch.object(engine, "rag_search", return_value=[]),
             patch.object(engine, "llm_chat", side_effect=AssertionError("Hermes must not fall back")) as direct_model,
         ):
-            self.assertEqual(self.request("POST", path, payload, user="two@example.test")[0], 403)
-            self.assertEqual(self.request("POST", path, payload, user=None)[0], 403)
+            self.assertEqual(self.request("POST", path, payload, user="two@example.test")[0], 404)
+            self.assertEqual(self.request("POST", path, payload, user=None)[0], 404)
             agent.assert_not_called()
 
+            owner = hashlib.sha256(b"tailscale:one@example.test").hexdigest()
+            TutorSessions(engine.STATE_DIR / "private-tutor" / "sessions.db").set_backend(owner, "hermes")
             with patch.dict(os.environ, {"NOTES_DESK_HERMES_TUTOR_LOGIN": ""}):
                 self.assertEqual(self.request("POST", path, payload)[0], 503)
                 agent.assert_not_called()
@@ -232,6 +235,28 @@ class TutorApiTest(unittest.TestCase):
             self.assertNotIn("private internal provider detail", response["error"])
             direct_model.assert_not_called()
             self.assertEqual(self.request("GET", f"/{session_id}")[1]["messages"], [])
+
+    def test_workspace_hermes_default_only_applies_to_bound_account(self):
+        config = {"NOTES_DESK_TUTOR_BACKEND": "model", "NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test"}
+        with (
+            patch.dict(os.environ, config),
+            patch.object(engine, "hermes_tutor_profile", return_value={"available": True, "name": "수리"}),
+            patch.object(engine, "rag_ask", return_value={"ok": True, "answer": "모델 답변"}) as model,
+        ):
+            status, saved = self.request("PUT", endpoint="/api/settings/connections",
+                                         payload={"values": {"NOTES_DESK_TUTOR_BACKEND": "hermes"}})
+            self.assertEqual((status, saved["values"]["NOTES_DESK_TUTOR_BACKEND"]), (200, "hermes"))
+            self.assertEqual(self.request("GET", endpoint="/api/settings/tutor")[1]["backend"], "hermes")
+            other = "two@example.test"
+            self.assertEqual(self.request("GET", endpoint="/api/settings/tutor", user=other)[1]["backend"], "model")
+            self.assertEqual(self.request("POST", endpoint="/api/settings/tutor", user=other, payload={"backend":"hermes"})[0], 403)
+            status, chat = self.request("POST", user=other, payload={"scope": "all"})
+            self.assertEqual(status, 201)
+            status, result = self.request("POST", f'/{chat["session"]["id"]}/messages', user=other,
+                                          payload={"question": "내 노트", "request_id": "model-default"})
+            self.assertEqual(status, 200)
+            self.assertEqual(result["messages"][-1]["content"], "모델 답변")
+            self.assertNotIn("hermes", model.call_args.kwargs)
 
 
 class TutorTurnLeaseTest(unittest.TestCase):

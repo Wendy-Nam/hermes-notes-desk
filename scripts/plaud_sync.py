@@ -59,8 +59,8 @@ ENV_PATH = os.environ.get("NOTES_DESK_ENV_PATH", os.path.join(DATA_DIR, ".env"))
 API_BASE = "https://platform.plaud.ai/developer/api/open/third-party"
 REFRESH_URL = "https://platform.plaud.ai/developer/api/oauth/third-party/access-token/refresh"
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-GROQ_MODEL = os.environ.get("PLAUD_GROQ_MODEL", "whisper-large-v3")
-GROQ_FALLBACK_MODEL = os.environ.get("PLAUD_GROQ_FALLBACK_MODEL", "whisper-large-v3-turbo")
+GROQ_MODEL = "whisper-large-v3"
+GROQ_FALLBACK_MODEL = "whisper-large-v3-turbo"
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
@@ -106,16 +106,28 @@ def _load_notes_engine():
         return None
 
 
-def groq_key() -> str:
-    key = os.environ.get("GROQ_API_KEY")
-    if key:
-        return key.strip()
+def _transcription_config() -> dict[str, str]:
+    engine = _load_notes_engine()
+    if callable(getattr(engine, "runtime_config", None)):
+        return engine.runtime_config()
+    # Keep direct use of the capture script compatible with installations without Notes Desk.
+    settings = {}
     if os.path.exists(ENV_PATH):
-        with open(ENV_PATH, encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("GROQ_API_KEY="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    raise RuntimeError("GROQ_API_KEY not found")
+        with open(ENV_PATH, encoding="utf-8") as stream:
+            for line in stream:
+                name, separator, value = line.strip().partition("=")
+                if separator and not name.startswith("#"):
+                    settings[name.strip()] = value.strip().strip('"').strip("'")
+    return {**settings, **os.environ}
+
+
+def groq_key(settings: dict[str, str] | None = None) -> str:
+    if settings is None:
+        settings = _transcription_config()
+    key = settings.get("GROQ_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("GROQ_API_KEY not found")
+    return key
 
 
 # ---------------------------------------------------------------------------
@@ -242,20 +254,27 @@ def _filter_segment(seg: dict) -> bool:
     return True
 
 
-def transcribe_verbose(buf: bytes, filename: str, key: str, *, prompt: str = "") -> tuple[str, list[dict]]:
-    models = [GROQ_MODEL]
-    if GROQ_FALLBACK_MODEL and GROQ_FALLBACK_MODEL not in models:
-        models.append(GROQ_FALLBACK_MODEL)
+def transcribe_verbose(
+    buf: bytes, filename: str, key: str, *, prompt: str = "", settings: dict[str, str] | None = None,
+) -> tuple[str, list[dict]]:
+    if settings is None:
+        settings = _transcription_config()
+    models = [settings.get("PLAUD_GROQ_MODEL") or GROQ_MODEL]
+    fallback = settings.get("PLAUD_GROQ_FALLBACK_MODEL", GROQ_FALLBACK_MODEL)
+    if fallback and fallback not in models:
+        models.append(fallback)
+    language = settings.get("PLAUD_LANG", "ko")
 
     last_err: Exception | None = None
     for mdl in models:
         boundary = "----formboundary" + str(int(time.time() * 1000))
         fields = [
             ("model", mdl),
-            ("language", os.environ.get("PLAUD_LANG", "ko")),
             ("response_format", "verbose_json"),
             ("temperature", "0"),
         ]
+        if language:
+            fields.append(("language", language))
         if prompt.strip():
             fields.append(("prompt", prompt.strip()[:800]))
 
@@ -317,8 +336,14 @@ def transcribe_verbose(buf: bytes, filename: str, key: str, *, prompt: str = "")
     raise RuntimeError(f"Groq transcription failed: {last_err}")
 
 
-def transcribe_file(path: str, key: str, *, context_hint: str = "") -> tuple[str, list[dict]]:
+def transcribe_file(
+    path: str, key: str | None = None, *, context_hint: str = "", settings: dict[str, str] | None = None,
+) -> tuple[str, list[dict]]:
     ne = _load_notes_engine()
+    if settings is None:
+        settings = _transcription_config()
+    if key is None:
+        key = groq_key(settings)
     tmp_dir = tempfile.mkdtemp(prefix="plaud_proc_")
     try:
         clean_mp3 = os.path.join(tmp_dir, "clean.mp3")
@@ -331,7 +356,7 @@ def transcribe_file(path: str, key: str, *, context_hint: str = "") -> tuple[str
         for idx, (cpath, offset) in enumerate(chunks, 1):
             prompt = ne.load_glossary_prompt(800, prev_tail, context_hint=context_hint) if ne else prev_tail[-140:]
             with open(cpath, "rb") as f:
-                ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, prompt=prompt)
+                ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, prompt=prompt, settings=settings)
             for s in csegs:
                 s_shifted = dict(s)
                 s_shifted["start"] = round(s["start"] + offset, 2)
@@ -482,7 +507,7 @@ def _resolve_kst_stamp(meta: dict) -> tuple[str, str]:
     return stamp, day
 
 
-def write_note(meta: dict, transcript: str, audio_path: str) -> str:
+def write_note(meta: dict, transcript: str, audio_path: str, *, transcription_model: str = GROQ_MODEL) -> str:
     os.makedirs(INBOX_DIR, exist_ok=True)
     stamp, day = _resolve_kst_stamp(meta)
     recorded_at = f"{stamp} KST" if stamp and not stamp.endswith(" KST") else stamp
@@ -519,7 +544,7 @@ summarized: false
 
 - 녹음: {recorded_at} · {fmt_dur(meta.get('duration'))}
 - 원본: `{audio_path}`
-- 전사: Groq {GROQ_MODEL} ({chars:,}자)
+- 전사: Groq {transcription_model} ({chars:,}자)
 
 ## 전사본
 
@@ -643,11 +668,12 @@ def main() -> int:
         log("lock busy, skip")
         return 0
 
-    key = groq_key()
-    os.makedirs(AUDIO_DIR, exist_ok=True)
     processed, failed = [], []
     todo = new if limit is None else new[:limit]
     try:
+        settings = _transcription_config()
+        key = groq_key(settings)
+        os.makedirs(AUDIO_DIR, exist_ok=True)
         for f in todo:
             fid = f["id"]
             try:
@@ -664,10 +690,10 @@ def main() -> int:
                 audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
                 with open(audio_path, "wb") as fh:
                     fh.write(audio)
-                transcript, segments = transcribe_file(audio_path, key, context_hint=str(meta.get("name") or ""))
+                transcript, segments = transcribe_file(audio_path, key, context_hint=str(meta.get("name") or ""), settings=settings)
                 if not transcript.strip():
                     raise RuntimeError("empty transcript")
-                note = write_note(meta, transcript, audio_path)
+                note = write_note(meta, transcript, audio_path, transcription_model=settings.get("PLAUD_GROQ_MODEL") or GROQ_MODEL)
                 done[fid] = {
                     "note": note, "at": int(time.time()),
                     "chars": len(transcript), "segments": len(segments),

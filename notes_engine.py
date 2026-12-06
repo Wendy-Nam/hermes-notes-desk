@@ -30,10 +30,11 @@ import urllib.request
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from functools import partial
 from html import escape
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import yaml
 
@@ -60,13 +61,19 @@ AUDIO_DIR = Path(os.environ.get("NOTES_DESK_AUDIO_DIR") or DEFAULT_AUDIO_DIR)
 AUDIO_EXTENSIONS = (".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".webm", ".opus", ".mp4")
 ENV_PATH = Path(os.environ.get("NOTES_DESK_ENV_PATH") or (DATA_DIR / ".env"))
 
-LLM_BASE = os.environ.get("LLM_BASE_URL", "http://omniroute:20128/v1").rstrip("/")
-FAST_MODEL = os.environ.get("NOTES_DESK_FAST_MODEL", "omh-gemini-4-argon")
-DETAIL_MODEL = os.environ.get("NOTES_DESK_DETAIL_MODEL", "omh-gemini-4-argon")
-DEEP_MODEL = os.environ.get("NOTES_DESK_DEEP_MODEL", "role-reason")
-VISION_MODEL = os.environ.get("NOTES_DESK_VISION_MODEL", "omh-gemini-4-argon")
+LLM_BASE = "http://omniroute:20128/v1"
+FAST_MODEL = "omh-gemini-4-argon"
+DETAIL_MODEL = "omh-gemini-4-argon"
+DEEP_MODEL = "role-reason"
+VISION_MODEL = "omh-gemini-4-argon"
 
-_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+class _NoProviderRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # These requests may contain credentials and private notes.
+        return None
+
+
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoProviderRedirect())
 
 DIFFICULTY_PROMPTS = {
     "beginner": (
@@ -112,16 +119,17 @@ def load_env_map() -> dict[str, str]:
     return env
 
 
-IMAGE_MODEL = os.environ.get("NOTES_DESK_IMAGE_MODEL") or load_env_map().get("NOTES_DESK_IMAGE_MODEL") or "gpt-image-2"
+IMAGE_MODEL = "gpt-image-2"
+
+
+def runtime_config() -> dict[str, str]:
+    from connection_settings import effective_settings, installation_settings
+
+    return effective_settings(STATE_DIR, installation_settings(load_env_map(), os.environ))
 
 
 def get_llm_key() -> str:
-    env = load_env_map()
-    for k in ("LLM_API_KEY", "OMNIROUTE_API_KEY", "OPENAI_API_KEY"):
-        val = os.environ.get(k) or env.get(k)
-        if val:
-            return val
-    return ""
+    return runtime_config().get("LLM_API_KEY", "")
 
 
 def get_workspace_preferences() -> dict[str, bool]:
@@ -148,16 +156,14 @@ def set_workspace_preferences(recommend_recording_template: bool) -> dict[str, b
 
 
 def get_groq_key() -> str:
-    env = load_env_map()
-    val = os.environ.get("GROQ_API_KEY") or env.get("GROQ_API_KEY")
-    if not val:
+    key = runtime_config().get("GROQ_API_KEY", "")
+    if not key:
         raise RuntimeError("GROQ_API_KEY not found")
-    return val
+    return key
 
 
 def get_gemini_key() -> str:
-    env = load_env_map()
-    return os.environ.get("GEMINI_API_KEY") or env.get("GEMINI_API_KEY") or ""
+    return runtime_config().get("GEMINI_API_KEY", "")
 
 
 
@@ -171,7 +177,7 @@ def private_config_dir() -> Path:
 
 LEARNED_GLOSSARY_PATH = private_config_dir() / "glossary.learned.yaml"
 EMBED_DIM = 768
-EMBED_MODEL_NAME = os.environ.get("NOTES_DESK_EMBED_MODEL", "gemini-embedding-001")
+EMBED_MODEL_NAME = "gemini-embedding-001"
 GLOSSARY_FIELDS = {
     "terms": ("term", "domain", "context"),
     "people": ("name", "role", "org", "aliases", "context"),
@@ -596,7 +602,6 @@ def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
     try:
         out, _ = llm_chat(
             [{"role": "system", "content": sys_prompt}, {"role": "user", "content": sample[:8500]}],
-            model=FAST_MODEL,
             max_tokens=2200,
             temperature=0.1,
         )
@@ -896,9 +901,10 @@ def delete_custom_template(key: str) -> bool:
 # LLM Client (OmniRoute / OpenAI compatible, direct no-proxy opener)
 # ---------------------------------------------------------------------------
 
-def _fallback_models(primary: str) -> list[str]:
+def _fallback_models(primary: str, settings: dict[str, str]) -> list[str]:
     chain = [primary]
-    for cand in (DETAIL_MODEL, FAST_MODEL, "omh-gemini-4-argon", "role-chat"):
+    for cand in (settings.get("NOTES_DESK_DETAIL_MODEL", DETAIL_MODEL),
+                 settings.get("NOTES_DESK_FAST_MODEL", FAST_MODEL), "omh-gemini-4-argon", "role-chat"):
         if cand and cand not in chain:
             chain.append(cand)
     return chain
@@ -908,14 +914,18 @@ def llm_chat(
     messages: list[dict[str, Any]],
     *,
     model: str | None = None,
+    tier: str = "fast",
     max_tokens: int = 4096,
     temperature: float = 0.2,
     timeout: int = 180,
     allow_fallback: bool = True,
 ) -> tuple[str, str]:
-    target = model or FAST_MODEL
-    models = _fallback_models(target) if allow_fallback else [target]
-    key = get_llm_key()
+    settings = runtime_config()
+    default = {"fast": FAST_MODEL, "detail": DETAIL_MODEL, "deep": DEEP_MODEL, "vision": VISION_MODEL}[tier]
+    target = model or settings.get(f"NOTES_DESK_{tier.upper()}_MODEL", default)
+    models = _fallback_models(target, settings) if allow_fallback else [target]
+    endpoint = settings.get("LLM_BASE_URL", LLM_BASE).rstrip("/")
+    key = settings.get("LLM_API_KEY", "")
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
@@ -933,7 +943,7 @@ def llm_chat(
             ensure_ascii=False,
         ).encode("utf-8")
         for attempt in range(2):
-            req = urllib.request.Request(f"{LLM_BASE}/chat/completions", data=payload, headers=headers)
+            req = urllib.request.Request(f"{endpoint}/chat/completions", data=payload, headers=headers)
             try:
                 parts: list[str] = []
                 with _DIRECT_OPENER.open(req, timeout=timeout) as r:
@@ -960,7 +970,9 @@ def llm_chat(
             except Exception as e:
                 last_err = e
                 time.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"LLM failed ({models}): {last_err}")
+    if isinstance(last_err, urllib.error.HTTPError):
+        raise RuntimeError(f"모델 API 요청에 실패했습니다 (HTTP {last_err.code}).") from None
+    raise RuntimeError("모델 API의 응답을 받지 못했습니다. 연결과 모델 설정을 확인해 주세요.") from None
 
 
 # ---------------------------------------------------------------------------
@@ -1804,7 +1816,6 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
     try:
         raw, _ = llm_chat(
             [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
-            model=FAST_MODEL,
             max_tokens=450,
             temperature=0.1,
         )
@@ -1936,7 +1947,6 @@ def refine_transcript_text(
             extra = "\n주의: 절대 요약하지 마라! 입력 원문 분량의 최소 80% 이상을 그대로 살려라." if attempt == 1 else ""
             out, _ = llm_chat(
                 [{"role": "system", "content": base_prompt + extra}, {"role": "user", "content": ch}],
-                model=FAST_MODEL,
                 max_tokens=4096,
                 temperature=0.1,
             )
@@ -2000,7 +2010,6 @@ def _map_reduce_prepare(source_text: str, goal_hint: str) -> str:
         )
         out, _ = llm_chat(
             [{"role": "system", "content": prompt}, {"role": "user", "content": ch}],
-            model=FAST_MODEL,
             max_tokens=3000,
             temperature=0.15,
         )
@@ -2180,7 +2189,7 @@ def generate_view(
         diff_txt = DIFFICULTY_PROMPTS.get(difficulty, DIFFICULTY_PROMPTS["standard"])
         prompt_tpl = prompt_tpl.replace("{{DIFFICULTY_INSTRUCTION}}", diff_txt)
 
-    chosen_model = model or (DEEP_MODEL if tpl.get("tier") == "deep" else DETAIL_MODEL)
+    tier = "deep" if tpl.get("tier") == "deep" else "detail"
     tpl_root = yaml.safe_load((APP_DIR / "templates.yaml").read_text(encoding="utf-8")) if (APP_DIR / "templates.yaml").is_file() else {}
     read_rules = str((tpl_root or {}).get("readability_rules") or "").strip()
     sys_msg = (
@@ -2213,7 +2222,8 @@ def generate_view(
 
     content, used_model = llm_chat(
         [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
-        model=chosen_model,
+        model=model,
+        tier=tier,
         max_tokens=6000,
         temperature=0.2,
     )
@@ -2619,7 +2629,7 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None) 
     )
     out, used_model = llm_chat(
         [{"role": "system", "content": sys_msg}, {"role": "user", "content": f"시리즈: {series_name}\n\n{combined}"}],
-        model=DETAIL_MODEL,
+        tier="detail",
         max_tokens=6000,
     )
     slug = re.sub(r"[^a-zA-Z0-9가-힣_-]+", "-", series_name).strip("-")[:60] or "series"
@@ -2969,7 +2979,7 @@ def generate_diagram(
     if diagram_type == "mermaid":
         from mermaid_design import generate_source
 
-        source = generate_source(src, focus, model or DETAIL_MODEL, llm_chat)
+        source = generate_source(src, focus, model, partial(llm_chat, tier="detail"))
         stamp = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
         scope = view_key if anchor else _view_scope
         filename = f"{_view_visual_prefix(scope)}{stamp}.mmd" if scope else f"diag_{stamp}_mermaid.mmd"
@@ -3019,7 +3029,7 @@ def generate_diagram(
         {"role": "user", "content": f"<source>\n{src}\n</source>\n{task}"},
     ]
     for attempt in range(2):
-        out, used_model = llm_chat(messages, model=model or DETAIL_MODEL, max_tokens=1800, temperature=0.2)
+        out, used_model = llm_chat(messages, model=model, tier="detail", max_tokens=1800, temperature=0.2)
         try:
             plan = _extract_json_block(out)
             html_out = diagram_design.render_plan(plan, diagram_type, APP_DIR / ".diagram-design")
@@ -3118,12 +3128,15 @@ def _validated_image_png(data: bytes) -> bytes:
 
 
 def _provider_image(prompt: str) -> bytes:
-    key = get_llm_key()
+    settings = runtime_config()
+    endpoint = settings.get("LLM_BASE_URL", LLM_BASE).rstrip("/")
+    model = settings.get("NOTES_DESK_IMAGE_MODEL", IMAGE_MODEL)
+    key = settings.get("LLM_API_KEY", "")
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    payload = json.dumps({"model": IMAGE_MODEL, "prompt": prompt, "size": "1024x1024", "n": 1}).encode("utf-8")
-    request = urllib.request.Request(f"{LLM_BASE}/images/generations", data=payload, headers=headers)
+    payload = json.dumps({"model": model, "prompt": prompt, "size": "1024x1024", "n": 1}).encode("utf-8")
+    request = urllib.request.Request(f"{endpoint}/images/generations", data=payload, headers=headers)
     try:
         with _DIRECT_OPENER.open(request, timeout=120) as response:
             result = json.loads(response.read(2 * _IMAGE_BYTES_LIMIT + 1))
@@ -3148,7 +3161,7 @@ def _provider_image(prompt: str) -> bytes:
         except ValueError as error:
             raise VisualImageError("이미지 제공자가 잘못된 Base64 데이터를 반환했습니다.") from error
     elif isinstance(url, str) and url:
-        raw = _download_provider_image(url, LLM_BASE)
+        raw = _download_provider_image(url, endpoint)
     else:
         raise VisualImageError("이미지 제공자 응답에 이미지가 없습니다.")
     return _validated_image_png(raw)
@@ -3169,7 +3182,7 @@ def generate_visual_image(
         {"role": "user", "content": f"제목: {meta.get('title', '')}\n설명할 초점: {focus}\n<note>\n{source}\n</note>"},
     ]
     try:
-        briefing, _ = llm_chat(messages, model=FAST_MODEL, max_tokens=700, temperature=0.2)
+        briefing, _ = llm_chat(messages, max_tokens=700, temperature=0.2)
     except Exception as error:
         raise VisualImageError("선택한 노트에서 포스터 설명을 만들지 못했습니다.") from error
     if not briefing.strip():
@@ -3266,7 +3279,7 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
 def hermes_tutor_profile(check_connection: bool = False) -> dict:
     from hermes_tutor import profile_info
 
-    return profile_info({**load_env_map(), **os.environ}, check_connection=check_connection)
+    return profile_info(runtime_config(), check_connection=check_connection)
 
 
 def _tutor_history_messages(history: list[dict] | None) -> list[dict[str, str]]:
@@ -3306,7 +3319,7 @@ def _answer_with_hermes(
         f"<notes_desk_recent_turns>\n{escape(recent, quote=False)}\n</notes_desk_recent_turns>"
     )
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": question}]
-    config = {**load_env_map(), **os.environ}
+    config = runtime_config()
     return answer(messages, config=config, **hermes), "hermes"
 
 
@@ -3389,7 +3402,7 @@ def ask_tutor(
             *_tutor_history_messages(history),
             {"role": "user", "content": q_text},
         ]
-        ans, used_model = llm_chat(msgs, model=FAST_MODEL, max_tokens=3000, temperature=0.3)
+        ans, used_model = llm_chat(msgs, max_tokens=3000, temperature=0.3)
     else:
         if quote.strip():
             reference += f"\n\n[드래그 선택한 원문]\n{quote.strip()}"
@@ -3502,11 +3515,54 @@ def _cosine_blob_pre_normed(q_normed: array.array, blob: bytes) -> float:
     return float(sum(a * b for a, b in zip(q_normed, b_arr)))
 
 
+def _configured_embedding(settings: dict[str, str]) -> tuple[str, str]:
+    if settings.get("GEMINI_API_KEY"):
+        model = settings.get("NOTES_DESK_EMBED_MODEL", EMBED_MODEL_NAME).removeprefix("models/")
+        return model, settings["GEMINI_API_KEY"]
+    model = settings.get("OPENAI_EMBEDDING_MODEL", "")
+    key = settings.get("LLM_API_KEY", "")
+    return (model, key) if model and key else ("", "")
+
+
+def _embedding_endpoint_identity(url: str) -> str:
+    endpoint = urlsplit(url)
+    port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
+    address = [endpoint.scheme, endpoint.hostname, port, endpoint.path.rstrip("/")]
+    return hashlib.sha256(json.dumps(address).encode()).hexdigest()[:24]
+
+
+def _embedding_tags(settings: dict[str, str], model: str) -> tuple[str, ...]:
+    if not model or settings.get("GEMINI_API_KEY") or not settings.get("OPENAI_EMBEDDING_MODEL"):
+        # Gemini's fixed Google endpoint already has a stable identity.
+        return (model,)
+    address = _embedding_endpoint_identity(settings.get("LLM_BASE_URL", LLM_BASE))
+    # Existing compatible rows have no endpoint provenance. Leave them intact
+    # until an explicit reindex can confirm the source of the new vectors.
+    return (f"openai-compatible/{address}:{model}",)
+
+
+def _embedding_display_name(tag: str) -> str:
+    return tag.partition(":")[2] if tag.startswith("openai-compatible/") else tag
+
+
+def _request_embeddings(request: urllib.request.Request, timeout: int) -> dict:
+    try:
+        with _DIRECT_OPENER.open(request, timeout=timeout) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        raise urllib.error.HTTPError("", error.code, "Embedding provider request failed", error.headers, None) from None
+    except OSError:
+        raise urllib.error.URLError("임베딩 모델 API에 연결하지 못했습니다.") from None
+    except ValueError:
+        raise RuntimeError("임베딩 모델 API 응답을 읽을 수 없습니다.") from None
+
+
 def embed_texts(
     texts: list[str],
     *,
     task_type: str = "RETRIEVAL_DOCUMENT",
     scheduled_retry: bool = False,
+    _settings: dict[str, str] | None = None,
 ) -> tuple[list[list[float]], str]:
     """Embed texts using Google Gemini batchEmbedContents or OpenAI-compatible fallback."""
     clean = [str(t or "").strip()[:6000] or "empty" for t in texts]
@@ -3518,10 +3574,13 @@ def embed_texts(
         timeout = 20
     attempts = 1 if interactive or scheduled_retry else 5
 
-    gkey = get_gemini_key()
-    if gkey:
-        model_name = EMBED_MODEL_NAME if "embedding" in EMBED_MODEL_NAME else "gemini-embedding-001"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:batchEmbedContents?key={gkey}"
+    settings = runtime_config() if _settings is None else _settings
+    model_name, key = _configured_embedding(settings)
+    if not key:
+        return [], ""
+    if settings.get("GEMINI_API_KEY"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model_name, safe='')}:batchEmbedContents"
+        headers = {"Content-Type": "application/json", "x-goog-api-key": key}
         out_vecs: list[list[float]] = []
         for i in range(0, len(clean), 40):
             batch = clean[i:i + 40]
@@ -3537,10 +3596,9 @@ def embed_texts(
             body = json.dumps({"requests": reqs}).encode("utf-8")
             last_err: Exception | None = None
             for attempt in range(attempts):
-                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+                req = urllib.request.Request(url, data=body, headers=headers)
                 try:
-                    with _DIRECT_OPENER.open(req, timeout=timeout) as r:
-                        data = json.load(r)
+                    data = _request_embeddings(req, timeout)
                     embs = [e.get("values") or [] for e in (data.get("embeddings") or [])]
                     if len(embs) != len(batch):
                         raise RuntimeError(f"batchEmbedContents size mismatch: {len(embs)} != {len(batch)}")
@@ -3566,24 +3624,18 @@ def embed_texts(
                 raise last_err
         return out_vecs, model_name
 
-    env = load_env_map()
-    oai_emb_model = os.environ.get("OPENAI_EMBEDDING_MODEL") or env.get("OPENAI_EMBEDDING_MODEL") or ""
-    oai_key = get_llm_key()
-    if oai_emb_model and oai_key:
-        out_vecs = []
-        for i in range(0, len(clean), 32):
-            batch = clean[i:i + 32]
-            req = urllib.request.Request(
-                f"{LLM_BASE}/embeddings",
-                data=json.dumps({"model": oai_emb_model, "input": batch}).encode("utf-8"),
-                headers={"Authorization": f"Bearer {oai_key}", "Content-Type": "application/json"},
-            )
-            with _DIRECT_OPENER.open(req, timeout=timeout) as r:
-                data = json.load(r)
-            out_vecs.extend([d["embedding"] for d in sorted(data.get("data", []), key=lambda x: x.get("index", 0))])
-        return out_vecs, oai_emb_model
-
-    return [], ""
+    endpoint = settings.get("LLM_BASE_URL", LLM_BASE).rstrip("/")
+    out_vecs = []
+    for i in range(0, len(clean), 32):
+        batch = clean[i:i + 32]
+        req = urllib.request.Request(
+            f"{endpoint}/embeddings",
+            data=json.dumps({"model": model_name, "input": batch}).encode("utf-8"),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        )
+        data = _request_embeddings(req, timeout)
+        out_vecs.extend([d["embedding"] for d in sorted(data.get("data", []), key=lambda x: x.get("index", 0))])
+    return out_vecs, model_name
 
 
 def _split_chunks_with_hints(text: str, *, max_chars: int = 900, overlap: int = 150) -> list[tuple[str, str]]:
@@ -3721,21 +3773,26 @@ def _index_item_embeddings(item_id: str, *, force: bool, missing_only: bool) -> 
             return {"ok": True, "item_id": item_id, "chunks": 0, "skipped": True}
         existing_sig = [(r["chunk_id"], r["content_hash"], r["embed_model"]) for r in existing_rows]
         target_sig = [(c["chunk_id"], c["content_hash"]) for c in desired]
+        settings = runtime_config()
+        configured_model, _ = _configured_embedding(settings)
+        compatible_tags = _embedding_tags(settings, configured_model)
         if (
             not force
             and existing_rows
             and [(a, b) for a, b, _ in existing_sig] == target_sig
             and all(m for _, _, m in existing_sig)
+            and (not configured_model or all(m in compatible_tags for _, _, m in existing_sig))
         ):
             return {"ok": True, "item_id": item_id, "chunks": len(desired), "skipped": True}
 
         inputs = [c["embed_input"] for c in desired]
-        vecs, model_name = embed_texts(inputs, scheduled_retry=missing_only)
+        vecs, model_name = embed_texts(inputs, scheduled_retry=missing_only, _settings=settings)
         if not vecs:
             return {"ok": False, "item_id": item_id, "chunks": 0, "error": "no_embedding_provider"}
         if len(vecs) != len(desired) or any(not vec for vec in vecs):
             raise RuntimeError("Embedding response did not match the requested chunks")
 
+        tag = _embedding_tags(settings, model_name)[0]
         now = datetime.now(KST).isoformat(timespec="seconds")
         with conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -3762,7 +3819,7 @@ def _index_item_embeddings(item_id: str, *, force: bool, missing_only: bool) -> 
                     """,
                     (
                         c["chunk_id"], item_id, c["source_kind"], c["section_hint"], c["chunk_index"],
-                        c["text"], c["content_hash"], blob, len(vec), model_name, now,
+                        c["text"], c["content_hash"], blob, len(vec), tag, now,
                     ),
                 )
         return {"ok": True, "item_id": item_id, "chunks": len(desired), "skipped": False, "embed_model": model_name}
@@ -3925,7 +3982,8 @@ def rag_status() -> dict[str, Any]:
             "total_items": total_items,
             "indexed_items": indexed_items,
             "total_chunks": total_chunks,
-            "embed_model": (row["embed_model"] if row and row["embed_model"] else EMBED_MODEL_NAME),
+            "embed_model": (_embedding_display_name(row["embed_model"]) if row and row["embed_model"] else
+                            _configured_embedding(runtime_config())[0] or EMBED_MODEL_NAME),
             "updated_at": (row["last_at"] if row and row["last_at"] else ""),
         }
     finally:
@@ -3996,10 +4054,12 @@ def rag_search(
                     pass
 
         vector_source = f"FROM rag_chunks c JOIN items i ON c.item_id = i.id {where_sql}"
-        q_vecs = []
+        q_vecs, query_tags = [], ()
         if conn.execute(f"SELECT 1 {vector_source} LIMIT 1", params).fetchone():
             try:
-                q_vecs, _ = embed_texts([q], task_type="RETRIEVAL_QUERY")
+                settings = runtime_config()
+                q_vecs, query_model = embed_texts([q], task_type="RETRIEVAL_QUERY", _settings=settings)
+                query_tags = _embedding_tags(settings, query_model)
             except (OSError, RuntimeError, ValueError):
                 pass
         ranked: list[tuple[float, dict[str, Any]]] = []
@@ -4017,7 +4077,8 @@ def rag_search(
                 tuple(params),
             )
             vec_ranked = nlargest(80, ((_cosine_blob_pre_normed(q_arr, row["embedding"]), row)
-                                        for row in crows if row["dim"] == len(q_arr)), key=lambda hit: hit[0])
+                                        for row in crows if row["embed_model"] in query_tags
+                                        and row["dim"] == len(q_arr)), key=lambda hit: hit[0])
 
             for v_rank, (sim, cr) in enumerate(vec_ranked, 1):
                 iid = cr["item_id"]
@@ -4172,7 +4233,7 @@ def rag_ask(
     if hermes is None:
         ans, used_model = llm_chat(
             [{"role": "system", "content": sys_msg}, *_tutor_history_messages(history), {"role": "user", "content": user_msg}],
-            model=DETAIL_MODEL,
+            tier="detail",
             max_tokens=3000,
             temperature=0.2,
         )

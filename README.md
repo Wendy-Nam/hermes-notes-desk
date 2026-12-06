@@ -18,9 +18,15 @@ NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 
 Open `http://127.0.0.1:8767/notes`. An empty library opens **자료 요약실**, where **파일 올리기** uploads a file and **링크 추가** adds a URL. Import and search Markdown or TXT source files without API credentials. To generate study notes, connect an AI model and select **AI 요약 교재도 생성**, or use **만들기 → 템플릿 탭 추가** after import. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
 
-Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. The **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates.
+Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. The **AI 튜터** button in the lower-right corner opens a messenger. Choose **대화** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates.
 
 Use the **대화** (chat) and **검색** (search) tabs at the top of the tutor. The history icon at the top right reopens earlier conversations and their sources. Click the floating tutor button again to close the panel. Conversations follow the signed-in account across devices. **새 대화** starts a separate conversation. Use **노트에 Q&A 저장** to share a particular answer with the note. Include `private-tutor/` under the state directory in server backups. Stop the service before copying the SQLite files.
+
+### Provider settings
+
+Open **설정**, then **연결**, to set the API URL, key and model names for the shared workspace. The same form configures Hermes, embeddings, JEV, Groq transcription, Google Meet sync and Composio. After switching embedding providers or models, click **검색 데이터 갱신** under **검색·동기화** to use vectors for older notes. Indexes created with an OpenAI-compatible endpoint in earlier releases also need one refresh to record the provider address. Fields start with your installation settings. Leaving a key blank keeps it. To change a provider address, enter its new key or explicitly remove the old one. Saved changes apply to new requests and jobs.
+
+On a shared installation, set `NOTES_DESK_SETTINGS_ADMIN_LOGIN` to the operator’s Tailscale login in the server environment or private data-root `.env`. An existing `NOTES_DESK_HERMES_TUTOR_LOGIN` is used when the admin login is unset. **설정**, **AI 튜터** still controls the signed-in user’s preferred provider. Include the private `connection-settings.json` in your state-directory backup. It can contain API keys. If you set a custom `NOTES_DESK_STATE_DIR`, set its container-side path in the Plaud and Meet scheduled jobs as well.
 
 ### Choose a tutor backend
 
@@ -73,7 +79,7 @@ sudo tailscale serve --bg --set-path /notes http://127.0.0.1:8767
 
 Open the printed HTTPS address ending in `/notes`. Tailscale users with access to the address share the same workspace. The library starts empty and stores imported documents and settings in a Docker volume on your server.
 
-For AI summaries, run `cp .env.example notes-desk.env` and configure a provider URL reachable from the container, provider credentials and model names in `notes-desk.env`. Run `docker compose up -d --build` again to apply the settings. Source-only imports work without these settings.
+For AI summaries, copy `.env.example` to `notes-desk.env`, set `NOTES_DESK_SETTINGS_ADMIN_LOGIN` and run `docker compose up -d`. Sign in as that operator and open **설정**, **연결** to enter a provider URL reachable from the container, its key and model names. Source-only imports work without a provider.
 
 ## Install on an existing Hermes Docker host
 

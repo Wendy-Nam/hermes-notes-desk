@@ -63,7 +63,7 @@ def _describe_page_image(png_path: Path, page_num: int, text_hint: str = "") -> 
                     ],
                 }
             ],
-            model=ne.VISION_MODEL,
+            tier="vision",
             max_tokens=1000,
             temperature=0.1,
             timeout=90,
@@ -234,8 +234,7 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
             check=True, capture_output=True, timeout=300,
         )
         from scripts.plaud_sync import transcribe_file
-        key = ne.get_groq_key()
-        transcript, _segs = transcribe_file(audio_out, key)
+        transcript, _segs = transcribe_file(audio_out)
         return title, transcript, {"source_type": "youtube", "duration": dur_str, "method": "whisper"}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

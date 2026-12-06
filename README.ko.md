@@ -24,6 +24,12 @@ NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 
 튜터 상단의 **대화**와 **검색** 탭으로 질문과 노트 검색을 오갈 수 있습니다. 오른쪽 위의 시계 아이콘을 누르면 이전 대화를 열고 이어서 질문할 수 있습니다. 패널을 닫으려면 하단의 튜터 버튼을 다시 누르세요. 같은 계정으로 접속하면 다른 기기에서도 대화와 답변 근거를 볼 수 있습니다. **새 대화**를 누르면 별도의 대화를 시작합니다. 노트에 공유할 답변은 **노트에 Q&A 저장**으로 따로 남기세요. 서버를 옮길 때는 상태 디렉터리의 `private-tutor/`도 백업하세요. SQLite 파일을 복사할 때는 서비스를 먼저 중지하세요.
 
+### 제공자 연결 설정
+
+**설정**에서 **연결**을 열면 일반 모델 API와 Hermes의 주소, API 키, 모델명을 변경할 수 있습니다. 검색 임베딩, JEV, Groq 전사, Google Meet 수집 및 Composio 연결도 여기서 설정합니다. 임베딩 제공자나 모델을 변경한 뒤 기존 노트까지 벡터 검색하려면 **검색·동기화**에서 **검색 데이터 갱신**을 누르세요. 이전 버전의 호환 API로 만든 색인도 한 번 갱신하면 제공자 주소와 연결됩니다. 처음에는 서버의 설치 설정이 적용됩니다. 키 입력칸을 비워 두면 현재 키를 유지합니다. 주소를 바꿀 때는 새 주소에 사용할 키를 입력하거나 기존 키 제거를 선택하세요. 저장한 값은 다음 요청과 작업부터 적용됩니다.
+
+공유 서버에서는 환경변수나 데이터 루트의 비공개 `.env`에 `NOTES_DESK_SETTINGS_ADMIN_LOGIN`을 운영자의 Tailscale 로그인으로 설정하세요. 이 값이 비어 있으면 기존 `NOTES_DESK_HERMES_TUTOR_LOGIN`을 사용합니다. **설정**의 **AI 튜터**에서는 사용자별로 선호하는 제공자를 고릅니다. 상태 디렉터리의 `connection-settings.json`에는 API 키가 포함될 수 있으므로 비공개로 백업하세요. `NOTES_DESK_STATE_DIR`을 변경한 설치에서는 PLAUD와 Meet 예약 작업에도 같은 디렉터리의 컨테이너 경로를 지정하세요.
+
 ### AI 튜터 연결 방식
 
 기본값 `NOTES_DESK_TUTOR_BACKEND=model`은 앱에 설정한 모델 API를 사용합니다. 현재 노트의 튜터 이름과 말투는 `persona.example.yaml`을 복사한 `persona.local.yaml`에서 설정하세요. 해당 파일은 `NOTES_DESK_CONFIG_DIR`에 두며 Compose에서는 `/data/config`입니다.
@@ -78,7 +84,7 @@ sudo tailscale serve --bg --set-path /notes http://127.0.0.1:8767
 
 출력된 HTTPS 주소의 `/notes`를 엽니다. 이 주소에 접근할 수 있는 Tailscale 사용자는 같은 작업공간을 사용합니다. 처음에는 자료 목록이 비어 있고, 가져온 자료와 설정은 서버의 Docker 볼륨에 저장됩니다.
 
-AI 요약을 사용하려면 `cp .env.example notes-desk.env`를 실행한 뒤, `notes-desk.env`에 컨테이너에서 접속할 수 있는 `LLM_BASE_URL`, 제공자 인증 정보, 실제 모델 이름을 입력하세요. `docker compose up -d --build`를 다시 실행하면 Compose에 설정이 반영됩니다. 원문 가져오기는 이 설정 없이 시작할 수 있습니다.
+AI 요약을 사용하려면 `.env.example`을 `notes-desk.env`로 복사하고 `NOTES_DESK_SETTINGS_ADMIN_LOGIN`을 지정한 뒤 `docker compose up -d`를 실행하세요. 해당 계정으로 **설정**의 **연결**을 열고 컨테이너에서 접근할 수 있는 모델 API 주소, 키, 모델명을 입력하세요. 원문 가져오기는 제공자를 연결하기 전에도 사용할 수 있습니다.
 
 ## 기존 Hermes Docker 호스트에 설치
 

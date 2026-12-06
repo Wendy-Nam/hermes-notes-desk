@@ -61,6 +61,7 @@ os.environ["NOTES_DESK_DATA_DIR"] = str(DATA_DIR)
 os.environ.setdefault("NOTES_DESK_APP_DIR", str(HERE))
 
 import doc_ingest  # noqa: E402
+import connection_settings  # noqa: E402
 import poster_design  # noqa: E402
 import notes_engine as ne  # noqa: E402
 from tutor_sessions import TutorSessionError, TutorSessions  # noqa: E402
@@ -96,6 +97,10 @@ def _call_engine(func, *args, **kwargs) -> Any:
         value = os.environ.get(key)
         if value:
             env[key] = str(_container_path(Path(value)))
+    if func is connection_settings.service_settings:
+        for key in ("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "NOTES_DESK_HERMES_TUTOR_LOGIN"):
+            if key in os.environ:
+                env[key] = os.environ[key]
     env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
     proc = subprocess.run(
         ["docker", "exec", "-i", "-u", "hermes", *env_args, CONTAINER_NAME, "python3", "-c", script],
@@ -211,6 +216,24 @@ class NotesHandler(BaseHTTPRequestHandler):
             )
         return self.send_json(200, {"ok": True, **result})
 
+    def connection_settings(self, *, write: bool = False) -> None:
+        login = self.who()
+        local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+        payload = None
+        if write:
+            if self.headers.get_content_type() != "application/json":
+                return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
+            try:
+                payload = self.read_json_body(limit=128 * 1024)
+            except (UnicodeError, ValueError):
+                return self.send_json(400, {"ok": False, "error": "연결 설정 요청 형식을 확인해 주세요."})
+        try:
+            status, result = _call_engine(connection_settings.service_settings, login, local_admin, payload=payload, write=write)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.log_message("Connection settings unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "연결 설정을 열지 못했습니다. 잠시 후 다시 시도해 주세요."})
+        return self.send_json(status, result)
+
     def tutor_result(self, operation, *, status: int = 200) -> None:
         try:
             result = operation()
@@ -227,6 +250,8 @@ class NotesHandler(BaseHTTPRequestHandler):
 
     def tutor_backend(self, owner: str, config: dict) -> str:
         default = config.get("NOTES_DESK_TUTOR_BACKEND", "model").strip().lower()
+        if default == "hermes" and not self.hermes_login_matches(config):
+            default = "model"
         return TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db").backend(owner, default)
 
     def hermes_login_matches(self, config: dict) -> bool:
@@ -235,7 +260,7 @@ class NotesHandler(BaseHTTPRequestHandler):
 
     def tutor_preferences(self, body: dict | None = None) -> dict:
         owner = self.tutor_owner()
-        config = {**ne.load_env_map(), **os.environ}
+        config = ne.runtime_config()
         profile = {"available": False, "name": "Hermes"}
         if self.hermes_login_matches(config):
             try:
@@ -258,7 +283,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "display_name": profile["name"] if backend == "hermes" and profile["available"] else "AI 튜터"}
 
     def tutor_hermes_context(self, *, owner: str, session_id: str, request_id: str) -> dict[str, str] | None:
-        config = {**ne.load_env_map(), **os.environ}
+        config = ne.runtime_config()
         backend = self.tutor_backend(owner, config)
         if backend == "model":
             return None
@@ -442,6 +467,9 @@ class NotesHandler(BaseHTTPRequestHandler):
         if path == "/api/settings/tutor":
             return self.tutor_result(self.tutor_preferences)
 
+        if path == "/api/settings/connections":
+            return self.connection_settings()
+
         tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
         if tutor_route and not tutor_route[2]:
             return self.tutor_result(lambda: self.tutor_get(tutor_route[1]))
@@ -537,6 +565,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         path, _ = self.norm_path()
+        if path == "/api/settings/connections":
+            return self.connection_settings(write=True)
         try:
             body = self.read_json_body()
         except Exception as e:

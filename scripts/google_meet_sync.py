@@ -691,7 +691,7 @@ def main(argv=None):
         return int(bool(stats["conflict"]))
 
     home = Path(os.environ.get("HERMES_HOME") or ne.DATA_DIR)
-    config = {**ne.load_env_map(), **os.environ}
+    config = ne.runtime_config()
     args.provider = args.provider or config.get("NOTES_DESK_GOOGLE_MEET_PROVIDER") or "auto"
     args.source = args.source or config.get("NOTES_DESK_GOOGLE_MEET_SOURCE") or "auto"
     if args.provider not in ("auto", "google", "composio") or args.source not in ("auto", "meet", "drive"):

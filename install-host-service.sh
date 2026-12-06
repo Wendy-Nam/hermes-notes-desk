@@ -63,7 +63,7 @@ STATE_DIR="${NOTES_DESK_STATE_DIR:-$DATA_DIR/state/notes-desk}"
 
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
-  diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
+  connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
   assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
   persona.example.yaml requirements.txt scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py server.py
   skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py
@@ -74,7 +74,7 @@ if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then
       fail "Release file missing or not a regular file: $file."
   done
 else
-  [[ -f $APP_DIR/server.py && -f $APP_DIR/index.html && -f $APP_DIR/notes_engine.py && -f $APP_DIR/tutor_sessions.py && -f $APP_DIR/hermes_tutor.py && -f $APP_DIR/mermaid_design.py && -f $APP_DIR/poster_design.py && -f $APP_DIR/templates.yaml ]] ||
+  [[ -f $APP_DIR/server.py && -f $APP_DIR/connection_settings.py && -f $APP_DIR/index.html && -f $APP_DIR/notes_engine.py && -f $APP_DIR/tutor_sessions.py && -f $APP_DIR/hermes_tutor.py && -f $APP_DIR/mermaid_design.py && -f $APP_DIR/poster_design.py && -f $APP_DIR/templates.yaml ]] ||
     fail "The shared app directory is missing Notes Desk application files."
 fi
 

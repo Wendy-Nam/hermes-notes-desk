@@ -715,6 +715,15 @@
   .tutor-connection-field { margin-top: 1.25rem; max-width: 26rem; }
   .tutor-connection-field select { width: 100%; }
   .tutor-connection-field p { margin-block: .4rem 0; color: var(--muted); font-size: var(--text-sm); }
+  .connection-group { margin: 0 0 10px; border: 1px solid var(--rule); border-radius: 10px; }
+  .connection-group summary {
+    padding: 10px 12px; cursor: pointer; color: var(--ink-strong); font-size: var(--text-sm); font-weight: 650;
+  }
+  .connection-group[open] > summary { border-bottom: 1px solid var(--rule); }
+  .connection-fields { padding: 14px 12px 0; }
+  .connection-key-status { margin: 6px 0; color: var(--muted); font-size: var(--text-sm); }
+  .connection-clear .connection-clear-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+  .connection-clear input { width: auto; accent-color: var(--accent); }
 
   .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .settings-pane-heading button[hidden] { display: none; }
@@ -4419,6 +4428,7 @@ const settingsSections = {
   corrections: {label: "발음 교정", fields: {wrong: "잘못 인식되는 표현", right: "바른 표기"}},
   templates: {label: "템플릿"},
   tutor: {label: "AI 튜터"},
+  connections: {label: "연결"},
   search: {label: "검색·동기화"},
 };
 let activeSettings = "terms";
@@ -4456,10 +4466,10 @@ async function settingsJson(url, opts = {}) {
   }
 }
 
-function openSettings() {
+function openSettings(section = activeSettings) {
   const modal = document.getElementById("settingsModal");
   if (!modal.open) modal.showModal();
-  return showSettingsSection(activeSettings);
+  return showSettingsSection(Object.hasOwn(settingsSections, section) ? section : activeSettings);
 }
 
 function settingsMessage(message, error = false, status = document.getElementById("settingsStatus")) {
@@ -4484,6 +4494,11 @@ async function showSettingsSection(section) {
     if (section === "tutor") {
       const profile = await settingsJson("/api/settings/tutor");
       if (request === settingsLoad) renderTutorSettings(card, profile);
+      return;
+    }
+    if (section === "connections") {
+      const connections = await settingsJson("/api/settings/connections");
+      if (request === settingsLoad) renderConnectionSettings(card, connections);
       return;
     }
     if (section === "templates") {
@@ -4517,7 +4532,10 @@ document.getElementById("settingsNavigation").addEventListener("click", event =>
 
 function renderTutorSettings(card, profile) {
   card.innerHTML = `
-    <div class="settings-pane-heading"><h3>AI 튜터</h3></div>
+    <div class="settings-pane-heading">
+      <h3>AI 튜터</h3>
+      <button type="button" class="btn btn-sm" id="tutorConnectionsBtn">연결 설정</button>
+    </div>
     <div class="field tutor-connection-field">
       <label for="tutorBackend">답변을 생성할 서비스</label>
       <select id="tutorBackend">
@@ -4531,6 +4549,7 @@ function renderTutorSettings(card, profile) {
     </div>`;
   const select = card.querySelector("#tutorBackend");
   const status = card.querySelector("#tutorSettingsStatus");
+  card.querySelector("#tutorConnectionsBtn").onclick = () => showSettingsSection("connections");
   select.value = profile.backend;
   select.onchange = async () => {
     select.disabled = true;
@@ -4539,7 +4558,9 @@ function renderTutorSettings(card, profile) {
       const saved = await settingsJson("/api/settings/tutor", {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({backend: select.value})});
       ++tutorProfileRevision;
-      document.getElementById("chatTitle").textContent = saved.display_name;
+      const title = document.getElementById("chatTitle");
+      title.textContent = saved.display_name;
+      title.title = saved.display_name;
       profile = saved;
       settingsMessage("저장했습니다.", false, status);
     } catch (error) {
@@ -4550,6 +4571,185 @@ function renderTutorSettings(card, profile) {
     }
   };
 }
+
+const connectionGroups = [
+  {key: "model", title: "일반 모델 API", fields: [
+    ["LLM_BASE_URL", "모델 API 주소", "url", "https://api.example.com/v1"],
+    ["LLM_API_KEY", "모델 API 키", "secret"],
+    ["NOTES_DESK_FAST_MODEL", "튜터·빠른 답변 모델"],
+    ["NOTES_DESK_DETAIL_MODEL", "상세 정리 모델"],
+    ["NOTES_DESK_DEEP_MODEL", "심층 분석 모델"],
+    ["NOTES_DESK_VISION_MODEL", "이미지 이해 모델"],
+    ["NOTES_DESK_IMAGE_MODEL", "포스터 생성 모델"],
+  ]},
+  {key: "hermes", title: "Hermes", hint: "개인 기억을 사용할 계정은 서버의 NOTES_DESK_HERMES_TUTOR_LOGIN에 지정하세요.", fields: [
+    ["NOTES_DESK_HERMES_BASE_URL", "Hermes API 주소", "url", "https://hermes.example.com/v1"],
+    ["NOTES_DESK_HERMES_API_KEY", "Hermes API 키", "secret"],
+    ["NOTES_DESK_HERMES_MODEL", "Hermes 모델", "text", "hermes-agent"],
+    ["NOTES_DESK_HERMES_DISPLAY_NAME", "튜터 표시 이름"],
+  ]},
+  {key: "embedding", title: "검색 임베딩", fields: [
+    ["GEMINI_API_KEY", "Gemini API 키", "secret"],
+    ["NOTES_DESK_EMBED_MODEL", "Gemini 임베딩 모델"],
+    ["OPENAI_EMBEDDING_MODEL", "일반 모델 API의 임베딩 모델"],
+  ]},
+  {key: "sync", title: "검색·동기화", fields: [
+    ["NOTES_DESK_JEV", "JEV 추천·검색 보정", "choice", [["0", "사용 안 함"], ["1", "사용"]]],
+    ["NOTES_DESK_GOOGLE_MEET_PROVIDER", "Google Meet 연결", "choice", [["auto", "자동"], ["google", "Google Workspace"], ["composio", "Composio"]]],
+    ["NOTES_DESK_GOOGLE_MEET_SOURCE", "Google Meet 수집 경로", "choice", [["auto", "자동"], ["meet", "Meet API"], ["drive", "Drive"]]],
+    ["NOTES_DESK_GOOGLE_MEET_DAYS", "조회 기간 (일)", "number", [1, 3650]],
+    ["NOTES_DESK_GOOGLE_MEET_LIMIT", "실행당 가져올 문서 수", "number", [1, 2000]],
+  ]},
+  {key: "composio", title: "Composio API 직접 연결", hint: "Google Meet 동기화에서 Hermes MCP 없이 Composio API를 사용할 때 입력하세요.", fields: [
+    ["COMPOSIO_API_KEY", "Composio API 키", "secret"],
+    ["NOTES_DESK_COMPOSIO_MEET_ACCOUNT_ID", "Meet 연결 계정 ID"],
+    ["NOTES_DESK_COMPOSIO_DRIVE_ACCOUNT_ID", "Drive 연결 계정 ID"],
+    ["NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID", "Docs 연결 계정 ID"],
+    ["NOTES_DESK_COMPOSIO_USER_ID", "Composio 사용자 ID"],
+  ]},
+  {key: "transcription", title: "음성 전사", fields: [
+    ["GROQ_API_KEY", "Groq API 키", "secret"],
+    ["PLAUD_GROQ_MODEL", "Groq 전사 모델"],
+    ["PLAUD_GROQ_FALLBACK_MODEL", "Groq 예비 전사 모델"],
+    ["PLAUD_LANG", "전사 언어 코드", "text", "ko"],
+  ]},
+];
+const optionalConnectionFields = new Set([
+  "OPENAI_EMBEDDING_MODEL", "NOTES_DESK_HERMES_DISPLAY_NAME", "PLAUD_LANG",
+  "NOTES_DESK_COMPOSIO_MEET_ACCOUNT_ID", "NOTES_DESK_COMPOSIO_DRIVE_ACCOUNT_ID",
+  "NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID", "NOTES_DESK_COMPOSIO_USER_ID",
+]);
+const connectionKeyEndpoints = {LLM_API_KEY: "LLM_BASE_URL", NOTES_DESK_HERMES_API_KEY: "NOTES_DESK_HERMES_BASE_URL"};
+
+function connectionFieldMarkup([key, label, type = "text", options = ""], data) {
+  const id = `connection-${key}`;
+  const value = data.values?.[key] ?? "";
+  if (type === "choice") {
+    return `<div class="field">
+      <label for="${id}">${label}</label>
+      <select id="${id}" name="${key}">${options.map(([code, name]) =>
+        `<option value="${code}" ${value === code ? "selected" : ""}>${name}</option>`).join("")}</select>
+    </div>`;
+  }
+  if (type !== "secret") {
+    const constraint = type === "number" ? ` min="${options[0]}" max="${options[1]}" step="1" inputmode="numeric"` : "";
+    return `<div class="field ${type === "url" ? "wide" : ""}">
+      <label for="${id}">${label}</label>
+      <input id="${id}" name="${key}" type="${type}" value="${escapeHtml(value)}"
+             placeholder="${typeof options === "string" ? options : ""}" spellcheck="false" autocomplete="off"
+             ${optionalConnectionFields.has(key) ? "" : "required"}${constraint} />
+    </div>`;
+  }
+  const configured = Boolean(data.configured?.[key]);
+  const pairedEndpoint = Object.hasOwn(connectionKeyEndpoints, key);
+  return `<div class="field wide">
+    <label for="${id}">${label}</label>
+    <input id="${id}" name="${key}" type="password" autocomplete="new-password" spellcheck="false"
+           aria-describedby="${id}-status" data-connection-secret placeholder="${configured ? "새 키를 입력해 교체" : "API 키 입력"}" />
+    <p class="connection-key-status" id="${id}-status">${configured ? "설정됨 · 비워 두면 현재 키를 유지합니다." : "미설정"}
+      ${configured && pairedEndpoint ? "주소를 바꿀 때는 현재 키도 교체하거나 제거하세요." : ""}</p>
+    ${configured ? `<div class="connection-clear"><label class="connection-clear-label">
+      <input type="checkbox" data-connection-clear="${key}" />저장 시 ${label} 제거</label></div>` : ""}
+  </div>`;
+}
+
+function renderConnectionSettings(card, data) {
+  const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
+  card.innerHTML = `
+    <div class="settings-pane-heading"><h3>연결</h3></div>
+    <form class="settings-editor" id="connectionSettingsForm" autocomplete="off">
+      <div class="field">
+        <label for="connectionTutorBackend">AI 튜터 기본 제공자</label>
+        <select id="connectionTutorBackend" name="NOTES_DESK_TUTOR_BACKEND">
+          <option value="model">일반 모델 API</option>
+          <option value="hermes">Hermes</option>
+        </select>
+      </div>
+      ${connectionGroups.map(({key, title, hint, fields}) => `<details class="connection-group" data-connection-group="${key}" ${key === defaultBackend ? "open" : ""}>
+        <summary>${title}</summary>
+        ${hint ? `<p class="form-note">${hint}</p>` : ""}
+        <div class="settings-editor-grid connection-fields">${fields.map(field => connectionFieldMarkup(field, data)).join("")}</div>
+      </details>`).join("")}
+      <div class="settings-footer">
+        ${settingsStatusMarkup}
+        <button type="submit" class="btn btn-primary btn-sm">연결 설정 저장</button>
+      </div>
+    </form>`;
+  const form = card.querySelector("#connectionSettingsForm");
+  const backend = form.elements.NOTES_DESK_TUTOR_BACKEND;
+  backend.value = defaultBackend;
+  backend.addEventListener("change", () => {
+    form.querySelector(`[data-connection-group="${backend.value}"]`).open = true;
+  });
+  for (const clear of form.querySelectorAll("[data-connection-clear]")) {
+    clear.addEventListener("change", () => {
+      const input = form.elements[clear.dataset.connectionClear];
+      input.disabled = clear.checked;
+      if (clear.checked) input.value = "";
+    });
+  }
+  form.addEventListener("invalid", event => {
+    const group = event.target.closest("details");
+    if (group) group.open = true;
+  }, true);
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    saveConnectionSettings(form, data);
+  });
+}
+
+async function saveConnectionSettings(form, data) {
+  if (form.dataset.saving) return;
+  const revision = settingsLoad;
+  const status = form.querySelector("#settingsStatus");
+  const values = {};
+  const clear = [...form.querySelectorAll("[data-connection-clear]:checked")].map(input => input.dataset.connectionClear);
+  for (const input of form.querySelectorAll("[name]")) {
+    const value = input.value.trim();
+    if (input.hasAttribute("data-connection-secret")) {
+      if (!value) continue;
+      values[input.name] = value;
+      const endpoint = connectionKeyEndpoints[input.name];
+      if (endpoint) values[endpoint] = form.elements[endpoint].value.trim();
+    } else if (value !== String(data.values?.[input.name] ?? "")) {
+      if (!value && optionalConnectionFields.has(input.name)) clear.push(input.name);
+      else values[input.name] = value;
+    }
+  }
+  if (!Object.keys(values).length && !clear.length) {
+    settingsMessage("변경 사항이 없습니다.", false, status);
+    return;
+  }
+  const controls = [...form.elements].map(control => [control, control.disabled]);
+  form.dataset.saving = "true";
+  controls.forEach(([control]) => { control.disabled = true; });
+  settingsMessage("저장 중…", false, status);
+  try {
+    const saved = await settingsJson("/api/settings/connections", {
+      method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({values, clear}),
+    });
+    if (revision !== settingsLoad || !form.isConnected) return;
+    const opened = [...form.querySelectorAll("details[open]")].map(group => group.dataset.connectionGroup);
+    const card = form.parentElement;
+    renderConnectionSettings(card, saved);
+    for (const group of card.querySelectorAll("[data-connection-group]")) {
+      if (opened.includes(group.dataset.connectionGroup)) group.open = true;
+    }
+    settingsMessage("연결 설정을 저장했습니다.");
+    card.querySelector('button[type="submit"]').focus({preventScroll: true});
+    if (state.chatOpen) refreshTutorIdentity();
+  } catch (error) {
+    if (revision === settingsLoad && form.isConnected) settingsMessage(error.message, true, status);
+  } finally {
+    delete form.dataset.saving;
+    controls.forEach(([control, disabled]) => { control.disabled = disabled; });
+  }
+}
+
+document.getElementById("settingsModal").addEventListener("close", event => {
+  if (event.currentTarget.open) return;
+  for (const input of event.currentTarget.querySelectorAll("[data-connection-secret]")) input.value = "";
+});
 
 function glossaryRows() {
   return state.glossary.settings?.[activeSettings] || [];
@@ -5178,7 +5378,7 @@ function escapeHtml(s) {
   if (!id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
   const workspace = switchNav(selectedNav, id, params.get("view"), !id && (!nav || selectedNav === "study"));
   if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
-  if (nav === "settings") openSettings();
+  if (nav === "settings") openSettings(params.get("section") || activeSettings);
   try {
     const { templates } = await settingsJson("/api/templates");
     state.templates = templates;
