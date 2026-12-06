@@ -232,7 +232,6 @@
   }
   .view-tabs::-webkit-scrollbar { display: none; }
   .view-tab-control { display: inline-flex; align-items: center; height: 100%; flex-shrink: 0; }
-  .view-tab-control.first-protected { margin-inline-start: auto; }
   .view-tab-control .view-tab-more { display: none; }
   @media (pointer: coarse), (max-width: 920px) {
     .view-tab-control .view-tab-more { display: inline-flex; width: 36px; height: 32px; margin-left: 3px; }
@@ -1014,7 +1013,6 @@
   }
   @media (min-width: 921px) {
     .viewbar { column-gap: clamp(24px, 2.25vw, 34px); }
-    .view-tabs > .first-protected { margin-inline-start: 0; }
     .view-tabs > .view-tab-control:first-child { margin-inline-start: auto; }
     .reader-wrap { padding-block-start: 36px; }
   }
@@ -2237,6 +2235,7 @@ function viewLabel(key) {
   const [, base, level] = key.match(/^(.*)__(beginner|deep)$/) || [];
   if (state.detail?.meta?.kind === "study") {
     if (key === "raw") return state.detail.meta.source_method === "gemini_video" ? "시청 노트" : "원본";
+    if (key === "video_summary") return "영상 요약";
     if (key === "executive") return "핵심 요약";
     if (key === "study_guide" || base === "study_guide") return `교재 (${VIEW_LEVELS[level || "standard"]})`;
   }
@@ -2261,7 +2260,7 @@ function viewExists(detail, key) {
 
 function defaultViewKey(detail, preferred = "") {
   const { recommended_template, category } = detail.meta || {};
-  return [preferred, "detailed", "brief", recommended_template, category, "study_guide", ...Object.keys(detail.views || {}), "refined"]
+  return [preferred, "video_summary", "detailed", "brief", recommended_template, category, "study_guide", ...Object.keys(detail.views || {}), "refined"]
     .find(key => key && viewExists(detail, key)) || (isExternalMeeting(detail) ? "" : "raw");
 }
 

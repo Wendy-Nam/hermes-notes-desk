@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import concurrent.futures
 import hashlib
 import html as _html
 import http.client
@@ -305,7 +306,7 @@ def extract_pdf(file_path: Path, item_id: str, *, vision_cap: int = 12, preview_
         try:
             subprocess.run(
                 [
-                    "pdftoppm", "-png", "-r", "130",
+                    "pdftoppm", "-png", "-r", "110",
                     "-f", "1", "-l", str(max_render),
                     str(file_path), str(pages_dir / "page"),
                 ],
@@ -315,18 +316,32 @@ def extract_pdf(file_path: Path, item_id: str, *, vision_cap: int = 12, preview_
             pass
 
     rendered = sorted(pages_dir.glob("page*.png"))
-    vision_used = 0
+    vision_targets = [
+        idx for idx in range(1, total_pages + 1)
+        if len(page_texts[idx - 1]) < 180 and idx <= len(rendered)
+    ][:max(0, vision_cap)]
+    vision_notes: dict[int, str] = {}
+    if vision_targets:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(vision_targets))) as pool:
+            future_map = {
+                pool.submit(_describe_page_image, rendered[idx - 1], idx, page_texts[idx - 1]): idx
+                for idx in vision_targets
+            }
+            for fut in concurrent.futures.as_completed(future_map):
+                idx = future_map[fut]
+                try:
+                    desc = fut.result()
+                except Exception:
+                    desc = ""
+                if desc:
+                    vision_notes[idx] = desc
+
+    vision_used = len(vision_notes)
     enriched_blocks: list[str] = []
     for idx in range(1, total_pages + 1):
         txt = page_texts[idx - 1]
-        vision_note = ""
-        # Hybrid vision pass for low-text / slide-heavy pages
-        if len(txt) < 180 and vision_used < vision_cap and idx <= len(rendered):
-            png = rendered[idx - 1]
-            vdesc = _describe_page_image(png, idx, txt)
-            if vdesc:
-                vision_note = f"\n[슬라이드/도표 시각 해설]\n{vdesc}"
-                vision_used += 1
+        vdesc = vision_notes.get(idx, "")
+        vision_note = f"\n[슬라이드/도표 시각 해설]\n{vdesc}" if vdesc else ""
         block = f"## [p.{idx}]\n{txt}{vision_note}".strip()
         enriched_blocks.append(block)
 
@@ -583,7 +598,7 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
             pass
 
         if not transcribe_audio:
-            raise ValueError("가져올 공개 자막이 없습니다. 자막 파일을 올리거나 AI 요약 교재 생성을 선택해 주세요.")
+            raise ValueError("가져올 공개 자막이 없습니다. ‘Gemini 시청 노트’ 버튼을 누르거나 AI 요약 생성을 선택해 주세요.")
         config = ne.runtime_config()
         try:
             analyzed_title, notes, model = _gemini_youtube(watch_url, config.get("GEMINI_API_KEY", "").strip(), duration_seconds=dur_s)
@@ -877,7 +892,7 @@ def ingest_url(
     title: str = "",
     series: str = "",
     difficulty: str = "standard",
-    templates: tuple[str, ...] = ("study_guide", "executive"),
+    templates: tuple[str, ...] | None = None,
     analyze_video: bool | None = None,
 ) -> dict[str, Any]:
     u = url.strip(" ")
@@ -885,15 +900,17 @@ def ingest_url(
     ne.ensure_dirs()
     digest = hashlib.sha1(u.encode()).hexdigest()[:8]
     item_id = f"study_{digest}"
+    is_youtube = host in _YOUTUBE_HOMES
+    selected_templates = (("video_summary",) if is_youtube else ("study_guide", "executive")) if templates is None else templates
 
-    if host in _YOUTUBE_HOMES:
+    if is_youtube:
         if analyze_video is True:
             watch_url = _youtube_watch(u)
             key = ne.runtime_config().get("GEMINI_API_KEY", "").strip()
             detected_title, raw_text, model = _gemini_youtube(watch_url, key)
             extra = {"source_type": "youtube", "method": "gemini_video", "model": model}
         else:
-            use_video_analysis = bool(templates) if analyze_video is None else analyze_video
+            use_video_analysis = bool(selected_templates) if analyze_video is None else analyze_video
             detected_title, raw_text, extra = extract_youtube(u, transcribe_audio=use_video_analysis)
     elif host in _GITHUB_HOMES and _github_repo(parsed):
         detected_title, raw_text, extra = extract_github(u)
@@ -907,7 +924,7 @@ def ingest_url(
         source_ref=u,
         series=series,
         difficulty=difficulty,
-        templates=templates,
+        templates=selected_templates,
         extra=extra,
     )
 
@@ -976,6 +993,21 @@ def _finalize_study_item(
     if settings and not settings.get("LLM_API_KEY") and settings.get("LLM_BASE_URL", ne.LLM_BASE).rstrip("/") == ne.LLM_BASE:
         pending.extend(templates)
         warning = "영상 자료를 저장했습니다. 교재를 만들려면 설정에서 일반 모델 API를 연결해 주세요."
+    elif len(templates) > 1:
+        def _gen(tpl_key: str):
+            return ne.generate_view(item_id, tpl_key, difficulty=difficulty)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(2, len(templates))) as pool:
+            futures = [(tpl_key, pool.submit(_gen, tpl_key)) for tpl_key in templates]
+            for tpl_key, fut in futures:
+                try:
+                    res = fut.result()
+                    generated.append(res["view_key"])
+                except (OSError, RuntimeError, ValueError, KeyError):
+                    if not youtube:
+                        raise
+                    pending.append(tpl_key)
+                    warning = "영상 자료를 저장했습니다. 만들지 못한 교재는 일반 모델 연결을 확인한 뒤 다시 생성해 주세요."
     else:
         for tpl_key in templates:
             try:

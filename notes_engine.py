@@ -603,7 +603,7 @@ def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
     rec = str(meta.get("recorded_at") or meta.get("updated_at") or "")[:10] or datetime.now(KST).strftime("%Y-%m-%d")
     snippets: list[str] = [f"제목: {title} | 분류: {cat} | 날짜: {rec}"]
     google_meet = _is_google_meet(meta)
-    summary = _existing_view(d, ("brief",) if google_meet else (cat, "study_guide", "detailed", "executive"))
+    summary = _existing_view(d, ("brief",) if google_meet else (cat, "video_summary", "study_guide", "detailed", "executive"))
     if summary:
         snippets.append("[요약 노트]\n" + summary.read_text(encoding="utf-8", errors="ignore")[:3500])
     for fn in (("refined.md",) if google_meet else ("refined.md", "raw.txt")):
@@ -3419,7 +3419,7 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
     google_meet = _is_google_meet(meta)
     if view_key and (not _valid_view_key(view_key) or _legacy_summary_view(view_key)):
         raise ValueError("PDF로 내보낼 보기 이름이 올바르지 않습니다.")
-    summary = _existing_view(directory, (view_key,) if view_key else ("detailed", "study_guide", meta.get("category"), "executive", "brief"))
+    summary = _existing_view(directory, (view_key,) if view_key else ("detailed", "video_summary", "study_guide", meta.get("category"), "executive", "brief"))
     chosen_key = view_key or (summary.stem if summary else None)
     source = {
         "raw": directory / ("refined.md" if google_meet else "raw.txt"),
@@ -3568,7 +3568,7 @@ def ask_tutor(
 
     google_meet = _is_google_meet(meta)
     selected_key = "refined" if google_meet and view_key == "raw" else view_key
-    summary = _existing_view(d, ("brief",) if google_meet else (meta.get("category"), "study_guide", "detailed"))
+    summary = _existing_view(d, ("brief",) if google_meet else (meta.get("category"), "video_summary", "study_guide", "detailed"))
     keys = [selected_key, summary.stem if summary else None]
     if selected_key not in ("raw", "refined"):
         keys.append("refined" if _read_transcript(d / "refined.md").strip() or google_meet else "raw")
@@ -3665,7 +3665,7 @@ def pin_qa(item_id: str, question: str, answer: str, quote: str = "") -> dict[st
     qa_p.write_text(json.dumps(qas, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # Sync back to Obsidian md file
-    summary = _existing_view(d, ("detailed", "study_guide", meta.get("category")))
+    summary = _existing_view(d, ("detailed", "video_summary", "study_guide", meta.get("category")))
     primary_md = summary.read_text(encoding="utf-8", errors="ignore") if summary else ""
     if primary_md:
         _sync_obsidian_note(item_id, meta, primary_md, qas)
@@ -4117,7 +4117,7 @@ def _chunk_document_for_rag(item_id: str) -> list[dict[str, Any]]:
             })
 
     google_meet = _is_google_meet(meta)
-    summary = _existing_view(d, ("brief",) if google_meet else (cat, "study_guide", "detailed", "executive"))
+    summary = _existing_view(d, ("brief",) if google_meet else (cat, "video_summary", "study_guide", "detailed", "executive"))
     if summary:
         _add_source(f"view:{summary.stem}", summary.read_text(encoding="utf-8", errors="ignore"))
 

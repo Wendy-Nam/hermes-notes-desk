@@ -119,12 +119,21 @@ def _call_engine(func, *args, **kwargs) -> Any:
         return func(*args, **kwargs)
 
     payload = json.dumps([args, kwargs], ensure_ascii=False)
-    script = (
-        f"import sys, json; sys.path.insert(0, {str(CONTAINER_APP_DIR)!r}); "
-        f"from {func.__module__} import {func.__name__}; "
-        "args, kwargs = json.load(sys.stdin); "
-        f"print(json.dumps({func.__name__}(*args, **kwargs), ensure_ascii=False))"
-    )
+    script = "\n".join((
+        "import sys, json",
+        f"sys.path.insert(0, {str(CONTAINER_APP_DIR)!r})",
+        "import notes_engine as ne",
+        f"from {func.__module__} import {func.__name__}",
+        "args, kwargs = json.load(sys.stdin)",
+        "try:",
+        f"    print(json.dumps({func.__name__}(*args, **kwargs), ensure_ascii=False))",
+        "except ValueError as e:",
+        "    print('__NOTES_VALUE_ERROR__:' + str(e), file=sys.stderr)",
+        "    sys.exit(2)",
+        "except ne.VisualImageError as e:",
+        "    print('__NOTES_RUNTIME_ERROR__:' + str(e), file=sys.stderr)",
+        "    sys.exit(2)",
+    ))
     env = {
         "NOTES_DESK_DATA_DIR": str(CONTAINER_DATA_DIR),
         "NOTES_DESK_APP_DIR": str(CONTAINER_APP_DIR),
@@ -143,7 +152,13 @@ def _call_engine(func, *args, **kwargs) -> Any:
         input=payload, text=True, capture_output=True, timeout=7200 if func is doc_ingest.ingest_audio else 600,
     )
     if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or f"docker exec rc={proc.returncode}")
+        err = proc.stderr.strip() or proc.stdout.strip() or f"docker exec rc={proc.returncode}"
+        for line in reversed(err.splitlines()):
+            if line.startswith("__NOTES_VALUE_ERROR__:"):
+                raise ValueError(line.partition(":")[2])
+            if line.startswith("__NOTES_RUNTIME_ERROR__:"):
+                raise RuntimeError(line.partition(":")[2])
+        raise RuntimeError(err)
     out = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else "{}"
     return json.loads(out)
 

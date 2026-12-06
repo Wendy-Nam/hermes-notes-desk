@@ -305,3 +305,40 @@ class YouTubeIngestTest(unittest.TestCase):
         self.assertNotIn("analyze_video", calls[1])
         self.assertNotIn("templates", calls[2])
         self.assertIs(calls[2]["analyze_video"], False)
+
+    def test_youtube_url_defaults_to_video_summary_template_and_web_keeps_study_defaults(self):
+        templates = ingest.ne.load_templates()
+        self.assertIn("video_summary", templates["study"])
+        self.assertEqual(templates["study"]["video_summary"]["name"], "영상 요약")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            item = root / "item"
+            item.mkdir()
+            with (
+                patch.object(ingest.ne, "STUDY_DIR", root),
+                patch.object(ingest.ne, "ensure_dirs"),
+                patch.object(ingest.ne, "item_dir", return_value=item),
+                patch.object(ingest.ne, "load_meta", return_value={}),
+                patch.object(ingest.ne, "save_meta"),
+                patch.object(ingest.ne, "index_item"),
+                patch.object(ingest.ne, "index_item_embeddings"),
+                patch.object(ingest.ne, "runtime_config", return_value={"LLM_API_KEY": "fixture-key"}),
+                patch.object(ingest.ne, "generate_view", side_effect=lambda _, tpl, **__: {"view_key": tpl}) as gen,
+                patch.object(ingest, "extract_youtube", return_value=("영상 제목", "시청 노트 본문", {"source_type": "youtube", "method": "gemini_video"})),
+                patch.object(ingest, "extract_web_article", return_value=("웹 제목", "웹 본문", {"source_type": "web"})),
+            ):
+                yt_res = ingest.ingest_url(self.video, analyze_video=False)
+                web_res = ingest.ingest_url("https://example.com/article")
+        self.assertEqual(yt_res["views"], ["video_summary"])
+        self.assertEqual(web_res["views"], ["study_guide", "executive"])
+        self.assertEqual([c.args[1] for c in gen.call_args_list], ["video_summary", "study_guide", "executive"])
+
+    def test_call_engine_unwraps_container_value_error_without_traceback(self):
+        fake_proc = SimpleNamespace(returncode=2, stdout="", stderr="__NOTES_VALUE_ERROR__:가져올 공개 자막이 없습니다.\n")
+        with (
+            patch.object(server, "CONTAINER_NAME", "hermes-agent-test"),
+            patch.object(server.subprocess, "run", return_value=fake_proc),
+            self.assertRaisesRegex(ValueError, "^가져올 공개 자막이 없습니다\\.$"),
+        ):
+            server._call_engine(ingest.ingest_url, self.canonical)
