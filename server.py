@@ -74,7 +74,7 @@ def _run_in_engine(py_code: str, payload: dict[str, Any]) -> Any:
         f"payload = json.loads(sys.stdin.read());\n{py_code}"
     )
     proc = subprocess.run(
-        ["docker", "exec", "-i", CONTAINER_NAME, "python3", "-c", script],
+        ["docker", "exec", "-i", "-u", "hermes", CONTAINER_NAME, "python3", "-c", script],
         input=raw_in, text=True, capture_output=True, timeout=600,
     )
     if proc.returncode != 0:

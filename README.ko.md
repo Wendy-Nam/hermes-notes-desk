@@ -1,6 +1,6 @@
 # Notes Desk — 에디토리얼 라이트 AI 전사 · 스터디 · 비주얼 워크스페이스
 
-**Tiro**(상황별 상세 템플릿 · 나만의 템플릿 · 음성 연동), **Readray / LilysAI**(타임라인 요약 · BLUF 스캔 구조 · 원문/노트 2분할 교차검증), **NotebookLM**(PDF · PPTX · YouTube · GitHub 교재화 & 1:1 AI 튜터), 그리고 **에디토리얼 라이트 Visual Studio**(HTML/SVG 도해 · Mermaid · AI 비유 이미지 · Chromium PDF 출판)를 하나로 통합한 셀프호스팅 웹 데스크입니다.
+**상황별 상세 회의·강의·코칭 노트**(맞춤형 섹션 빌더 · 오디오 연동 · 화자 구분 정제), **시간대별 타임라인 요약 & 2분할 교차검증**(BLUF 스캔 구조), **통합 스터디 교재화**(PDF · PPTX · YouTube · GitHub 인제스트 & 1:1 AI 튜터), 그리고 **에디토리얼 라이트 Visual Studio**(HTML/SVG 도해 · Mermaid · AI 비유 이미지 · Chromium PDF 출판)를 하나로 통합한 셀프호스팅 웹 데스크입니다.
 
 ## 핵심 기능
 
@@ -16,24 +16,24 @@
 - **순수 Python 표준라이브러리 + SQLite 벡터 저장소** (`gemini-embedding-001` 768차원 + SQLite FTS5 BM25 RRF 하이브리드 융합)
 - 키워드가 기억나지 않아도 의미·맥락으로 전체 전사본·교재·박제 Q&A를 검색하고, `[1]`, `[2]` 출처(노트·섹션·`[MM:SS]` 오디오 점프) 기반 근거 종합 답변 생성
 
-### 2. Readray · Tiro 벤치마킹 초상세 템플릿 (`templates.yaml`)
+### 3. 상황별 초상세 템플릿 (`templates.yaml` v3)
 - **음성/전사 템플릿 (7종)**:
-  - `detailed` (일반 상세정리노트) · `timeline` (Readray 스타일 시간대별 타임라인 요약) · `lecture` (강의노트 초상세: 비유 콜아웃·용어사전·파라미터표·접이식 퀴즈) · `coaching_in` (코칭 받기: 주제별 강제 분리 + 화법 Before/After + 원문 인용) · `tutoring_out` (과외 가르치기: 수강생별 막힘 포인트 + 다음 회차 커리큘럼 + 복습 요약) · `sales` (세일즈콜 BANT/반론/회고) · `meeting` (미팅/커피챗)
+  - `detailed` (일반 상세정리노트) · `timeline` (시간대별 타임라인 요약) · `lecture` (강의노트 초상세: 비유 콜아웃·용어사전·파라미터표·접이식 퀴즈) · `coaching_in` (코칭 받기: 주제별 강제 분리 + 화법 Before/After + 원문 인용) · `tutoring_out` (과외 가르치기: 수강생별 막힘 포인트 + 다음 회차 커리큘럼 + 복습 요약) · `sales` (세일즈콜 BANT/반론/회고) · `meeting` (미팅/커피챗)
 - **학습/자료 템플릿 (5종)**:
-  - `study_guide` (쉬운 상세 교재 + `입문 / 표준 / 심화` 3단 난이도 전환) · `paper_report` (Readray 논문·리포트 해부) · `executive` (1페이지 핵심 요약 & 구조도) · `action_plan` (실무 적용 액션 플랜) · `lecture_outline` (1시간 강의안 변환)
+  - `study_guide` (쉬운 상세 교재 + `입문 / 표준 / 심화` 3단 난이도 전환) · `paper_report` (논문·리포트 심층 해부) · `executive` (1페이지 핵심 요약 & 구조도) · `action_plan` (실무 적용 액션 플랜) · `lecture_outline` (1시간 강의안 변환)
 - **나만의 템플릿 빌더**: 웹 UI에서 섹션 단위로 커스텀 템플릿 생성 가능
 
-### 3. 통합 문서·영상·레포 인제스트 (`doc_ingest.py`)
+### 4. 통합 문서·영상·레포 인제스트 (`doc_ingest.py`)
 - **PDF** (`pypdf` + `pdftoppm` + Vision 모델 도표·슬라이드 해설), **PPTX**, **DOCX**, **Markdown**
 - **YouTube URL** (`yt-dlp` 자막 추출 및 Groq Whisper 자동 폴백)
 - **GitHub 레포 URL** (README, 디렉토리 구조, `.ipynb` 노트북, 핵심 코드 파싱)
 - **웹 아티클 URL**
 
-### 4. 가독성 극대화 웹 데스크 & Visual Studio (`server.py`, `index.html`)
+### 5. 에디토리얼 라이트 UI & Visual Studio (`server.py`, `index.html`, `DESIGN.md`)
 - **Tailscale Serve 연동** (`127.0.0.1:8767` → `/notes`), HTTP `Range(206)` 오디오 즉시 탐색 지원
 - **3-Way 싱크**: 노트 속 `[MM:SS]` 배지를 클릭하면 오디오 점프 + 2분할 원문 패널 자동 오픈 + 해당 구간 하이라이트
-- **드래그 하이라이트 → 1:1 AI 튜터 사이드챗** (`💡 쉽게 비유`, `💼 실무 예시`, `🔍 원문 근거`, `❓ 퀴즈`) + **`📌 노트에 Q&A 박제`**(Obsidian 마크다운 자동 동기화)
-- **읽기 편의 UX**: 상단 읽기 진행률 바, 플로팅 목차(TOC), 글자 크기(`A-/A+`), 집중(Zen) 모드, Tiro식 인라인 편집, SQLite FTS5 전문 검색, 다중 소스 통합 노트
+- **드래그 하이라이트 → 1:1 AI 튜터 사이드챗** (`쉽게 비유`, `실무 예시`, `원문 근거`, `퀴즈`) + **`노트에 Q&A 박제`**(Obsidian 마크다운 자동 동기화)
+- **읽기 편의 UX**: 상단 읽기 진행률 바, 플로팅 목차(TOC), 글자 크기(`-/+`), 집중(Zen) 모드, 인라인 마크다운 편집, SQLite FTS5 + Hybrid RAG 검색, 다중 소스 통합 노트
 - **Visual Studio**: Editorial Light HTML/SVG 도해 생성, 온디맨드 비유 이미지 생성, Headless Chromium PDF 출판
 
 ## 빠른 시작

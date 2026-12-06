@@ -1,6 +1,6 @@
-# Notes Desk — Editorial Light AI Study & Transcript Studio
+# Notes Desk — Editorial Light AI Transcript & Study Workspace
 
-Self-hosted web workspace combining **Tiro** (context-aware meeting & lecture notes + custom templates + audio sync), **Readray / LilysAI** (timeline summaries, BLUF scannability, dual-pane source verification), **NotebookLM** (PDF / PPTX / YouTube / GitHub ingestion + interactive study guide), and an **Editorial Light Visual Studio** (inline HTML/SVG diagrams, Mermaid, AI analogies, Chromium PDF publishing).
+Self-hosted editorial workspace combining **situation-aware transcript & meeting notes** (custom section builder + audio sync + approximate speaker diarization), **structured timeline summaries & dual-pane source verification** (BLUF scannability), **universal study guides** (PDF / PPTX / YouTube / GitHub ingestion + 3-level difficulty), and an **Editorial Light Visual Studio** (inline HTML/SVG diagrams, Mermaid, AI visual analogies, Chromium PDF publishing).
 
 > **[한국어 README 보기 (README.ko.md)](./README.ko.md)**
 
@@ -16,10 +16,10 @@ Self-hosted web workspace combining **Tiro** (context-aware meeting & lecture no
 - **Hybrid RAG Semantic Search & Cross-Note Q&A (`notes_engine.py`, `✨ RAG` tab)**
   - Pure-Python stdlib vector store in SQLite (`rag_chunks`, 768-dim `gemini-embedding-001` with optional OpenAI fallback) fused via RRF with SQLite FTS5 BM25
   - Semantic passage lookup + grounded cross-note synthesis with `[1]`, `[2]` citations linking directly to source notes and `[MM:SS]` audio offsets
-- **Readray & Tiro Multi-View Templates (`templates.yaml`)**
-  - **Transcripts**: `detailed`, `timeline` (Readray clickable timestamps), `lecture` (super-detailed with analogies, glossary & collapsible quizzes), `coaching_in` (strictly separates career vs sales topics + Before/After scripts), `tutoring_out` (student blocker tracking + next curriculum), `sales`, `meeting`
+- **Editorial Multi-View Templates (`templates.yaml` v3)**
+  - **Transcripts**: `detailed`, `timeline` (clickable segment timestamps), `lecture` (super-detailed with analogies, glossary & collapsible quizzes), `coaching_in` (strictly separates career vs sales topics + Before/After scripts), `tutoring_out` (student blocker tracking + next curriculum), `sales`, `meeting`
   - **Study Materials**: `study_guide` (3-level difficulty toggle: Beginner / Standard / Deep), `paper_report` (Why → How → Results → So What), `executive`, `action_plan`, `lecture_outline`
-  - **Custom Template Builder** in the web UI (Tiro-style section builder)
+  - **Custom Template Builder** in the web UI (section-by-section prompt builder)
 - **Universal Document & Media Ingestor (`doc_ingest.py`)**
   - PDF (hybrid text + `pdftoppm` + Vision diagram/table explanation), PPTX, DOCX, Markdown, YouTube (`yt-dlp` subtitles or Whisper fallback), GitHub repositories (`.ipynb` + key source files), and web articles
 - **Editorial Light Web UI (`server.py`, `index.html`)**

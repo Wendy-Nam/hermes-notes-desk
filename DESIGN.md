@@ -1,0 +1,98 @@
+---
+version: "1.0"
+name: "Notes Desk — Editorial Light × Translucent Paper"
+palette:
+  canvas: "#F7F7F5"
+  canvas-sidebar: "#F1F1EE"
+  surface: "#FFFFFF"
+  surface-glass: "rgba(255, 255, 255, 0.80)"
+  surface-tint: "#F2F2EF"
+  ink-strong: "#14161D"
+  ink: "#262936"
+  muted: "#5A6275"
+  soft: "#767F94"
+  accent: "#E05A2B"
+  accent-hover: "#C94A1E"
+  accent-tint: "rgba(224, 90, 43, 0.08)"
+  link: "#2554A3"
+  link-tint: "rgba(37, 84, 163, 0.06)"
+  rule: "rgba(20, 22, 29, 0.08)"
+  rule-strong: "rgba(20, 22, 29, 0.16)"
+typography:
+  font-sans: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif"
+  display-h1:
+    size: "clamp(1.65rem, 2.2vw, 2.05rem)"
+    weight: 750
+    lineHeight: 1.24
+    letterSpacing: "-0.03em"
+  text-heading:
+    size: "20px"
+    weight: 700
+    lineHeight: 1.38
+    letterSpacing: "-0.02em"
+  text-body:
+    size: "16px"
+    weight: 400
+    lineHeight: 1.76
+  text-sm:
+    size: "13px"
+    weight: 500
+    lineHeight: 1.5
+rounded:
+  sm: "6px"
+  md: "10px"
+  lg: "14px"
+  xl: "18px"
+  full: "9999px"
+spacing:
+  unit: "8px"
+  sidebar-width: "284px"
+  topbar-height: "54px"
+  paper-max-width: "74ch"
+  paper-padding: "42px 52px"
+components:
+  topbar-glass:
+    background: "rgba(255, 255, 255, 0.78)"
+    backdropFilter: "blur(18px) saturate(140%)"
+    borderBottom: "1px solid rgba(20, 22, 29, 0.08)"
+  reading-paper:
+    background: "#FFFFFF"
+    boxShadow: "0 1px 2px rgba(20, 24, 38, 0.04), 0 12px 32px rgba(20, 24, 38, 0.035)"
+    border: "1px solid rgba(20, 22, 29, 0.06)"
+    rounded: "16px"
+  button-primary:
+    background: "#E05A2B"
+    color: "#FFFFFF"
+    height: "34px"
+    rounded: "8px"
+  tab-underline:
+    indicatorHeight: "2px"
+    indicatorColor: "#E05A2B"
+---
+
+# Notes Desk Design System — Editorial Light × Translucent Paper
+
+## 1. Brand & Style
+
+Notes Desk pairs high-legibility Korean long-form editorial typography with frosted translucent surfaces floating calmly over a quiet warm-neutral stone canvas (`#F7F7F5`). Designed for deep study, lecture review, and transcript reading without visual fatigue.
+
+- **Canvas-First Hierarchy**: The workspace opens directly into the active document or RAG desk with zero hero marketing chrome.
+- **Tonal Layering Over Border Cages**: Separate zones through subtle value shifts (`#F1F1EE` sidebar → `#F7F7F5` canvas → `#FFFFFF` paper) rather than heavy nested borders.
+- **Frosted Controls**: Sticky viewbars, audio transport, context popovers, dropdown menus, and modals use `rgba(255, 255, 255, 0.80)` with `backdrop-filter: blur(18px) saturate(140%)`.
+
+## 2. Typography Discipline
+
+- **Single Versatile Variable Family**: `Pretendard Variable` across all weights (`400`–`750`), with `font-variant-numeric: tabular-nums` on timestamps (`[MM:SS]`), durations, and RAG match scores.
+- **Strict 3-Step Body Scale**: `20px` headings (`h2`), `16px` long-form prose and dialogue, `13px` controls and metadata. Differentiate `h3`, buttons, and labels via weight and ink tone rather than inventing extra intermediate sizes.
+- **Architectural Headline**: The document `<h1>` scales cleanly (`clamp(1.65rem, 2.2vw, 2.05rem)`) with tight `-0.03em` tracking directly inside the reading sheet.
+
+## 3. Restraint Rules
+
+- **Zero Emoji Noise in UI Chrome**: All navigation tabs, toolbar buttons, category filters, and action triggers use crisp `16px` monochrome stroke SVG icons.
+- **Calm Topbar (No Button Walls)**: Keep only underline view tabs on the left and at most three right-side controls (`원문 비교`, consolidated `도구` glass menu, and `AI 튜터`).
+- **Plain Typographic Metadata**: Document cards and list items use plain middot-separated metadata (`코칭 · 12-01 · 37분`) without decorative colored capsule tags.
+
+## 4. Motion & Accessibility
+
+- Interactive transitions use `180ms cubic-bezier(0.22, 1, 0.36, 1)` on `transform`, `opacity`, and `background-color` only, and respect `@media (prefers-reduced-motion: reduce)`.
+- Body text contrast exceeds WCAG AA (`4.5:1`), reading line length caps at `74ch`, and Korean word wrapping uses `word-break: keep-all`.

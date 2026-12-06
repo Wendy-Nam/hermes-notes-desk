@@ -10,7 +10,7 @@ mkdir -p "$STATE_LIB"
 
 cat <<UNIT > /etc/systemd/system/notes-desk.service
 [Unit]
-Description=Notes Desk (Editorial Light Tiro + Study Desk on 127.0.0.1:8767)
+Description=Notes Desk (Editorial Light Editorial Study & Transcript Desk on 127.0.0.1:8767)
 After=network-online.target docker.service
 Wants=network-online.target
 

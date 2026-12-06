@@ -3,296 +3,556 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Notes Desk — Editorial Study & Transcript Studio</title>
+<title>Notes Desk</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net"/>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 <style>
   :root {
-    --paper: #f5f5f5;
-    --surface: #ffffff;
-    --paper-2: #ececec;
-    --ink: #2d3142;
-    --ink-strong: #111111;
-    --muted: #4f5d75;
-    --soft: #7a8399;
-    --accent: #eb6c36;
-    --accent-tint: rgba(235, 108, 54, 0.08);
-    --link: #2e5aa8;
-    --rule: rgba(45, 49, 66, 0.12);
-    --rule-solid: #bfc0c0;
+    --canvas: #F7F7F5;
+    --stone: #F1F1EE;
+    --surface: #FFFFFF;
+    --glass: rgba(255, 255, 255, 0.80);
+    --glass-strong: rgba(255, 255, 255, 0.92);
+    --ink-strong: #14161D;
+    --ink: #262936;
+    --muted: #5A6275;
+    --soft: #767F94;
+    --accent: #E05A2B;
+    --accent-hover: #C94A1E;
+    --accent-tint: rgba(224, 90, 43, 0.08);
+    --link: #2554A3;
+    --link-tint: rgba(37, 84, 163, 0.06);
+    --rule: rgba(20, 22, 29, 0.08);
+    --rule-strong: rgba(20, 22, 29, 0.16);
+    --text-heading: 20px;
+    --text-body: 16px;
+    --text-sm: 13px;
     --reader-size: 16px;
-    --radius: 10px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
+
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0; height: 100%;
-    background: var(--paper); color: var(--ink);
-    font-family: 'Pretendard', 'Noto Sans CJK KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+    font-size: var(--text-body);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
   button, input, select, textarea { font-family: inherit; color: inherit; }
   button { cursor: pointer; }
+  svg.ico { width: 15px; height: 15px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Progress bar */
   #readProgress {
-    position: fixed; top: 0; left: 0; height: 3px; width: 0%;
-    background: var(--accent); z-index: 9999; transition: width 0.1s linear;
+    position: fixed; top: 0; left: 0; height: 2.5px; width: 0%;
+    background: var(--accent); z-index: 9999; transition: width 120ms linear;
   }
 
-  /* App Shell */
-  .app { display: grid; grid-template-columns: 310px 1fr 350px; height: 100vh; overflow: hidden; }
-  .app.chat-closed { grid-template-columns: 310px 1fr 0px; }
-  .app.zen { grid-template-columns: 0px 1fr 0px; }
-  .app.zen .sidebar, .app.zen .chat-pane { overflow: hidden; border: none; padding: 0; }
-  .app.chat-closed .chat-pane { overflow: hidden; border: none; padding: 0; }
+  /* Main 3-Pane Shell */
+  .app {
+    display: grid;
+    grid-template-columns: 284px minmax(0, 1fr) 360px;
+    height: 100vh;
+    overflow: hidden;
+    background:
+      radial-gradient(60% 42% at 24% 0%, rgba(224, 90, 43, 0.055), transparent 70%),
+      radial-gradient(48% 36% at 84% 0%, rgba(37, 84, 163, 0.038), transparent 70%),
+      var(--canvas);
+    transition: grid-template-columns 200ms var(--ease);
+  }
+  .app.chat-closed { grid-template-columns: 284px minmax(0, 1fr) 0px; }
+  .app.zen { grid-template-columns: 0px minmax(0, 1fr) 0px; }
+  .app.zen .sidebar, .app.zen .chat-pane { overflow: hidden; opacity: 0; pointer-events: none; border: none; }
+  .app.chat-closed .chat-pane { overflow: hidden; opacity: 0; pointer-events: none; border: none; }
 
-  /* Sidebar */
+  /* Left Stone Sidebar */
   .sidebar {
-    background: var(--surface); border-right: 1px solid var(--rule);
+    background: var(--stone);
+    border-right: 1px solid var(--rule);
     display: flex; flex-direction: column; min-width: 0; overflow: hidden;
   }
   .brand {
-    padding: 14px 16px 10px; border-bottom: 1px solid var(--rule);
+    height: 54px; padding: 0 16px;
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
-  .brand-title { font-weight: 800; font-size: 16px; color: var(--ink-strong); display: flex; align-items: center; gap: 8px; }
-  .brand-badge { font-size: 10px; font-weight: 700; color: var(--accent); background: var(--accent-tint); padding: 2px 7px; border-radius: 99px; letter-spacing: 0.04em; }
+  .brand-title {
+    display: flex; align-items: center; gap: 9px;
+    font-weight: 750; font-size: 17px; letter-spacing: -0.025em; color: var(--ink-strong);
+  }
+  .brand-mark {
+    width: 24px; height: 24px; border-radius: 7px; background: var(--ink-strong); color: #fff;
+    display: grid; place-items: center;
+  }
 
   .nav-tabs {
-    display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px;
-    padding: 8px 10px; background: var(--paper); border-bottom: 1px solid var(--rule);
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px;
+    margin: 2px 12px 8px; padding: 3px;
+    background: rgba(20, 22, 29, 0.055); border-radius: 9px;
   }
   .nav-tab {
-    border: none; background: transparent; padding: 7px 4px; border-radius: 7px;
-    font-size: 11.5px; font-weight: 600; color: var(--muted); transition: all .15s;
+    border: none; background: transparent; padding: 6px 2px; border-radius: 7px;
+    font-size: var(--text-sm); font-weight: 600; color: var(--muted);
+    transition: background-color 160ms var(--ease), color 160ms var(--ease), box-shadow 160ms var(--ease);
   }
-  .nav-tab.active { background: var(--surface); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+  .nav-tab:hover { color: var(--ink-strong); }
+  .nav-tab.active {
+    background: var(--surface); color: var(--ink-strong);
+    box-shadow: 0 1px 2px rgba(20, 22, 29, 0.08);
+  }
 
-  .search-box { padding: 10px 12px; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
-  .search-row { display: flex; gap: 6px; }
+  .search-box { padding: 4px 12px 10px; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
+  .search-row {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 9px; padding: 0 8px 0 10px;
+    transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+  }
+  .search-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
   .search-input {
-    flex: 1; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px;
-    background: var(--paper); font-size: 13px; outline: none;
+    flex: 1; border: none; background: transparent; padding: 8px 0; font-size: var(--text-sm); outline: none; min-width: 0;
   }
-  .search-input:focus { border-color: var(--accent); background: var(--surface); }
-  .btn {
-    border: 1px solid var(--rule); background: var(--surface); color: var(--ink);
-    padding: 6px 10px; border-radius: 7px; font-size: 12px; font-weight: 600;
-    display: inline-flex; align-items: center; gap: 5px; transition: all .15s; white-space: nowrap;
+  .icon-btn {
+    border: none; background: transparent; color: var(--muted); padding: 5px; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease);
   }
-  .btn:hover { border-color: var(--muted); background: var(--paper); }
-  .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .btn-primary:hover { background: #d65a26; border-color: #d65a26; color: #fff; }
-  .btn-link { color: var(--link); border-color: rgba(46,90,168,0.25); background: rgba(46,90,168,0.05); }
-  .btn-sm { padding: 4px 8px; font-size: 11.5px; }
+  .icon-btn:hover { background: rgba(20, 22, 29, 0.06); color: var(--ink-strong); }
 
-  .filter-pills { display: flex; gap: 4px; flex-wrap: wrap; }
-  .pill {
-    border: 1px solid var(--rule); background: var(--paper); color: var(--muted);
-    padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  /* Underline category strip (no pill cages) */
+  .filter-strip {
+    display: flex; gap: 12px; overflow-x: auto; padding: 2px 2px 0; scrollbar-width: none;
   }
-  .pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
-
-  .item-list { flex: 1; overflow-y: auto; padding: 8px; }
-  .item-card {
-    padding: 10px 11px; border-radius: 9px; border: 1px solid transparent;
-    margin-bottom: 6px; cursor: pointer; transition: all .15s; background: var(--surface);
+  .filter-strip::-webkit-scrollbar { display: none; }
+  .f-link {
+    border: none; background: transparent; padding: 4px 0 6px; font-size: var(--text-sm);
+    font-weight: 500; color: var(--soft); border-bottom: 2px solid transparent; white-space: nowrap;
+    transition: color 150ms var(--ease), border-color 150ms var(--ease);
   }
-  .item-card:hover { background: var(--paper); border-color: var(--rule); }
-  .item-card.active { background: var(--accent-tint); border-color: rgba(235,108,54,0.45); }
-  .item-card-top { display: flex; align-items: flex-start; gap: 7px; }
-  .item-card-title { font-size: 13.5px; font-weight: 700; color: var(--ink-strong); line-height: 1.38; flex: 1; word-break: keep-all; }
-  .item-meta { font-size: 11px; color: var(--soft); margin-top: 5px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .cat-tag { background: var(--paper-2); color: var(--muted); padding: 1px 6px; border-radius: 4px; font-weight: 600; font-size: 10.5px; }
-  .series-tag { background: rgba(46,90,168,0.1); color: var(--link); padding: 1px 6px; border-radius: 4px; font-weight: 600; font-size: 10.5px; }
-  .snip { font-size: 11.5px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
-  .snip mark { background: rgba(235,108,54,0.22); color: var(--ink-strong); padding: 0 2px; border-radius: 2px; }
+  .f-link:hover { color: var(--ink); }
+  .f-link.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 650; }
 
   .multi-bar {
-    padding: 8px 12px; background: var(--ink); color: #fff;
-    display: none; align-items: center; justify-content: space-between; font-size: 12px;
+    padding: 8px 12px; background: var(--ink-strong); color: #fff;
+    display: none; align-items: center; justify-content: space-between; font-size: var(--text-sm);
   }
   .multi-bar.show { display: flex; }
 
-  /* Center Workspace */
-  .main-pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--paper); position: relative; }
-  .topbar {
-    background: var(--surface); border-bottom: 1px solid var(--rule);
-    padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  .item-list { flex: 1; overflow-y: auto; padding: 6px 8px 20px; }
+  .item-card {
+    padding: 10px 11px; border-radius: 10px; margin-bottom: 2px; cursor: pointer;
+    transition: background-color 150ms var(--ease);
   }
-  .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
-  .mobile-menu-btn { display: none; }
-  .doc-title-input {
-    font-size: 17px; font-weight: 800; color: var(--ink-strong);
-    border: 1px solid transparent; background: transparent; padding: 3px 6px; border-radius: 6px;
-    min-width: 140px; flex: 1;
+  .item-card:hover { background: rgba(255, 255, 255, 0.58); }
+  .item-card.active {
+    background: var(--surface);
+    box-shadow: 0 1px 3px rgba(20, 22, 29, 0.06);
   }
-  .doc-title-input:hover, .doc-title-input:focus { border-color: var(--rule); background: var(--paper); outline: none; }
-  .topbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .item-card-top { display: flex; align-items: flex-start; gap: 8px; }
+  .item-card input[type=checkbox] {
+    margin-top: 3px; accent-color: var(--accent); opacity: 0.35; transition: opacity 150ms var(--ease);
+  }
+  .item-card:hover input[type=checkbox], .item-card input[type=checkbox]:checked { opacity: 1; }
+  .item-card-title {
+    font-size: 14px; font-weight: 600; color: var(--ink-strong); line-height: 1.4;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .item-meta {
+    margin-top: 4px; padding-left: 22px;
+    font-size: var(--text-sm); color: var(--soft); font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .item-meta .cat-txt { color: var(--muted); font-weight: 600; }
+  .snip {
+    margin-top: 5px; padding-left: 22px; font-size: var(--text-sm); color: var(--muted); line-height: 1.45;
+  }
+  .snip mark { background: var(--accent-tint); color: var(--ink-strong); padding: 0 2px; border-radius: 3px; }
 
-  /* Audio Player Bar */
+  /* Center Workspace */
+  .main-pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; position: relative; }
+
+  /* Frosted Single-Line Topbar */
+  .viewbar {
+    height: 54px; padding: 0 24px;
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border-bottom: 1px solid var(--rule);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    position: relative; z-index: 40; flex-shrink: 0;
+  }
+  .viewbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; height: 100%; }
+  .mobile-menu-btn { display: none; }
+  .view-tabs {
+    display: flex; align-items: center; gap: 14px; overflow-x: auto; height: 100%; scrollbar-width: none;
+  }
+  .view-tabs::-webkit-scrollbar { display: none; }
+  .vtab {
+    border: none; background: transparent; padding: 0; height: 100%;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: var(--text-sm); font-weight: 500; color: var(--muted);
+    border-bottom: 2px solid transparent; white-space: nowrap;
+    transition: color 150ms var(--ease), border-color 150ms var(--ease);
+  }
+  .vtab:hover { color: var(--ink-strong); }
+  .vtab.active { color: var(--ink-strong); font-weight: 700; border-bottom-color: var(--accent); }
+  .rec-dot { font-size: 11px; color: var(--accent); font-weight: 700; }
+
+  .viewbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  /* Buttons */
+  .btn {
+    height: 34px; padding: 0 12px; border-radius: 8px; font-size: var(--text-sm); font-weight: 600;
+    border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink);
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease);
+  }
+  .btn:hover { background: var(--stone); border-color: rgba(20, 22, 29, 0.24); }
+  .btn.active-toggle { background: var(--ink-strong); color: #fff; border-color: var(--ink-strong); }
+  .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .btn-ghost:hover { background: rgba(20, 22, 29, 0.05); color: var(--ink-strong); }
+  .btn-sm { height: 29px; padding: 0 10px; font-size: var(--text-sm); border-radius: 7px; }
+
+  /* Consolidated Frosted Tools Dropdown */
+  .menu-wrap { position: relative; }
+  .tools-menu {
+    position: absolute; top: calc(100% + 8px); right: 0; width: 256px;
+    background: var(--glass-strong);
+    backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%);
+    border: 1px solid var(--rule-strong); border-radius: 12px;
+    box-shadow: 0 14px 36px rgba(20, 22, 29, 0.12);
+    padding: 8px; display: none; z-index: 200;
+  }
+  .tools-menu.show { display: block; }
+  .tm-row {
+    width: 100%; border: none; background: transparent; padding: 8px 10px; border-radius: 7px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: var(--text-sm); font-weight: 500; color: var(--ink); text-align: left;
+  }
+  .tm-row:hover { background: rgba(20, 22, 29, 0.05); }
+  .tm-row-left { display: flex; align-items: center; gap: 8px; }
+  .tm-div { height: 1px; background: var(--rule); margin: 6px 4px; }
+  .tm-select {
+    width: 100%; border: 1px solid var(--rule); border-radius: 7px; padding: 6px 8px;
+    font-size: var(--text-sm); background: var(--surface); margin-bottom: 4px;
+  }
+
+  /* Compact Audio Bar */
   .audio-bar {
-    background: #fafafa; border-bottom: 1px solid var(--rule);
-    padding: 7px 18px; display: none; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: var(--glass);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--rule);
+    padding: 6px 24px; display: none; align-items: center; gap: 12px; flex-shrink: 0;
   }
   .audio-bar.show { display: flex; }
-  .audio-bar audio { flex: 1; height: 32px; min-width: 220px; }
-  .speed-btns { display: flex; gap: 3px; }
-  .speed-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
-
-  /* View Tabs & Studio Toolbar */
-  .viewbar {
-    background: var(--surface); border-bottom: 1px solid var(--rule);
-    padding: 8px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  .audio-bar audio { flex: 1; height: 30px; min-width: 200px; }
+  .seg-group {
+    display: inline-flex; background: rgba(20, 22, 29, 0.055); padding: 2px; border-radius: 8px; gap: 2px;
   }
-  .view-tabs { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-  .vtab {
-    border: 1px solid var(--rule); background: var(--paper); color: var(--muted);
-    padding: 5px 11px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+  .seg-btn {
+    border: none; background: transparent; padding: 4px 8px; border-radius: 6px;
+    font-size: var(--text-sm); font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums;
   }
-  .vtab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .diff-toggle { display: inline-flex; border: 1px solid var(--rule); border-radius: 7px; overflow: hidden; background: var(--paper); }
-  .diff-btn { border: none; background: transparent; padding: 4px 8px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-  .diff-btn.active { background: var(--ink); color: #fff; }
+  .seg-btn.active { background: var(--surface); color: var(--ink-strong); box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
 
-  /* Main Reading + Split Area */
-  .workspace-body { flex: 1; display: flex; min-height: 0; overflow: hidden; position: relative; }
+  /* Workspace Body: Split Pane + Editorial Paper + Floating TOC */
+  .workspace-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
   .split-source {
     width: 0; overflow: hidden; border-right: 0 solid var(--rule);
-    background: #fcfcfc; transition: width .15s; display: flex; flex-direction: column;
+    background: #FAF9F6; transition: width 180ms var(--ease); display: flex; flex-direction: column;
   }
   .workspace-body.split .split-source { width: 44%; border-right-width: 1px; }
   .split-header {
-    padding: 8px 14px; border-bottom: 1px solid var(--rule); background: var(--paper);
-    font-size: 12px; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 16px; border-bottom: 1px solid var(--rule);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: var(--text-sm); font-weight: 600; color: var(--muted);
   }
-  .split-scroll { flex: 1; overflow-y: auto; padding: 16px 18px; font-size: 13.8px; line-height: 1.7; }
+  .split-scroll { flex: 1; overflow-y: auto; padding: 18px 20px; font-size: 14.5px; line-height: 1.72; }
 
-  .reader-wrap { flex: 1; overflow-y: auto; padding: 24px 28px 90px; position: relative; scroll-behavior: smooth; }
-  .reader-grid { display: flex; justify-content: center; gap: 24px; align-items: flex-start; }
+  .reader-wrap { flex: 1; overflow-y: auto; padding: 28px 32px 96px; scroll-behavior: smooth; }
+  .reader-grid { display: flex; justify-content: center; gap: 28px; align-items: flex-start; }
   .reader-card {
-    width: 100%; max-width: 72ch; background: var(--surface);
-    border: 1px solid var(--rule); border-radius: 12px; padding: 30px 36px;
-    box-shadow: 0 2px 10px rgba(45,49,66,0.03);
+    width: 100%; max-width: 74ch; background: var(--surface);
+    border: 1px solid rgba(20, 22, 29, 0.06); border-radius: 16px;
+    padding: 42px 52px;
+    box-shadow: 0 1px 2px rgba(20, 24, 38, 0.04), 0 12px 32px rgba(20, 24, 38, 0.035);
     font-size: var(--reader-size); line-height: 1.78; word-break: keep-all;
   }
+
+  /* Editorial Document Header inside Reader Paper */
+  .doc-header { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
+  .doc-headline {
+    width: 100%; border: 1px solid transparent; background: transparent; padding: 2px 4px; margin: 0 -4px;
+    border-radius: 8px; font-size: clamp(1.55rem, 2.15vw, 1.98rem); font-weight: 750;
+    line-height: 1.28; letter-spacing: -0.03em; color: var(--ink-strong);
+    resize: none; overflow: hidden; display: block;
+  }
+  .doc-headline:hover, .doc-headline:focus { background: var(--canvas); border-color: var(--rule); outline: none; }
+  .doc-byline {
+    margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    font-size: var(--text-sm); color: var(--soft); font-variant-numeric: tabular-nums;
+  }
+  .doc-inline-select {
+    border: none; background: transparent; color: var(--muted); font-size: var(--text-sm); font-weight: 600;
+    padding: 2px 4px; border-radius: 5px; cursor: pointer;
+  }
+  .doc-inline-select:hover, .doc-inline-input:hover, .doc-inline-input:focus {
+    background: var(--canvas); outline: none;
+  }
+  .doc-inline-input {
+    border: none; background: transparent; color: var(--muted); font-size: var(--text-sm);
+    padding: 2px 6px; border-radius: 5px; width: 240px; max-width: 100%;
+  }
+
+  /* Floating TOC Rail */
   .toc-rail {
-    width: 210px; position: sticky; top: 12px; flex-shrink: 0;
-    background: var(--surface); border: 1px solid var(--rule); border-radius: 10px;
-    padding: 12px 14px; font-size: 12px; max-height: calc(100vh - 200px); overflow-y: auto;
+    width: 210px; position: sticky; top: 8px; flex-shrink: 0;
+    padding: 8px 0 8px 14px; border-left: 1px solid var(--rule);
+    font-size: var(--text-sm); max-height: calc(100vh - 160px); overflow-y: auto;
   }
   .toc-rail.empty { display: none; }
-  .toc-title { font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--soft); margin-bottom: 8px; }
-  .toc-link { display: block; color: var(--muted); text-decoration: none; padding: 3px 0; line-height: 1.38; cursor: pointer; border-left: 2px solid transparent; padding-left: 7px; }
-  .toc-link:hover, .toc-link.active { color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
-  .toc-link.lvl3 { padding-left: 16px; font-size: 11.5px; color: var(--soft); }
-
-  /* Editorial Markdown Typography */
-  .md-body h1 { font-size: 1.55em; color: var(--ink-strong); margin: 0 0 14px; border-bottom: 2px solid var(--paper-2); padding-bottom: 8px; }
-  .md-body h2 { font-size: 1.28em; color: var(--ink-strong); margin: 26px 0 10px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); }
-  .md-body h3 { font-size: 1.08em; color: var(--link); margin: 18px 0 8px; }
-  .md-body p { margin: 0 0 12px; }
-  .md-body ul, .md-body ol { margin: 6px 0 14px 20px; padding: 0; }
-  .md-body li { margin-bottom: 6px; }
-  .md-body strong { color: var(--ink-strong); }
-  .md-body code { background: var(--paper-2); padding: 1px 5px; border-radius: 4px; font-size: 0.88em; }
-  .md-body pre { background: var(--paper); border: 1px solid var(--rule); padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
-  .md-body .table-wrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--rule); border-radius: 8px; }
-  .md-body table { width: 100%; border-collapse: collapse; font-size: 0.9em; }
-  .md-body th, .md-body td { border-bottom: 1px solid var(--rule); border-right: 1px solid var(--rule); padding: 8px 11px; text-align: left; vertical-align: top; }
-  .md-body th { background: var(--paper); font-weight: 700; color: var(--ink-strong); }
-  .md-body tr:last-child td { border-bottom: none; }
-  .md-body td:last-child, .md-body th:last-child { border-right: none; }
-
-  /* Callouts & Interactive Quiz Cards */
-  .callout { margin: 14px 0; padding: 12px 16px; border-radius: 8px; border-left: 4px solid var(--link); background: var(--paper); }
-  .callout-summary { border-left-color: var(--accent); background: var(--accent-tint); }
-  .callout-tip { border-left-color: var(--link); background: rgba(46,90,168,0.06); }
-  .callout-warning { border-left-color: #c74f1c; background: rgba(199,79,28,0.07); }
-  .callout-quote { border-left-color: var(--muted); background: #f8f8f8; font-style: italic; }
-  .callout-title { font-weight: 800; font-size: 0.86em; margin-bottom: 4px; color: var(--ink-strong); }
-  .md-body details {
-    margin: 10px 0; border: 1px solid var(--rule); border-radius: 8px;
-    background: var(--paper); padding: 10px 14px;
+  .toc-title { font-weight: 700; color: var(--ink-strong); margin-bottom: 10px; }
+  .toc-link {
+    display: block; color: var(--soft); text-decoration: none; padding: 4px 0; line-height: 1.4;
+    cursor: pointer; transition: color 140ms var(--ease);
   }
-  .md-body summary { font-weight: 700; cursor: pointer; color: var(--ink-strong); }
-  .mermaid { background: #ffffff; border: 1px solid var(--rule); border-radius: 8px; padding: 12px; margin: 14px 0; text-align: center; overflow-x: auto; }
+  .toc-link:hover { color: var(--accent); }
+  .toc-link.lvl3 { padding-left: 12px; }
 
-  /* Timestamp badges & 3-Way Sync Highlight */
+  /* Editorial Markdown Typography (strict 3-step scale) */
+  .md-body h1 { display: none; }
+  .md-body h2 {
+    font-size: var(--text-heading); font-weight: 700; letter-spacing: -0.02em; line-height: 1.38;
+    color: var(--ink-strong); margin: 2em 0 0.7em; padding-top: 0.4em;
+  }
+  .md-body h3 {
+    font-size: var(--text-body); font-weight: 700; color: var(--ink-strong);
+    margin: 1.45em 0 0.5em;
+  }
+  .md-body p { margin: 0 0 0.95em; }
+  .md-body ul, .md-body ol { padding-left: 1.35em; margin: 0 0 1.05em; }
+  .md-body li { margin-bottom: 0.42em; }
+  .md-body strong { color: var(--ink-strong); font-weight: 650; }
+  .md-body a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+  .md-body code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em;
+    background: rgba(20, 22, 29, 0.055); padding: 2px 6px; border-radius: 5px;
+  }
+  .md-body pre {
+    background: #F4F4F1; border: 1px solid var(--rule); border-radius: 10px;
+    padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.55;
+  }
+  .md-body pre code { background: none; padding: 0; }
+  .md-body blockquote {
+    margin: 1.1em 0; padding: 6px 0 6px 16px; border-left: 2.5px solid var(--rule-strong); color: var(--muted);
+  }
+
+  /* Editorial Callouts */
+  .callout {
+    border-radius: 10px; padding: 14px 18px; margin: 1.15em 0;
+    background: #F9F9F7; border-left: 3px solid var(--muted);
+  }
+  .callout-summary { background: rgba(37, 84, 163, 0.045); border-left-color: var(--link); }
+  .callout-tip { background: rgba(224, 90, 43, 0.055); border-left-color: var(--accent); }
+  .callout-warning { background: rgba(196, 130, 14, 0.065); border-left-color: #B7791F; }
+  .callout-quote { background: #F5F5F2; border-left-color: var(--ink); font-style: italic; }
+  .callout-title { font-weight: 700; font-size: var(--text-sm); margin-bottom: 4px; color: var(--ink-strong); }
+  .callout > div > p:last-child { margin-bottom: 0; }
+
+  .table-wrap { overflow-x: auto; margin: 1.1em 0; }
+  .md-body table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  .md-body th {
+    text-align: left; font-weight: 650; color: var(--ink-strong);
+    padding: 10px 12px; border-bottom: 1.5px solid var(--rule-strong);
+  }
+  .md-body td { padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+
+  details {
+    margin: 0.9em 0; padding: 11px 16px; border-radius: 10px;
+    background: #F9F9F7; border: 1px solid var(--rule);
+  }
+  details summary { cursor: pointer; font-weight: 650; color: var(--ink-strong); }
+
+  /* Speaker-Diarized Dialogue Rendering */
+  .dialogue-stream { display: flex; flex-direction: column; gap: 18px; }
+  .turn-block {
+    padding-left: 14px; border-left: 2px solid var(--rule);
+    transition: border-color 150ms var(--ease);
+  }
+  .turn-block:hover { border-left-color: var(--accent); }
+  .turn-head {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 5px;
+    font-size: var(--text-sm);
+  }
+  .spk-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .spk-name { font-weight: 700; color: var(--ink-strong); }
+  .turn-body p { margin: 0 0 0.7em; }
+  .turn-body p:last-child { margin-bottom: 0; }
+
   .ts-badge {
-    display: inline-block; background: var(--accent-tint); color: #c74f1c;
-    border: 1px solid rgba(235,108,54,0.28); padding: 0 6px; border-radius: 5px;
-    font-size: 0.8em; font-weight: 700; cursor: pointer; text-decoration: none; margin: 0 2px;
+    border: none; background: rgba(37, 84, 163, 0.08); color: var(--link);
+    padding: 1px 7px; border-radius: 5px; font-size: var(--text-sm); font-weight: 600;
+    font-variant-numeric: tabular-nums; margin: 0 2px;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
   }
-  .ts-badge:hover { background: var(--accent); color: #fff; }
-  .seg-line { padding: 6px 8px; border-radius: 7px; margin-bottom: 6px; transition: background .25s; }
-  .seg-line.low-conf { border-bottom: 1.5px dotted #d97706; background: rgba(245,158,11,0.05); }
-  .seg-line.pulse { background: rgba(235,108,54,0.22) !important; box-shadow: 0 0 0 2px rgba(235,108,54,0.3); }
+  .ts-badge:hover { background: var(--link); color: #fff; }
 
-  /* Visual Gallery inside Reader */
-  .studio-section { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--rule); }
-  .diagram-frame-box { border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; background: var(--paper); margin-top: 10px; }
-  .diagram-frame-head { padding: 8px 12px; background: var(--paper-2); display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; }
-  .diagram-frame { width: 100%; height: 480px; border: none; background: #f5f5f5; display: block; }
+  .seg-line { padding: 5px 8px; border-radius: 6px; margin-bottom: 4px; }
+  .seg-line.low-conf span { border-bottom: 1.5px dotted var(--accent); }
+  .seg-line.pulse { background: var(--accent-tint); }
 
-  /* Inline editor */
-  .inline-editor { width: 100%; min-height: 460px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.65; padding: 14px; border: 1px solid var(--rule); border-radius: 8px; background: #fafafa; }
+  /* Visual Studio Gallery */
+  .studio-section { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  .studio-section h2 { font-size: var(--text-heading); margin: 0 0 14px; color: var(--ink-strong); }
+  .diagram-frame-box { border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
+  .diagram-frame-head {
+    padding: 8px 14px; background: var(--canvas); border-bottom: 1px solid var(--rule);
+    display: flex; justify-content: space-between; align-items: center; font-size: var(--text-sm); font-weight: 600;
+  }
+  .diagram-frame { width: 100%; height: 420px; border: none; background: #fff; }
+  .mermaid { text-align: center; margin: 1.2em 0; overflow-x: auto; }
+  .inline-editor {
+    width: 100%; min-height: 520px; border: 1px solid var(--rule-strong); border-radius: 10px;
+    padding: 16px; font-family: ui-monospace, monospace; font-size: 13.5px; line-height: 1.65; outline: none;
+  }
 
-  /* Right Tutor Side-Chat */
+  /* Right 1:1 Tutor Drawer */
   .chat-pane {
     background: var(--surface); border-left: 1px solid var(--rule);
     display: flex; flex-direction: column; min-width: 0; overflow: hidden;
   }
-  .chat-head { padding: 12px 14px; border-bottom: 1px solid var(--rule); display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 14px; }
-  .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--paper); }
-  .chat-msg { padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.6; max-width: 96%; word-break: keep-all; }
-  .chat-msg.user { align-self: flex-end; background: var(--ink); color: #fff; }
-  .chat-msg.bot { align-self: flex-start; background: var(--surface); border: 1px solid var(--rule); }
-  .chat-quote { font-size: 11.5px; color: var(--muted); border-left: 3px solid var(--accent); padding-left: 8px; margin-bottom: 6px; }
-  .chat-input-box { padding: 10px; border-top: 1px solid var(--rule); background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
-  .chat-textarea { width: 100%; min-height: 54px; max-height: 130px; resize: vertical; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; font-size: 13px; background: var(--paper); }
+  .chat-head {
+    height: 54px; padding: 0 16px; border-bottom: 1px solid var(--rule);
+    display: flex; align-items: center; justify-content: space-between;
+    font-weight: 700; font-size: 14px; color: var(--ink-strong);
+  }
+  .chat-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .chat-msg { max-width: 94%; padding: 10px 13px; border-radius: 12px; font-size: 14px; line-height: 1.6; }
+  .chat-msg.user { align-self: flex-end; background: var(--ink-strong); color: #fff; border-bottom-right-radius: 4px; }
+  .chat-msg.bot { align-self: flex-start; background: var(--canvas); border-bottom-left-radius: 4px; }
+  .chat-quote {
+    font-size: var(--text-sm); padding: 6px 10px; margin-bottom: 8px;
+    border-left: 2.5px solid var(--accent); background: rgba(20, 22, 29, 0.04); border-radius: 4px;
+  }
+  .chat-input-box { padding: 12px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; }
+  .chat-textarea {
+    width: 100%; border: 1px solid var(--rule-strong); border-radius: 10px;
+    padding: 9px 11px; font-size: 14px; resize: vertical; min-height: 62px; outline: none;
+  }
+  .chat-textarea:focus { border-color: var(--accent); }
 
-  /* Selection Floating Popover */
+  /* Frosted Selection Popover & Modals */
   #selPopover {
-    position: fixed; display: none; z-index: 9500;
-    background: var(--ink-strong); color: #fff; padding: 5px 6px; border-radius: 9px;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.2); gap: 4px;
+    position: fixed; display: none; z-index: 900; padding: 4px; gap: 2px;
+    background: var(--ink-strong); color: #fff; border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   }
   #selPopover.show { display: flex; }
-  #selPopover button { border: none; background: transparent; color: #fff; font-size: 11.5px; font-weight: 600; padding: 4px 8px; border-radius: 6px; }
-  #selPopover button:hover { background: var(--accent); }
+  #selPopover button {
+    border: none; background: transparent; color: #fff; font-size: var(--text-sm); font-weight: 600;
+    padding: 6px 10px; border-radius: 7px;
+  }
+  #selPopover button:hover { background: rgba(255, 255, 255, 0.14); }
 
-  /* Modals & Settings Panels */
-  .modal-backdrop { position: fixed; inset: 0; background: rgba(17,17,17,0.45); display: none; align-items: center; justify-content: center; z-index: 9800; padding: 16px; }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(20, 22, 29, 0.35);
+    backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 950; padding: 16px;
+  }
   .modal-backdrop.show { display: flex; }
-  .modal { background: var(--surface); border-radius: 12px; max-width: 640px; width: 100%; max-height: 88vh; overflow-y: auto; padding: 22px 24px; box-shadow: 0 12px 40px rgba(0,0,0,0.2); }
-  .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
-  .field input, .field select, .field textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); font-size: 13px; }
-  .dropzone { border: 2px dashed var(--rule-solid); border-radius: 10px; padding: 24px; text-align: center; background: var(--paper); cursor: pointer; }
+  .modal {
+    width: 100%; max-width: 580px; background: var(--glass-strong);
+    backdrop-filter: blur(22px); border: 1px solid var(--rule-strong);
+    border-radius: 16px; padding: 24px 26px; box-shadow: 0 20px 54px rgba(0, 0, 0, 0.18);
+  }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: var(--text-sm); font-weight: 650; margin-bottom: 7px; color: var(--muted); }
+  .field input, .field select {
+    width: 100%; border: 1px solid var(--rule-strong); border-radius: 10px;
+    padding: 10px 14px; font-size: 14px; line-height: 1.5; background: var(--surface); outline: none;
+    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+  }
+  .field textarea {
+    width: 100%; border: 1px solid var(--rule-strong); border-radius: 10px;
+    padding: 14px 16px; font-size: 14px; line-height: 1.68; background: var(--surface); outline: none;
+    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+  }
+  .field input:focus, .field textarea:focus, .field select:focus {
+    border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+
+  /* Custom Template Section Builder */
+  .ct-sec-row {
+    display: grid; grid-template-columns: minmax(120px, 1fr) 126px minmax(180px, 1.8fr) 36px;
+    gap: 8px; align-items: center; padding: 10px;
+    background: var(--canvas); border: 1px solid var(--rule); border-radius: 10px; margin-bottom: 8px;
+  }
+  .ct-sec-row input, .ct-sec-row select {
+    width: 100%; height: 38px; padding: 8px 12px;
+    border: 1px solid var(--rule-strong); border-radius: 8px;
+    background: var(--surface); font-size: 14px; outline: none;
+    transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+  }
+  .ct-sec-row input:focus, .ct-sec-row select:focus {
+    border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+  .ct-del-btn {
+    width: 36px; height: 36px; padding: 0; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--rule); background: var(--surface); color: var(--muted);
+    transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+  }
+  .ct-del-btn:hover { background: var(--accent-tint); color: var(--accent); border-color: rgba(224, 90, 43, 0.35); }
+  @media (max-width: 720px) {
+    .ct-sec-row { grid-template-columns: 1fr 1fr; }
+    .ct-sec-row input:nth-child(3) { grid-column: 1 / -1; }
+  }
+  .dropzone {
+    border: 1.5px dashed var(--rule-strong); border-radius: 12px; padding: 24px;
+    text-align: center; color: var(--muted); background: var(--canvas); cursor: pointer;
+    transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+  }
   .dropzone.drag { border-color: var(--accent); background: var(--accent-tint); }
 
-  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink-strong); color: #fff; padding: 9px 16px; border-radius: 99px; font-size: 12.5px; font-weight: 600; z-index: 9999; display: none; }
-  .toast.show { display: block; }
-
-  @media (max-width: 1180px) {
-    .toc-rail { display: none; }
-    .app { grid-template-columns: 280px 1fr 0px; }
-    .app.chat-open { grid-template-columns: 280px 1fr 330px; }
+  /* Settings & RAG Helpers */
+  .panel-card {
+    background: var(--canvas); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px;
   }
-  @media (max-width: 860px) {
-    .app { grid-template-columns: 1fr; }
-    .sidebar { position: fixed; inset: 0 auto 0 0; width: 86%; max-width: 330px; z-index: 9000; transform: translateX(-105%); transition: transform .2s; box-shadow: 4px 0 24px rgba(0,0,0,0.18); }
+  .rag-hit-card {
+    padding: 16px 18px; border-radius: 12px; background: var(--canvas); margin-bottom: 10px;
+    transition: background-color 150ms var(--ease);
+  }
+  .rag-hit-card:hover { background: #EFEFEB; }
+
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: var(--ink-strong); color: #fff; padding: 9px 18px; border-radius: 99px;
+    font-size: var(--text-sm); font-weight: 600; z-index: 9999; display: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; }
+  }
+  @media (max-width: 1200px) {
+    .toc-rail { display: none; }
+    .app { grid-template-columns: 268px minmax(0, 1fr) 330px; }
+  }
+  @media (max-width: 920px) {
+    .app { grid-template-columns: 0px minmax(0, 1fr) 0px; }
+    .sidebar {
+      position: fixed; inset: 0 auto 0 0; width: 84%; max-width: 310px; z-index: 900;
+      transform: translateX(-105%); transition: transform 180ms var(--ease);
+      box-shadow: 4px 0 28px rgba(0, 0, 0, 0.16);
+    }
     .sidebar.mobile-open { transform: translateX(0); }
-    .chat-pane { position: fixed; inset: 0 0 0 auto; width: 92%; max-width: 380px; z-index: 9100; transform: translateX(105%); transition: transform .2s; box-shadow: -4px 0 24px rgba(0,0,0,0.18); }
-    .chat-pane.mobile-open { transform: translateX(0); }
     .mobile-menu-btn { display: inline-flex; }
-    .reader-wrap { padding: 14px 12px 80px; }
-    .reader-card { padding: 18px 16px; }
-    .workspace-body.split { flex-direction: column; }
-    .workspace-body.split .split-source { width: 100%; height: 40%; border-right: none; border-bottom: 1px solid var(--rule); }
+    .reader-wrap { padding: 14px 12px 72px; }
+    .reader-card { padding: 24px 20px; border-radius: 12px; }
+    .viewbar { padding: 0 12px; }
   }
 </style>
 </head>
@@ -300,41 +560,49 @@
 <div id="readProgress"></div>
 
 <div class="app" id="appRoot">
-  <!-- LEFT SIDEBAR -->
+  <!-- LEFT STONE SIDEBAR -->
   <aside class="sidebar" id="sidebar">
     <div class="brand">
-      <div class="brand-title"><span>📓 Notes Desk</span><span class="brand-badge">EDITORIAL</span></div>
-      <button class="btn btn-primary btn-sm" onclick="openIngestModal()">+ 자료 추가</button>
+      <div class="brand-title">
+        <span class="brand-mark">
+          <svg class="ico" style="width:14px;height:14px;" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        </span>
+        <span>Notes Desk</span>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="openIngestModal()">+ 추가</button>
     </div>
 
     <div class="nav-tabs">
-      <button class="nav-tab active" data-nav="transcript" onclick="switchNav('transcript')">🎙️ 전사</button>
-      <button class="nav-tab" data-nav="study" onclick="switchNav('study')">📚 교재</button>
-      <button class="nav-tab" data-nav="rag" onclick="switchNav('rag')">✨ RAG</button>
-      <button class="nav-tab" data-nav="actions" onclick="switchNav('actions')">✅ 액션</button>
-      <button class="nav-tab" data-nav="settings" onclick="switchNav('settings')">⚙️ 사전</button>
+      <button class="nav-tab active" data-nav="transcript" onclick="switchNav('transcript')">전사</button>
+      <button class="nav-tab" data-nav="study" onclick="switchNav('study')">교재</button>
+      <button class="nav-tab" data-nav="rag" onclick="switchNav('rag')">RAG</button>
+      <button class="nav-tab" data-nav="actions" onclick="switchNav('actions')">액션</button>
+      <button class="nav-tab" data-nav="settings" onclick="switchNav('settings')">사전</button>
     </div>
 
     <div class="search-box" id="searchBox">
       <div class="search-row">
-        <input class="search-input" id="searchInput" placeholder="전문 검색 (예: LoRA, 코칭, PDF)..." onkeydown="if(event.key==='Enter') loadItems()"/>
-        <button class="btn btn-sm" onclick="syncIndex()" title="Obsidian 볼트 새로고침">🔄</button>
+        <svg class="ico" style="color:var(--soft);" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input class="search-input" id="searchInput" placeholder="제목·내용 검색" onkeydown="if(event.key==='Enter') loadItems()"/>
+        <button class="icon-btn" onclick="syncIndex()" title="Obsidian 볼트 동기화">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
       </div>
-      <div class="filter-pills" id="catPills">
-        <button class="pill active" data-cat="" onclick="setCatFilter('')">전체</button>
-        <button class="pill" data-cat="lecture" onclick="setCatFilter('lecture')">🎓 강의</button>
-        <button class="pill" data-cat="coaching_in" onclick="setCatFilter('coaching_in')">🧭 코칭</button>
-        <button class="pill" data-cat="tutoring_out" onclick="setCatFilter('tutoring_out')">🧑‍🏫 과외</button>
-        <button class="pill" data-cat="sales" onclick="setCatFilter('sales')">💼 세일즈</button>
-        <button class="pill" data-cat="meeting" onclick="setCatFilter('meeting')">☕ 미팅</button>
+      <div class="filter-strip" id="catPills">
+        <button class="f-link active" data-cat="" onclick="setCatFilter('')">전체</button>
+        <button class="f-link" data-cat="lecture" onclick="setCatFilter('lecture')">강의</button>
+        <button class="f-link" data-cat="coaching_in" onclick="setCatFilter('coaching_in')">코칭</button>
+        <button class="f-link" data-cat="tutoring_out" onclick="setCatFilter('tutoring_out')">과외</button>
+        <button class="f-link" data-cat="sales" onclick="setCatFilter('sales')">세일즈</button>
+        <button class="f-link" data-cat="meeting" onclick="setCatFilter('meeting')">미팅</button>
       </div>
     </div>
 
     <div class="multi-bar" id="multiBar">
-      <span id="multiCount">0개 선택됨</span>
-      <div style="display:flex;gap:5px;">
-        <button class="btn btn-primary btn-sm" onclick="runMultiRollup()">✨ 통합 노트</button>
-        <button class="btn btn-sm" onclick="clearMulti()">취소</button>
+      <span id="multiCount">0개 선택</span>
+      <div style="display:flex;gap:6px;">
+        <button class="btn btn-primary btn-sm" onclick="runMultiRollup()">통합 노트</button>
+        <button class="btn btn-sm" onclick="clearMulti()" style="color:#fff;background:transparent;border-color:rgba(255,255,255,0.28);">취소</button>
       </div>
     </div>
 
@@ -343,69 +611,122 @@
 
   <!-- CENTER WORKSPACE -->
   <main class="main-pane">
-    <div class="topbar">
-      <div class="topbar-left">
-        <button class="btn btn-sm mobile-menu-btn" onclick="toggleMobileSidebar()">☰</button>
-        <input class="doc-title-input" id="docTitle" value="노트를 선택하세요" onchange="saveItemMeta()"/>
-        <select id="docCategory" class="btn btn-sm" onchange="saveItemMeta()">
-          <option value="lecture">🎓 강의·세미나</option>
-          <option value="coaching_in">🧭 코칭 (받기)</option>
-          <option value="tutoring_out">🧑‍🏫 과외 (가르치기)</option>
-          <option value="sales">💼 세일즈콜</option>
-          <option value="meeting">☕ 미팅·커피챗</option>
-          <option value="memo">📝 메모</option>
-          <option value="study">📚 학습·자료</option>
-        </select>
-        <input id="docSeries" class="btn btn-sm" style="width:120px;" placeholder="시리즈 태그" onchange="saveItemMeta()"/>
+    <!-- Frosted Single-Line Topbar -->
+    <div class="viewbar" id="viewBar">
+      <div class="viewbar-left">
+        <button class="icon-btn mobile-menu-btn" onclick="toggleMobileSidebar()" aria-label="목록 열기">
+          <svg class="ico" viewBox="0 0 24 24"><line x1="3" x2="21" y1="6" y2="6"/><line x1="3" x2="21" y1="12" y2="12"/><line x1="3" x2="21" y1="18" y2="18"/></svg>
+        </button>
+        <div class="view-tabs" id="viewTabs"></div>
+        <div class="seg-group" id="diffToggle" style="display:none;margin-left:8px;">
+          <button class="seg-btn" data-d="beginner" onclick="switchDifficulty('beginner')">입문</button>
+          <button class="seg-btn active" data-d="standard" onclick="switchDifficulty('standard')">표준</button>
+          <button class="seg-btn" data-d="deep" onclick="switchDifficulty('deep')">심화</button>
+        </div>
       </div>
-      <div class="topbar-actions">
-        <button class="btn btn-sm" onclick="adjustFont(-1)" title="글자 작게">A-</button>
-        <button class="btn btn-sm" onclick="adjustFont(1)" title="글자 크게">A+</button>
-        <button class="btn btn-sm" id="splitBtn" onclick="toggleSplit()">📖 2분할</button>
-        <button class="btn btn-sm" id="zenBtn" onclick="toggleZen()">⛶ 집중</button>
-        <button class="btn btn-link btn-sm" onclick="toggleChat()">💬 AI 튜터</button>
+
+      <div class="viewbar-right" id="itemControls">
+        <button class="btn btn-sm" id="splitBtn" onclick="toggleSplit()">
+          <svg class="ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><line x1="12" x2="12" y1="3" y2="21"/></svg>
+          원문 비교
+        </button>
+
+        <div class="menu-wrap">
+          <button class="btn btn-sm" id="toolsBtn" onclick="toggleToolsMenu(event)">
+            도구
+            <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="tools-menu" id="toolsMenu" onclick="event.stopPropagation()">
+            <select id="addTplSelect" class="tm-select" onchange="if(this.value){closeToolsMenu();generateTemplateView(this.value);this.value='';}">
+              <option value="">+ 템플릿 추가 생성...</option>
+            </select>
+            <button class="tm-row" id="refineBtn" onclick="closeToolsMenu();refineTranscript();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                전사 정제·화자구분
+              </span>
+            </button>
+            <button class="tm-row" onclick="closeToolsMenu();regenerateDeep();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275Z"/></svg>
+                심화 모델 재분석
+              </span>
+            </button>
+            <button class="tm-row" onclick="closeToolsMenu();toggleEditMode();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                노트 직접 편집
+              </span>
+            </button>
+            <div class="tm-div"></div>
+            <button class="tm-row" onclick="closeToolsMenu();generateDiagram();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><path d="M10 6.5h4M17.5 10v4"/></svg>
+                HTML/SVG 도해 생성
+              </span>
+            </button>
+            <button class="tm-row" onclick="closeToolsMenu();generateVisualImage();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+                비유 이미지 생성
+              </span>
+            </button>
+            <button class="tm-row" onclick="closeToolsMenu();exportPdf();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                PDF 내보내기
+              </span>
+            </button>
+            <button class="tm-row" onclick="closeToolsMenu();copyCurrentMd();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                마크다운 복사
+              </span>
+            </button>
+            <div class="tm-div"></div>
+            <div class="tm-row" style="cursor:default;">
+              <span class="tm-row-left">글자 크기</span>
+              <div style="display:flex;gap:4px;">
+                <button class="btn btn-sm" onclick="adjustFont(-1)">-</button>
+                <button class="btn btn-sm" onclick="adjustFont(1)">+</button>
+              </div>
+            </div>
+            <button class="tm-row" onclick="closeToolsMenu();toggleZen();">
+              <span class="tm-row-left">
+                <svg class="ico" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>
+                집중 모드 전환
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-sm" id="chatToggleBtn" onclick="toggleChat()">AI 튜터</button>
       </div>
     </div>
 
-    <!-- Sticky Audio Player -->
+    <!-- Sticky Frosted Audio Bar -->
     <div class="audio-bar" id="audioBar">
       <audio id="audioPlayer" controls preload="metadata"></audio>
-      <div class="speed-btns">
-        <button class="btn btn-sm speed-btn active" onclick="setSpeed(1)">1x</button>
-        <button class="btn btn-sm speed-btn" onclick="setSpeed(1.25)">1.25x</button>
-        <button class="btn btn-sm speed-btn" onclick="setSpeed(1.5)">1.5x</button>
-        <button class="btn btn-sm speed-btn" onclick="setSpeed(2)">2x</button>
+      <div class="seg-group">
+        <button class="seg-btn active" onclick="setSpeed(1)">1x</button>
+        <button class="seg-btn" onclick="setSpeed(1.25)">1.25x</button>
+        <button class="seg-btn" onclick="setSpeed(1.5)">1.5x</button>
+        <button class="seg-btn" onclick="setSpeed(2)">2x</button>
       </div>
     </div>
 
-    <!-- View Tabs & Visual Studio Bar -->
-    <div class="viewbar" id="viewBar">
-      <div class="view-tabs" id="viewTabs"></div>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <div class="diff-toggle" id="diffToggle" style="display:none;">
-          <button class="diff-btn" data-d="beginner" onclick="switchDifficulty('beginner')">🌱 입문</button>
-          <button class="diff-btn active" data-d="standard" onclick="switchDifficulty('standard')">📘 표준</button>
-          <button class="diff-btn" data-d="deep" onclick="switchDifficulty('deep')">⚡ 심화</button>
-        </div>
-        <select id="addTplSelect" class="btn btn-sm" onchange="if(this.value){generateTemplateView(this.value);this.value='';}">
-          <option value="">+ 템플릿 생성</option>
-        </select>
-        <button class="btn btn-sm" onclick="regenerateDeep()" title="최고품질 모델(role-reason)로 재분석">🧠 심화재분석</button>
-        <button class="btn btn-sm" id="refineBtn" onclick="refineTranscript()" title="용어사전 기반 전사 재보정">🔄 재보정</button>
-        <button class="btn btn-sm" id="editBtn" onclick="toggleEditMode()">✏️ 편집</button>
-        <button class="btn btn-sm" onclick="generateDiagram()">📊 도해</button>
-        <button class="btn btn-sm" onclick="generateVisualImage()">🎨 이미지</button>
-        <button class="btn btn-sm" onclick="exportPdf()">📕 PDF</button>
-        <button class="btn btn-sm" onclick="copyCurrentMd()">📋 복사</button>
-      </div>
-    </div>
-
-    <!-- Main Body (Split Source + Reader + Floating TOC) -->
+    <!-- Main Body -->
     <div class="workspace-body" id="workspaceBody">
       <section class="split-source" id="splitSource">
         <div class="split-header">
-          <span id="splitTitle">원문 / 페이지</span>
-          <button class="btn btn-sm" onclick="toggleSplit()">닫기</button>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span id="splitTitle">원문 비교</span>
+            <div class="seg-group" id="splitModeSeg" style="display:none;">
+              <button class="seg-btn active" id="splitModeRefBtn" onclick="setSplitMode('refined')">정제 전사록</button>
+              <button class="seg-btn" id="splitModeSegBtn" onclick="setSplitMode('segments')">원본 구간</button>
+            </div>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="toggleSplit()">닫기</button>
         </div>
         <div class="split-scroll" id="splitContent"></div>
       </section>
@@ -413,8 +734,8 @@
       <div class="reader-wrap" id="readerWrap" onscroll="onReaderScroll()">
         <div class="reader-grid">
           <article class="reader-card" id="readerCard">
-            <div style="color:var(--soft);text-align:center;padding:50px 10px;">
-              왼쪽 목록에서 녹음 전사본이나 학습 자료를 선택하거나, <strong>+ 자료 추가</strong>로 PDF·YouTube·GitHub를 올려보세요.
+            <div style="color:var(--soft);text-align:center;padding:64px 16px;">
+              왼쪽 목록에서 노트를 선택하거나, 상단 <strong>+ 추가</strong> 버튼으로 PDF · YouTube · GitHub 자료를 가져오세요.
             </div>
           </article>
           <aside class="toc-rail empty" id="tocRail">
@@ -426,31 +747,32 @@
     </div>
   </main>
 
-  <!-- RIGHT AI TUTOR CHAT -->
+  <!-- RIGHT AI TUTOR DRAWER -->
   <aside class="chat-pane" id="chatPane">
     <div class="chat-head">
-      <span>🦊 1:1 AI 스터디 튜터</span>
-      <button class="btn btn-sm" onclick="toggleChat()">✕</button>
+      <span>1:1 AI 스터디 튜터</span>
+      <button class="icon-btn" onclick="toggleChat()" aria-label="튜터 닫기">
+        <svg class="ico" viewBox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
+      </button>
     </div>
     <div class="chat-messages" id="chatMessages">
       <div class="chat-msg bot">
-        본문을 읽다 헷갈리는 부분을 <strong>드래그</strong>하거나 아래에 질문해 주세요.<br/>
-        원문과 타임스탬프 근거를 바탕으로 비유+상세 설명을 드립니다.
+        본문을 읽다 이해가 안 되는 문장을 <strong>드래그</strong>하거나 아래에 바로 질문하세요. 원문과 타임스탬프 근거로 설명해 드립니다.
       </div>
     </div>
     <div class="chat-input-box">
-      <div id="pendingQuoteBox" style="display:none;font-size:11.5px;background:var(--accent-tint);padding:6px 8px;border-radius:6px;border-left:3px solid var(--accent);">
-        <div style="display:flex;justify-content:space-between;"><strong>선택한 문장</strong><a href="#" onclick="clearQuote();return false;">지우기</a></div>
+      <div id="pendingQuoteBox" style="display:none;font-size:13px;background:var(--accent-tint);padding:7px 10px;border-radius:8px;border-left:2.5px solid var(--accent);">
+        <div style="display:flex;justify-content:space-between;margin-bottom:2px;"><strong>선택한 문장</strong><a href="#" onclick="clearQuote();return false;" style="color:var(--link);">지우기</a></div>
         <div id="pendingQuoteText" style="color:var(--muted);max-height:48px;overflow:hidden;"></div>
       </div>
-      <textarea class="chat-textarea" id="chatInput" placeholder="예: 이 개념을 내 실무 예시로 쉽게 풀어줘..." onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendChat();}"></textarea>
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <select id="chatMode" class="btn btn-sm">
+      <textarea class="chat-textarea" id="chatInput" placeholder="예: 이 개념을 실무 B2B 세일즈 예시로 설명해줘" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();sendChat();}"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <select id="chatMode" class="btn btn-sm" style="flex:1;">
           <option value="free">기본 상세 설명</option>
-          <option value="analogy">💡 일상 비유 중심</option>
-          <option value="work">💼 실무 적용 예시</option>
-          <option value="evidence">🔍 원문/타임스탬프 근거</option>
-          <option value="quiz">❓ 이해도 체크 퀴즈</option>
+          <option value="analogy">일상 비유 중심</option>
+          <option value="work">실무 적용 예시</option>
+          <option value="evidence">원문/타임스탬프 근거</option>
+          <option value="quiz">이해도 체크 퀴즈</option>
         </select>
         <button class="btn btn-primary btn-sm" onclick="sendChat()">질문 보내기</button>
       </div>
@@ -460,44 +782,45 @@
 
 <!-- Selection Floating Popover -->
 <div id="selPopover">
-  <button onclick="askSelection('analogy')">💡 쉽게 비유</button>
-  <button onclick="askSelection('work')">💼 실무 예시</button>
-  <button onclick="askSelection('evidence')">🔍 원문 근거</button>
-  <button onclick="askSelection('quiz')">❓ 퀴즈</button>
+  <button onclick="askSelection('analogy')">쉽게 비유</button>
+  <button onclick="askSelection('work')">실무 예시</button>
+  <button onclick="askSelection('evidence')">원문 근거</button>
+  <button onclick="askSelection('quiz')">퀴즈</button>
 </div>
 
 <!-- Ingest Modal -->
-<div class="modal-backdrop" id="ingestModal">
+<div class="modal-backdrop" id="ingestModal" onclick="if(event.target===this) closeIngestModal()">
   <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h2 style="margin:0;font-size:18px;">📚 학습 자료 & 문서 추가</h2>
-      <button class="btn btn-sm" onclick="closeIngestModal()">✕</button>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <h2 style="margin:0;font-size:var(--text-heading);color:var(--ink-strong);">학습 자료 & 문서 추가</h2>
+      <button class="icon-btn" onclick="closeIngestModal()">
+        <svg class="ico" viewBox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
+      </button>
     </div>
     <div class="field">
-      <label>URL로 추가 (YouTube · GitHub 레포 · 웹 아티클)</label>
-      <div style="display:flex;gap:6px;">
+      <label>URL 가져오기 (YouTube · GitHub 레포 · 웹 아티클)</label>
+      <div style="display:flex;gap:8px;">
         <input id="ingestUrl" placeholder="https://github.com/... 또는 https://youtube.com/..."/>
         <button class="btn btn-primary" onclick="submitUrlIngest()">분석 시작</button>
       </div>
     </div>
-    <hr style="border:none;border-top:1px solid var(--rule);margin:16px 0;"/>
     <div class="field">
       <label>파일 업로드 (PDF · PPTX · DOCX · MD · TXT)</label>
       <div class="dropzone" id="dropZone" onclick="document.getElementById('fileInput').click()">
         파일을 여기에 끌어다 놓거나 클릭해 선택하세요<br/>
-        <span style="font-size:12px;color:var(--soft);">PDF 슬라이드 도표는 Vision 모델이 함께 해설합니다</span>
+        <span style="font-size:13px;color:var(--soft);">PDF 슬라이드 도표는 Vision 모델이 함께 해설합니다</span>
         <input type="file" id="fileInput" style="display:none" accept=".pdf,.pptx,.docx,.md,.txt" onchange="if(this.files[0]) uploadFile(this.files[0])"/>
       </div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
       <div class="field"><label>제목 (선택)</label><input id="ingestTitle" placeholder="자동 감지"/></div>
       <div class="field"><label>시리즈 태그 (선택)</label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
       <div class="field">
         <label>기본 교재 난이도</label>
         <select id="ingestDiff">
-          <option value="beginner">🌱 입문·비유</option>
-          <option value="standard" selected>📘 표준·상세</option>
-          <option value="deep">⚡ 심화·실무</option>
+          <option value="beginner">입문 · 비유</option>
+          <option value="standard" selected>표준 · 상세</option>
+          <option value="deep">심화 · 실무</option>
         </select>
       </div>
     </div>
@@ -510,6 +833,12 @@
 const BASE = "__NOTES_BASE_PATH__";
 const api = (p) => (BASE || "") + p;
 
+const CAT_NAMES = {
+  lecture: "강의", coaching_in: "코칭", tutoring_out: "과외",
+  sales: "세일즈", meeting: "미팅", memo: "메모", study: "교재"
+};
+const SPK_COLORS = ["#E05A2B", "#2554A3", "#1F8A70", "#8B5CF6", "#B7791F", "#0E7490"];
+
 let state = {
   nav: "transcript",
   category: "",
@@ -518,9 +847,10 @@ let state = {
   currentId: null,
   detail: null,
   activeView: "detailed",
+  splitMode: "refined",
   editMode: false,
   fontSize: 16,
-  chatOpen: window.innerWidth > 1180,
+  chatOpen: window.innerWidth > 920,
   chatHistory: [],
   pendingQuote: "",
   templates: { transcript: {}, study: {}, custom: {} },
@@ -528,15 +858,27 @@ let state = {
 };
 
 if (window.mermaid) {
-  mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "loose" });
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: "base",
+    themeVariables: {
+      primaryColor: "#F2F2EF",
+      primaryTextColor: "#14161D",
+      primaryBorderColor: "#5A6275",
+      lineColor: "#5A6275",
+      secondaryColor: "#FFF5F0",
+      tertiaryColor: "#EEF3FA",
+      fontFamily: "Pretendard Variable, sans-serif",
+    },
+  });
 }
 
 function toast(msg, ms = 3200) {
   const el = document.getElementById("toast");
   el.textContent = msg;
-  el.classList.add("show");
-  clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove("show"), ms);
+  el.style.display = "block";
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.style.display = "none"; }, ms);
 }
 
 async function reqJson(url, opts = {}) {
@@ -547,19 +889,25 @@ async function reqJson(url, opts = {}) {
 }
 
 async function pollJob(jobId, label) {
-  toast(`${label} 작업 중...`, 60000);
+  toast(`${label} 진행 중...`, 60000);
   for (let i = 0; i < 180; i++) {
     await new Promise(r => setTimeout(r, 2000));
     const data = await reqJson(`/api/jobs/${jobId}`);
     const j = data.job;
-    if (j.status === "done") {
-      toast(`${label} 완료!`);
-      return j.result;
-    }
+    if (j.status === "done") { toast(`${label} 완료`); return j.result; }
     if (j.status === "error") throw new Error(j.error || `${label} 실패`);
   }
   throw new Error("작업 시간 초과");
 }
+
+function toggleToolsMenu(e) {
+  e.stopPropagation();
+  document.getElementById("toolsMenu").classList.toggle("show");
+}
+function closeToolsMenu() {
+  document.getElementById("toolsMenu").classList.remove("show");
+}
+document.addEventListener("click", () => closeToolsMenu());
 
 // Navigation & Sidebar
 function switchNav(nav) {
@@ -580,7 +928,7 @@ function switchNav(nav) {
 
 function setCatFilter(cat) {
   state.category = cat;
-  document.querySelectorAll("#catPills .pill").forEach(p => p.classList.toggle("active", p.dataset.cat === cat));
+  document.querySelectorAll("#catPills .f-link").forEach(p => p.classList.toggle("active", p.dataset.cat === cat));
   loadItems();
 }
 
@@ -602,36 +950,37 @@ async function syncIndex() {
 function renderItemList() {
   const box = document.getElementById("itemList");
   if (!state.items.length) {
-    box.innerHTML = `<div style="padding:24px;text-align:center;color:var(--soft);font-size:13px;">항목이 없습니다.</div>`;
+    box.innerHTML = `<div style="padding:28px 12px;text-align:center;color:var(--soft);font-size:13px;">표시할 노트가 없습니다.</div>`;
     return;
   }
   box.innerHTML = state.items.map(it => {
     const active = it.id === state.currentId ? "active" : "";
     const checked = state.selectedMulti.has(it.id) ? "checked" : "";
     const snip = it.view_snip || it.raw_snip || "";
+    const dt = (it.recorded_at || "").slice(5, 16);
+    const metaParts = [
+      `<span class="cat-txt">${escapeHtml(CAT_NAMES[it.category] || it.category)}</span>`,
+      it.series ? escapeHtml(it.series) : "",
+      dt ? escapeHtml(dt) : "",
+      it.duration ? escapeHtml(it.duration) : "",
+    ].filter(Boolean).join(" · ");
     return `
       <div class="item-card ${active}" onclick="openItem('${it.id}')">
         <div class="item-card-top">
           <input type="checkbox" ${checked} onclick="event.stopPropagation();toggleMulti('${it.id}', this.checked)"/>
           <div class="item-card-title">${escapeHtml(it.title)}</div>
         </div>
-        <div class="item-meta">
-          <span class="cat-tag">${escapeHtml(it.category)}</span>
-          ${it.series ? `<span class="series-tag">${escapeHtml(it.series)}</span>` : ""}
-          <span>${escapeHtml((it.recorded_at || "").slice(0, 16))}</span>
-          ${it.duration ? `<span>· ${escapeHtml(it.duration)}</span>` : ""}
-        </div>
+        <div class="item-meta">${metaParts}</div>
         ${snip ? `<div class="snip">${snip}</div>` : ""}
       </div>`;
   }).join("");
 }
 
 function toggleMulti(id, on) {
-  if (on) state.selectedMulti.add(id);
-  else state.selectedMulti.delete(id);
+  if (on) state.selectedMulti.add(id); else state.selectedMulti.delete(id);
   const bar = document.getElementById("multiBar");
   bar.classList.toggle("show", state.selectedMulti.size >= 2);
-  document.getElementById("multiCount").textContent = `${state.selectedMulti.size}개 선택됨`;
+  document.getElementById("multiCount").textContent = `${state.selectedMulti.size}개 선택`;
 }
 function clearMulti() {
   state.selectedMulti.clear();
@@ -641,36 +990,34 @@ function clearMulti() {
 
 async function runMultiRollup() {
   const ids = Array.from(state.selectedMulti);
-  const title = prompt("통합 마스터 노트 제목을 입력하세요:", "통합 복습 노트");
+  if (ids.length < 2) return;
+  const title = prompt("통합 시리즈 노트 제목:", "연속 학습 통합 정리");
   if (!title) return;
   const r = await reqJson("/api/series/rollup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title, item_ids: ids }),
   });
-  const res = await pollJob(r.job_id, "통합 노트 생성");
+  const res = await pollJob(r.job_id, "다중 노트 통합");
   clearMulti();
-  switchNav("study");
+  await loadItems();
   if (res && res.item_id) openItem(res.item_id);
 }
 
-// Item Detail & View Rendering
+// Open Item & Render Views
 async function openItem(itemId, preferredView = null) {
   state.currentId = itemId;
   state.editMode = false;
   state.chatHistory = [];
   document.getElementById("sidebar").classList.remove("mobile-open");
+  document.getElementById("itemControls").style.display = "flex";
   renderItemList();
 
   const data = await reqJson(`/api/items/${encodeURIComponent(itemId)}`);
   state.detail = data;
   const meta = data.meta || {};
 
-  document.getElementById("docTitle").value = meta.title || itemId;
-  document.getElementById("docCategory").value = meta.category || "memo";
-  document.getElementById("docSeries").value = meta.series || "";
-
-  // Audio player
+  // Audio bar
   const audioBar = document.getElementById("audioBar");
   const player = document.getElementById("audioPlayer");
   if (data.has_audio) {
@@ -681,24 +1028,27 @@ async function openItem(itemId, preferredView = null) {
     player.removeAttribute("src");
   }
 
-  // Determine default view
+  // Pick default view
   const views = data.views || {};
   const availableKeys = Object.keys(views);
+  const rec = meta.recommended_template || "";
   if (preferredView && (views[preferredView] || preferredView === "refined" || preferredView === "raw")) {
     state.activeView = preferredView;
+  } else if (views.detailed) {
+    state.activeView = "detailed";
+  } else if (rec && views[rec]) {
+    state.activeView = rec;
   } else if (views[meta.category]) {
     state.activeView = meta.category;
   } else if (views.study_guide) {
     state.activeView = "study_guide";
-  } else if (views.detailed) {
-    state.activeView = "detailed";
   } else if (availableKeys.length) {
     state.activeView = availableKeys[0];
   } else {
     state.activeView = data.refined_text ? "refined" : "raw";
   }
 
-  document.getElementById("refineBtn").style.display = meta.kind === "transcript" ? "inline-flex" : "none";
+  document.getElementById("refineBtn").style.display = meta.kind === "transcript" ? "flex" : "none";
   renderViewTabs();
   populateTemplateDropdown();
   renderMainContent();
@@ -710,31 +1060,40 @@ function viewLabel(key) {
   const base = key.split("__")[0];
   const diff = key.includes("__") ? key.split("__")[1] : "";
   const t = all[base];
-  const diffMap = { beginner: " (입문)", deep: " (심화)" };
-  if (t) return `${t.icon || "📄"} ${t.name}${diffMap[diff] || ""}`;
-  if (key === "legacy_summary") return "📝 기존 요약";
-  if (key === "refined") return "✨ 정제 원문";
-  if (key === "raw") return "🎙️ 원본 전사";
+  const diffMap = { beginner: " · 입문", deep: " · 심화" };
+  if (t) return `${t.name}${diffMap[diff] || ""}`;
+  if (key === "legacy_summary") return "기존 요약";
+  if (key === "refined") return "정제 전사록";
+  if (key === "raw") return "원본";
   return key;
 }
 
 function renderViewTabs() {
   const d = state.detail;
+  const meta = d.meta || {};
   const keys = Object.keys(d.views || {});
-  const tabs = [];
-  for (const k of keys) tabs.push(k);
-  if (d.refined_text) tabs.push("refined");
-  if (d.raw_text) tabs.push("raw");
+  const rec = meta.recommended_template || "";
+  // Put detailed + recommended first, then any additional generated views, then refined, then raw
+  const ordered = [];
+  if (keys.includes("detailed")) ordered.push("detailed");
+  if (rec && keys.includes(rec) && !ordered.includes(rec)) ordered.push(rec);
+  for (const k of keys) {
+    if (k === "legacy_summary" && keys.includes("detailed")) continue;
+    if (!ordered.includes(k)) ordered.push(k);
+  }
+  if (d.refined_text) ordered.push("refined");
+  if (d.raw_text) ordered.push("raw");
 
   const box = document.getElementById("viewTabs");
-  box.innerHTML = tabs.map(k =>
-    `<button class="vtab ${state.activeView === k ? "active" : ""}" onclick="selectView('${k}')">${escapeHtml(viewLabel(k))}</button>`
-  ).join("");
+  box.innerHTML = ordered.map(k => {
+    const isRec = rec && k === rec;
+    return `<button class="vtab ${state.activeView === k ? "active" : ""}" onclick="selectView('${k}')">${escapeHtml(viewLabel(k))}${isRec ? `<span class="rec-dot">추천</span>` : ""}</button>`;
+  }).join("");
 
-  const showDiff = state.activeView.startsWith("study_guide") || (d.meta && d.meta.kind === "study");
+  const showDiff = state.activeView.startsWith("study_guide") || (meta.kind === "study");
   document.getElementById("diffToggle").style.display = showDiff ? "inline-flex" : "none";
   const curDiff = state.activeView.includes("__") ? state.activeView.split("__")[1] : "standard";
-  document.querySelectorAll(".diff-btn").forEach(b => b.classList.toggle("active", b.dataset.d === curDiff));
+  document.querySelectorAll("#diffToggle .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.d === curDiff));
 }
 
 function selectView(k) {
@@ -751,8 +1110,8 @@ function populateTemplateDropdown() {
   const pool = d && d.meta && d.meta.kind === "study"
     ? { ...state.templates.study, ...state.templates.transcript, ...state.templates.custom }
     : { ...state.templates.transcript, ...state.templates.study, ...state.templates.custom };
-  sel.innerHTML = `<option value="">+ 템플릿 생성</option>` + Object.entries(pool).map(([k, v]) =>
-    `<option value="${k}">${v.icon || "📄"} ${escapeHtml(v.name)} ${existing.has(k) ? "(재생성)" : ""}</option>`
+  sel.innerHTML = `<option value="">+ 템플릿 추가 생성...</option>` + Object.entries(pool).map(([k, v]) =>
+    `<option value="${k}">${escapeHtml(v.name)} ${existing.has(k) ? "(재생성)" : ""}</option>`
   ).join("");
 }
 
@@ -764,16 +1123,106 @@ function currentMarkdownText() {
   return (d.views && d.views[state.activeView]) || "";
 }
 
+function speakerColor(name) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return SPK_COLORS[h % SPK_COLORS.length];
+}
+
+function splitParagraphFallback(txt) {
+  const clean = (txt || "").trim();
+  if (!clean) return "";
+  const blocks = clean.split(/\n{2,}/);
+  const out = [];
+  for (const b of blocks) {
+    if (b.length <= 240) { out.push(b); continue; }
+    const sents = b.split(/(?<=[.?!다요죠]\s+)/);
+    for (let i = 0; i < sents.length; i += 3) {
+      const grp = sents.slice(i, i + 3).join("").trim();
+      if (grp) out.push(grp);
+    }
+  }
+  return out.join("\n\n");
+}
+
+function renderFormattedTranscript(rawText, isRawUnrefined = false) {
+  const text = (rawText || "").trim();
+  if (!text) return `<p style="color:var(--soft);">전사 내용이 없습니다.</p>`;
+
+  const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?)?(?:\s*[:：]\s*(.*))?$/;
+  const tsOnlyRe = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/;
+  const lines = text.split("\n");
+  const turns = [];
+  let cur = null;
+
+  for (const ln of lines) {
+    const t = ln.trim();
+    const mSpk = t.match(spkLineRe);
+    if (mSpk) {
+      if (cur && cur.paras.length) turns.push(cur);
+      cur = { speaker: mSpk[1].trim(), ts: mSpk[2] || "", paras: [] };
+      if (mSpk[3] && mSpk[3].trim()) cur.paras.push(mSpk[3].trim());
+      continue;
+    }
+    const mTs = t.match(tsOnlyRe);
+    if (mTs && (!cur || (cur.paras.join("").length > 260))) {
+      if (cur && cur.paras.length) turns.push(cur);
+      cur = { speaker: "", ts: mTs[1], paras: [] };
+      if (mTs[2]) cur.paras.push(mTs[2].trim());
+      continue;
+    }
+    if (!cur) cur = { speaker: "", ts: "", paras: [] };
+    if (t) cur.paras.push(t);
+    else if (cur.paras.length && cur.paras[cur.paras.length - 1] !== "") cur.paras.push("");
+  }
+  if (cur && cur.paras.length) turns.push(cur);
+
+  const hasSpeakers = turns.some(t => !!t.speaker);
+  let banner = "";
+  if (!hasSpeakers && state.detail?.meta?.kind === "transcript") {
+    banner = `
+      <div class="callout callout-tip" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:0;">
+        <span>화자 구분과 문단 정제를 실행하면 대화 흐름대로 더 읽기 쉽게 정리됩니다.</span>
+        <button class="btn btn-primary btn-sm" onclick="refineTranscript()">지금 정제하기</button>
+      </div>`;
+  }
+
+  const bodyHtml = turns.map(t => {
+    const joined = splitParagraphFallback(t.paras.join("\n"));
+    const parasHtml = joined.split(/\n{2,}/).filter(Boolean).map(p => {
+      let safe = escapeHtml(p).replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
+        `<button class="ts-badge" onclick="jumpToTimestamp('${ts}')">${ts}</button>`
+      );
+      return `<p>${safe.replace(/\n/g, "<br/>")}</p>`;
+    }).join("");
+    const col = t.speaker ? speakerColor(t.speaker) : "var(--soft)";
+    const headHtml = (t.speaker || t.ts) ? `
+      <div class="turn-head">
+        ${t.speaker ? `<span class="spk-dot" style="background:${col};"></span><span class="spk-name">${escapeHtml(t.speaker)}</span>` : ""}
+        ${t.ts ? `<button class="ts-badge" onclick="jumpToTimestamp('${t.ts}')">${t.ts}</button>` : ""}
+      </div>` : "";
+    return `<div class="turn-block" ${t.speaker ? `style="border-left-color:${col}33;"` : ""}>${headHtml}<div class="turn-body">${parasHtml}</div></div>`;
+  }).join("");
+
+  return banner + `<div class="dialogue-stream">${bodyHtml}</div>`;
+}
+
 function formatEditorialMarkdown(mdText) {
-  // Pre-convert Obsidian callouts (> [!SUMMARY]...) into HTML divs before Marked runs
-  const lines = mdText.split("\n");
+  // Handle inline math tokens cleanly outside code fences before Marked runs
+  const fenceParts = mdText.split(/(```[\s\S]*?```)/g);
+  const preprocessed = fenceParts.map((part, idx) => {
+    if (idx % 2 === 1) return part;
+    return part.replace(/\$([a-zA-Z0-9_\\^]{1,24})\$/g, (_, m) => `<code>${m.replace(/^\\/, "")}</code>`);
+  }).join("");
+
+  const lines = preprocessed.split("\n");
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
     const m = ln.match(/^\s*>\s*\[!(SUMMARY|TIP|WARNING|QUOTE|NOTE)\]\s*(.*)$/i);
     if (m) {
       const ctype = m[1].toLowerCase();
-      const lblMap = { summary: "📌 핵심 요약", tip: "💡 쉬운 비유 · 실무 팁", warning: "⚠️ 주의사항", quote: "💬 원문 핵심 발화", note: "📝 참고" };
+      const lblMap = { summary: "핵심 요약", tip: "비유 · 실무 팁", warning: "주의사항", quote: "원문 발화", note: "참고" };
       const bodyLines = [];
       if (m[2]) bodyLines.push(m[2]);
       while (i + 1 < lines.length && lines[i + 1].trim().startsWith(">")) {
@@ -790,26 +1239,57 @@ function formatEditorialMarkdown(mdText) {
   if (window.DOMPurify) {
     html = DOMPurify.sanitize(html, { ADD_TAGS: ["details", "summary"], ADD_ATTR: ["open"] });
   }
-  // Convert [MM:SS] / [HH:MM:SS] into clickable 3-way sync buttons & wrap tables
-  html = html.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (full, ts) =>
+  // Fix leftover **bold** spans followed immediately by Korean particles (e.g. **단어**야) outside code blocks
+  html = html.split(/(<code[\s\S]*?<\/code>|<pre[\s\S]*?<\/pre>)/gi).map((seg, idx) =>
+    idx % 2 === 1 ? seg : seg.replace(/\*\*([^<*\n]+?)\*\*/g, "<strong>$1</strong>")
+  ).join("");
+  html = html.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
     `<button class="ts-badge" onclick="jumpToTimestamp('${ts}')">${ts}</button>`
   );
   html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
   return html;
 }
 
+function autoResizeTitle(el) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = el.scrollHeight + "px";
+}
+
+function renderDocHeaderHtml(meta) {
+  const cats = [
+    ["lecture", "강의·세미나"], ["coaching_in", "코칭(받기)"], ["tutoring_out", "과외(가르치기)"],
+    ["sales", "세일즈콜"], ["meeting", "미팅·커피챗"], ["memo", "메모"], ["study", "학습·자료"]
+  ];
+  const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");
+  const rec = (meta.recorded_at || "").slice(0, 16);
+  const dur = meta.duration ? ` · ${escapeHtml(meta.duration)}` : "";
+  return `
+    <header class="doc-header">
+      <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(meta.title || state.currentId || "")}</textarea>
+      <div class="doc-byline">
+        ${rec ? `<span>${escapeHtml(rec)}${dur}</span><span>·</span>` : ""}
+        <select id="docCategory" class="doc-inline-select" onchange="saveItemMeta()">${catOpts}</select>
+        <span>·</span>
+        <input id="docSeries" class="doc-inline-input" value="${escapeHtml(meta.series || "")}" placeholder="+ 시리즈 태그" onchange="saveItemMeta()"/>
+      </div>
+    </header>`;
+}
+
 async function renderMainContent() {
   const card = document.getElementById("readerCard");
   const d = state.detail;
   if (!d) return;
+  const meta = d.meta || {};
+  const headerHtml = renderDocHeaderHtml(meta);
 
   if (state.editMode) {
     const raw = currentMarkdownText();
-    card.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <strong>✏️ 노트 직접 편집 (${escapeHtml(viewLabel(state.activeView))})</strong>
-        <div style="display:flex;gap:6px;">
-          <button class="btn btn-primary btn-sm" onclick="saveInlineEdit()">💾 저장 & Obsidian 동기화</button>
+    card.innerHTML = headerHtml + `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <strong>편집 중 — ${escapeHtml(viewLabel(state.activeView))}</strong>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary btn-sm" onclick="saveInlineEdit()">저장 & Obsidian 동기화</button>
           <button class="btn btn-sm" onclick="toggleEditMode()">취소</button>
         </div>
       </div>
@@ -818,14 +1298,18 @@ async function renderMainContent() {
     return;
   }
 
-  const md = currentMarkdownText();
-  let html = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(md)}</div>`;
+  let bodyHtml = "";
+  if (state.activeView === "refined" || state.activeView === "raw") {
+    bodyHtml = renderFormattedTranscript(currentMarkdownText(), state.activeView === "raw");
+  } else {
+    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText())}</div>`;
+  }
 
-  // Render Mermaid code blocks inside mdRendered after mount
-  // Plus Pinned Q&As + Visual Studio Diagrams & Images & PDF exports
+  let html = headerHtml + bodyHtml;
+
   if (d.qas && d.qas.length) {
-    html += `<section class="studio-section"><h2>📌 박제한 1:1 튜터 Q&A (${d.qas.length})</h2>` + d.qas.map(q => `
-      <div class="callout callout-tip" style="margin-bottom:10px;">
+    html += `<section class="studio-section"><h2>노트에 박제한 1:1 튜터 Q&A (${d.qas.length})</h2>` + d.qas.map(q => `
+      <div class="callout callout-tip" style="margin-bottom:12px;">
         <div class="callout-title">Q. ${escapeHtml(q.question)} <span style="font-weight:400;color:var(--soft);">(${escapeHtml(q.created_at || "")})</span></div>
         ${q.quote ? `<div class="chat-quote">${escapeHtml(q.quote)}</div>` : ""}
         <div class="md-body">${formatEditorialMarkdown(q.answer || "")}</div>
@@ -833,10 +1317,10 @@ async function renderMainContent() {
   }
 
   if ((d.diagrams && d.diagrams.length) || (d.images && d.images.length) || (d.exports && d.exports.length)) {
-    html += `<section class="studio-section"><h2>🎨 Visual Studio 산출물</h2>`;
+    html += `<section class="studio-section"><h2>Visual Studio 산출물</h2>`;
     if (d.exports && d.exports.length) {
-      html += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">` + d.exports.map(f =>
-        `<a class="btn btn-link btn-sm" target="_blank" href="${api(`/api/exports/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`)}">📕 ${escapeHtml(f)}</a>`
+      html += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">` + d.exports.map(f =>
+        `<a class="btn btn-sm" target="_blank" href="${api(`/api/exports/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`)}">PDF · ${escapeHtml(f)}</a>`
       ).join("") + `</div>`;
     }
     if (d.diagrams && d.diagrams.length) {
@@ -845,8 +1329,8 @@ async function renderMainContent() {
         return `
           <div class="diagram-frame-box">
             <div class="diagram-frame-head">
-              <span>📊 ${escapeHtml(f)}</span>
-              <a class="btn btn-sm" target="_blank" href="${src}">새 창 / 저장 ↗</a>
+              <span>도해 · ${escapeHtml(f)}</span>
+              <a class="btn btn-ghost btn-sm" target="_blank" href="${src}">새 창 열기</a>
             </div>
             <iframe class="diagram-frame" src="${src}"></iframe>
           </div>`;
@@ -855,25 +1339,38 @@ async function renderMainContent() {
     if (d.images && d.images.length) {
       html += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:12px;">` + d.images.map(f => {
         const src = api(`/api/images/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`);
-        return `<a target="_blank" href="${src}"><img src="${src}" style="width:100%;border-radius:8px;border:1px solid var(--rule);"/></a>`;
+        return `<a target="_blank" href="${src}"><img src="${src}" style="width:100%;border-radius:10px;border:1px solid var(--rule);"/></a>`;
       }).join("") + `</div>`;
     }
     html += `</section>`;
   }
 
   card.innerHTML = html;
+  autoResizeTitle(document.getElementById("docTitle"));
 
-  // Render Mermaid diagrams cleanly
   if (window.mermaid) {
     const blocks = card.querySelectorAll("pre code.language-mermaid");
     for (let i = 0; i < blocks.length; i++) {
       const code = blocks[i];
-      const div = document.createElement("div");
-      div.className = "mermaid";
-      div.textContent = code.textContent;
-      code.parentElement.replaceWith(div);
+      let rawMmd = (code.textContent || "")
+        .replace(/""/g, '"')
+        .replace(/\\n/g, " ")
+        .trim();
+      // Auto-close missing ] or ) right before an arrow if LLM omitted it
+      rawMmd = rawMmd.replace(/\[([^\[\]\n]+?)"\s+(-->|---)/g, '[$1"] $2');
+      try {
+        await mermaid.parse(rawMmd);
+        const uid = "mmd_" + Date.now() + "_" + i;
+        const { svg } = await mermaid.render(uid, rawMmd);
+        const div = document.createElement("div");
+        div.className = "mermaid";
+        div.innerHTML = svg;
+        code.parentElement.replaceWith(div);
+      } catch (e) {
+        // Hide malformed SVG error bomb cleanly; keep readable fallback code block
+        code.textContent = rawMmd;
+      }
     }
-    try { await mermaid.run({ nodes: card.querySelectorAll(".mermaid") }); } catch (e) {}
   }
 
   buildTOC();
@@ -899,38 +1396,57 @@ function buildTOC() {
   });
 }
 
+function setSplitMode(mode) {
+  state.splitMode = mode;
+  document.getElementById("splitModeRefBtn").classList.toggle("active", mode === "refined");
+  document.getElementById("splitModeSegBtn").classList.toggle("active", mode === "segments");
+  renderSplitSource();
+}
+
 function renderSplitSource() {
   const d = state.detail;
   const box = document.getElementById("splitContent");
   const titleEl = document.getElementById("splitTitle");
+  const segCtrl = document.getElementById("splitModeSeg");
   if (!d) return;
+
   if (d.pages && d.pages.length) {
+    segCtrl.style.display = "none";
     titleEl.textContent = `원본 페이지 (${d.pages.length}p)`;
     box.innerHTML = d.pages.map((p, idx) =>
-      `<div style="margin-bottom:14px;"><div style="font-size:11px;color:var(--soft);margin-bottom:4px;">p.${idx + 1}</div>
-       <img src="${api(`/api/pages/${encodeURIComponent(state.currentId)}/${encodeURIComponent(p)}`)}" style="width:100%;border-radius:6px;border:1px solid var(--rule);"/></div>`
+      `<div style="margin-bottom:16px;"><div style="font-size:13px;color:var(--soft);margin-bottom:6px;">p.${idx + 1}</div>
+       <img src="${api(`/api/pages/${encodeURIComponent(state.currentId)}/${encodeURIComponent(p)}`)}" style="width:100%;border-radius:8px;border:1px solid var(--rule);"/></div>`
     ).join("");
     return;
   }
+
   const segs = d.segments || [];
+  const hasRefined = !!(d.refined_text && d.refined_text.trim());
+  segCtrl.style.display = (segs.length && hasRefined) ? "inline-flex" : "none";
+
+  if ((state.splitMode === "refined" && hasRefined) || (!segs.length && hasRefined)) {
+    titleEl.textContent = "정제 전사록";
+    box.innerHTML = renderFormattedTranscript(d.refined_text, false);
+    return;
+  }
+
   if (segs.length) {
-    titleEl.textContent = `타임라인 원문 (${segs.length}개 구간)`;
+    titleEl.textContent = `원본 구간 (${segs.length})`;
     box.innerHTML = segs.map(s => {
       const ts = fmtMMSS(s.start || 0);
       const low = (s.avg_logprob !== undefined && s.avg_logprob < -0.75) ? "low-conf" : "";
-      const tip = low ? 'title="Whisper 신뢰도 낮음 — 클릭하여 오디오 확인"' : "";
-      return `<div class="seg-line ${low}" data-sec="${Math.floor(s.start || 0)}" ${tip}>
+      return `<div class="seg-line ${low}" data-sec="${Math.floor(s.start || 0)}">
         <button class="ts-badge" onclick="jumpToTimestamp('${ts}')">${ts}</button>
         <span>${escapeHtml(s.text || "")}</span>
       </div>`;
     }).join("");
   } else {
     titleEl.textContent = "원문 텍스트";
-    box.innerHTML = `<pre style="white-space:pre-wrap;font-family:inherit;margin:0;">${escapeHtml(d.refined_text || d.raw_text || "")}</pre>`;
+    box.innerHTML = renderFormattedTranscript(d.raw_text || "", true);
   }
 }
 
-// 3-Way Sync: Audio Seek + Split Source Highlight
+// 3-Way Sync
 function parseTS(ts) {
   const parts = ts.split(":").map(Number);
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
@@ -949,9 +1465,11 @@ function jumpToTimestamp(ts) {
     player.currentTime = sec;
     player.play().catch(() => {});
   }
-  // Ensure split source pane is open and highlight matching segment
   const body = document.getElementById("workspaceBody");
-  if (!body.classList.contains("split")) body.classList.add("split");
+  if (!body.classList.contains("split")) {
+    body.classList.add("split");
+    document.getElementById("splitBtn").classList.add("active-toggle");
+  }
   const lines = Array.from(document.querySelectorAll("#splitContent .seg-line"));
   if (lines.length) {
     let best = lines[0], bestDiff = Infinity;
@@ -967,35 +1485,33 @@ function jumpToTimestamp(ts) {
 
 function setSpeed(rate) {
   document.getElementById("audioPlayer").playbackRate = rate;
-  document.querySelectorAll(".speed-btn").forEach(b => b.classList.toggle("active", b.textContent === rate + "x"));
+  document.querySelectorAll("#audioBar .seg-btn").forEach(b => b.classList.toggle("active", b.textContent === rate + "x"));
 }
 
-// Controls & Actions
 function adjustFont(delta) {
-  state.fontSize = Math.min(22, Math.max(13, state.fontSize + delta));
+  state.fontSize = Math.min(22, Math.max(14, state.fontSize + delta));
   document.documentElement.style.setProperty("--reader-size", state.fontSize + "px");
 }
-function toggleSplit() { document.getElementById("workspaceBody").classList.toggle("split"); }
+function toggleSplit() {
+  const on = document.getElementById("workspaceBody").classList.toggle("split");
+  document.getElementById("splitBtn").classList.toggle("active-toggle", on);
+}
 function toggleZen() { document.getElementById("appRoot").classList.toggle("zen"); }
 function toggleMobileSidebar() { document.getElementById("sidebar").classList.toggle("mobile-open"); }
 
 function toggleChat(forceOpen = null) {
   const root = document.getElementById("appRoot");
-  const pane = document.getElementById("chatPane");
-  if (window.innerWidth <= 860) {
-    if (forceOpen === true) pane.classList.add("mobile-open");
-    else pane.classList.toggle("mobile-open");
-    return;
-  }
-  state.chatOpen = forceOpen !== null ? forceOpen : !state.chatOpen;
+  state.chatOpen = forceOpen === null ? !state.chatOpen : forceOpen;
   root.classList.toggle("chat-closed", !state.chatOpen);
-  root.classList.toggle("chat-open", state.chatOpen);
+  if (!state.chatOpen) document.getElementById("chatPane").style.display = "none";
+  else document.getElementById("chatPane").style.display = "flex";
 }
 
 function onReaderScroll() {
   const el = document.getElementById("readerWrap");
-  const pct = el.scrollHeight <= el.clientHeight ? 0 : (el.scrollTop / (el.scrollHeight - el.clientHeight)) * 100;
-  document.getElementById("readProgress").style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  const max = el.scrollHeight - el.clientHeight;
+  const pct = max > 0 ? Math.min(100, (el.scrollTop / max) * 100) : 0;
+  document.getElementById("readProgress").style.width = pct + "%";
 }
 
 async function saveItemMeta() {
@@ -1021,7 +1537,7 @@ async function saveInlineEdit() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ view_key: state.activeView, content }),
   });
-  toast("노트 수정 및 Obsidian 동기화 완료");
+  toast("노트 저장 및 Obsidian 동기화 완료");
   await openItem(state.currentId, state.activeView);
 }
 
@@ -1029,8 +1545,7 @@ async function switchDifficulty(diff) {
   if (!state.currentId) return;
   const targetKey = diff === "standard" ? "study_guide" : `study_guide__${diff}`;
   if (state.detail && state.detail.views && state.detail.views[targetKey]) {
-    selectView(targetKey);
-    return;
+    selectView(targetKey); return;
   }
   const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/generate`, {
     method: "POST",
@@ -1063,41 +1578,40 @@ async function regenerateDeep() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ template_key: tplKey, model: "role-reason" }),
   });
-  const res = await pollJob(r.job_id, "최고품질 모델 심화 재분석");
+  const res = await pollJob(r.job_id, "심화 모델 재분석");
   await openItem(state.currentId, res.view_key);
 }
 
 async function refineTranscript() {
   if (!state.currentId) return;
   const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/refine`, { method: "POST", body: "{}" });
-  await pollJob(r.job_id, "사전 기반 전사 재보정");
+  await pollJob(r.job_id, "전사 정제 · 화자구분");
   await openItem(state.currentId, "refined");
 }
 
 async function generateDiagram() {
   if (!state.currentId) return;
-  const focus = prompt("도해로 그릴 핵심 주제 (비우면 전체 핵심 구조 자동 선택):", "");
+  const focus = prompt("도해 주제 (비우면 핵심 구조 자동 선택):", "");
   if (focus === null) return;
   const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/diagram`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ diagram_type: "auto", focus }),
   });
-  await pollJob(r.job_id, "Editorial Light 도해 생성");
+  await pollJob(r.job_id, "HTML/SVG 도해 생성");
   await openItem(state.currentId, state.activeView);
 }
 
 async function generateVisualImage() {
   if (!state.currentId) return;
-  const focus = prompt("시각화할 비유/개념 키워드 (비우면 핵심 개념 자동 선택):", "");
+  const focus = prompt("시각화할 비유/개념 키워드 (비우면 자동 선택):", "");
   if (focus === null) return;
   const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/image`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mode: "analogy", focus }),
   });
-  const res = await pollJob(r.job_id, "비주얼 이미지 생성");
-  if (res && res.ok === false) toast("이미지 생성 안내: " + (res.error || "API 미지원"), 5000);
+  await pollJob(r.job_id, "비유 이미지 생성");
   await openItem(state.currentId, state.activeView);
 }
 
@@ -1116,8 +1630,7 @@ async function exportPdf() {
 }
 
 function copyCurrentMd() {
-  const txt = currentMarkdownText();
-  navigator.clipboard.writeText(txt).then(() => toast("마크다운 클립보드 복사 완료"));
+  navigator.clipboard.writeText(currentMarkdownText()).then(() => toast("마크다운 클립보드 복사 완료"));
 }
 
 // Highlight-to-Ask Popover & Side-Chat
@@ -1128,7 +1641,7 @@ document.getElementById("readerCard").addEventListener("mouseup", () => {
   if (txt.length >= 4 && state.currentId) {
     const rect = sel.getRangeAt(0).getBoundingClientRect();
     state._selectedText = txt.slice(0, 600);
-    pop.style.left = `${Math.max(10, Math.min(window.innerWidth - 320, rect.left))}px`;
+    pop.style.left = `${Math.max(10, Math.min(window.innerWidth - 300, rect.left))}px`;
     pop.style.top = `${Math.max(10, rect.top - 44)}px`;
     pop.classList.add("show");
   } else {
@@ -1145,8 +1658,8 @@ async function askSelection(mode) {
   document.getElementById("selPopover").classList.remove("show");
   const qMap = {
     analogy: "선택한 부분을 비전공자도 바로 이해할 수 있게 일상 비유 + 상세 설명으로 풀어줘.",
-    work: "선택한 내용을 내 실무(B2B 세일즈/자동화/과외)에 어떻게 써먹을 수 있을까?",
-    evidence: "선택한 내용의 원문/타임스탬프 근거를 찾아서 정확히 짚어줘.",
+    work: "선택한 내용을 실무(B2B 세일즈/자동화/과외)에 어떻게 적용할 수 있을지 알려줘.",
+    evidence: "선택한 내용의 원문/타임스탬프 근거를 정확히 짚어줘.",
     quiz: "선택한 부분으로 이해도 체크 퀴즈 2개만 내줘.",
   };
   state.pendingQuote = state._selectedText || "";
@@ -1168,9 +1681,9 @@ async function sendChat() {
   clearQuote();
 
   const box = document.getElementById("chatMessages");
-  box.innerHTML += `<div class="chat-msg user">${quote ? `<div class="chat-quote" style="color:#ddd;">${escapeHtml(quote)}</div>` : ""}${escapeHtml(q)}</div>`;
+  box.innerHTML += `<div class="chat-msg user">${quote ? `<div class="chat-quote" style="color:#e5e7eb;">${escapeHtml(quote)}</div>` : ""}${escapeHtml(q)}</div>`;
   const loadingId = "bot_" + Date.now();
-  box.innerHTML += `<div class="chat-msg bot" id="${loadingId}">생각하는 중...</div>`;
+  box.innerHTML += `<div class="chat-msg bot" id="${loadingId}">답변 생성 중...</div>`;
   box.scrollTop = box.scrollHeight;
 
   try {
@@ -1183,7 +1696,7 @@ async function sendChat() {
     const botEl = document.getElementById(loadingId);
     botEl.innerHTML = `<div class="md-body">${formatEditorialMarkdown(res.answer)}</div>
       <div style="margin-top:8px;text-align:right;">
-        <button class="btn btn-sm btn-link" onclick='pinQaFromChat(${JSON.stringify(q)}, ${JSON.stringify(res.answer)}, ${JSON.stringify(quote)})'>📌 노트에 Q&A 박제</button>
+        <button class="btn btn-sm" onclick='pinQaFromChat(${JSON.stringify(q)}, ${JSON.stringify(res.answer)}, ${JSON.stringify(quote)})'>노트에 Q&A 박제</button>
       </div>`;
     box.scrollTop = box.scrollHeight;
   } catch (e) {
@@ -1197,61 +1710,63 @@ async function pinQaFromChat(question, answer, quote) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, answer, quote }),
   });
-  toast("노트 하단 & Obsidian에 Q&A 박제 완료!");
+  toast("노트 하단 & Obsidian에 Q&A 박제 완료");
   await openItem(state.currentId, state.activeView);
 }
 
-// Actions Hub & Settings (Custom Tiro Template Builder + Glossary Terms/Corrections)
+// Shared helper to enter non-item full-paper modes cleanly (zero broken IDs)
+function prepareWorkspaceMode(modeTitle) {
+  document.getElementById("sidebar").classList.remove("mobile-open");
+  document.getElementById("tocRail").classList.add("empty");
+  document.getElementById("audioBar").classList.remove("show");
+  document.getElementById("workspaceBody").classList.remove("split");
+  document.getElementById("splitBtn").classList.remove("active-toggle");
+  document.getElementById("diffToggle").style.display = "none";
+  document.getElementById("itemControls").style.display = "none";
+  document.getElementById("viewTabs").innerHTML = `<span class="vtab active">${escapeHtml(modeTitle)}</span>`;
+}
 
-// Hybrid RAG Search & Cross-Note Q&A View
+// Hybrid RAG View
 async function renderRagView() {
+  prepareWorkspaceMode("전체 노트 Hybrid RAG");
   const card = document.getElementById("readerCard");
-  document.getElementById("docToc").innerHTML = "";
-  document.getElementById("audioWrap").style.display = "none";
-  document.getElementById("splitPane").style.display = "none";
-  document.getElementById("studioBlock").style.display = "none";
-  document.getElementById("viewTabs").innerHTML = "";
-  card.style.display = "block";
-
   let st = { total_items: 0, indexed_items: 0, total_chunks: 0, embed_model: "gemini-embedding-001" };
-  try {
-    st = await reqJson("/api/rag/status");
-  } catch (e) {}
+  try { st = await reqJson("/api/rag/status"); } catch (e) {}
 
   card.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
       <div>
-        <h1 style="margin:0;">✨ 전체 노트 Hybrid RAG 검색 & 크로스-노트 Q&A</h1>
-        <div style="font-size:12.5px;color:var(--soft);margin-top:4px;">
-          벡터 시맨틱(<code>${escapeHtml(st.embed_model)}</code>) + FTS5 키워드 RRF 융합 · 인덱싱 완료 <strong>${st.indexed_items}/${st.total_items}건</strong> (${st.total_chunks}청크)
+        <h1 style="margin:0;font-size:clamp(1.6rem,2.1vw,1.95rem);letter-spacing:-0.03em;color:var(--ink-strong);">Hybrid RAG 검색 및 질문</h1>
+        <div style="font-size:13px;color:var(--soft);margin-top:6px;font-variant-numeric:tabular-nums;">
+          ${escapeHtml(st.embed_model)} · FTS5 RRF · 인덱싱 ${st.indexed_items}/${st.total_items}건 (${st.total_chunks}청크)
         </div>
       </div>
-      <button class="btn btn-sm" onclick="triggerRagReindex()">🔄 RAG 재인덱싱</button>
+      <button class="btn btn-sm" onclick="triggerRagReindex()">RAG 재인덱싱</button>
     </div>
 
-    <div class="callout callout-tip" style="margin-bottom:16px;">
-      <div class="callout-title">💡 이렇게 물어보세요</div>
-      단순 키워드가 기억나지 않아도 의미로 찾습니다. 예: <em>"B2B 세일즈 데모에서 대표가 지적한 핵심 개선점은?"</em>, <em>"LoRA 파인튜닝과 RAG를 언제 구분해서 써?"</em>, <em>"최근 코칭에서 반복 나온 내 강점·포지셔닝 변화"</em>
+    <div class="callout callout-tip" style="margin-bottom:18px;">
+      <div class="callout-title">사용 안내</div>
+      단어가 정확히 기억나지 않아도 맥락으로 찾습니다. 예: <em>"B2B 세일즈 데모에서 지적된 개선점은?"</em>, <em>"LoRA와 RAG 구분 기준"</em>
     </div>
 
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-      <input id="ragQueryInput" class="search-input" style="flex:1;min-width:240px;padding:10px 12px;font-size:14px;background:var(--surface);" placeholder="전체 노트·교재에서 찾을 질문이나 맥락을 입력하세요..." onkeydown="if(event.key==='Enter') runRagAsk()"/>
-      <select id="ragCatFilter" class="btn" style="padding:8px 10px;">
-        <option value="">전체 카테고리</option>
-        <option value="lecture">🎓 강의·세미나</option>
-        <option value="coaching_in">🧭 코칭</option>
-        <option value="tutoring_out">🧑‍🏫 과외</option>
-        <option value="sales">💼 세일즈</option>
-        <option value="meeting">☕ 미팅</option>
-        <option value="study">📚 교재·PDF</option>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px;">
+      <input id="ragQueryInput" class="search-input" style="flex:1;min-width:220px;padding:9px 12px;font-size:15px;background:var(--canvas);border:1px solid var(--rule-strong);border-radius:9px;" placeholder="전체 노트와 교재에서 궁금한 내용을 입력하세요" onkeydown="if(event.key==='Enter') runRagAsk()"/>
+      <select id="ragCatFilter" class="btn" style="padding:0 10px;">
+        <option value="">전체 분류</option>
+        <option value="lecture">강의·세미나</option>
+        <option value="coaching_in">코칭</option>
+        <option value="tutoring_out">과외</option>
+        <option value="sales">세일즈</option>
+        <option value="meeting">미팅</option>
+        <option value="study">교재·PDF</option>
       </select>
-      <button class="btn btn-primary" onclick="runRagAsk()">✨ 근거 종합 답변</button>
-      <button class="btn" onclick="runRagSearchOnly()">🔎 관련 구절만 찾기</button>
+      <button class="btn btn-primary" onclick="runRagAsk()">근거 종합 답변</button>
+      <button class="btn" onclick="runRagSearchOnly()">구절만 찾기</button>
     </div>
 
     <div id="ragResultsArea">
-      <div style="padding:28px;text-align:center;color:var(--soft);border:1px dashed var(--rule);border-radius:10px;">
-        질문을 입력하고 <strong>✨ 근거 종합 답변</strong> 또는 <strong>🔎 관련 구절만 찾기</strong>를 눌러보세요.
+      <div style="padding:36px 16px;text-align:center;color:var(--soft);background:var(--canvas);border-radius:12px;">
+        질문을 입력하고 <strong>근거 종합 답변</strong>을 누르면 모든 녹음·교재를 찾아 출처와 함께 정리합니다.
       </div>
     </div>`;
 }
@@ -1259,48 +1774,43 @@ async function renderRagView() {
 async function triggerRagReindex() {
   try {
     const r = await reqJson("/api/rag/reindex", { method: "POST", body: JSON.stringify({ limit: 0, force: false }) });
-    const res = await pollJob(r.job_id, "전체 노트 RAG 임베딩 인덱싱");
-    toast(`RAG 인덱싱 완료 (${res.indexed_items}건 신규 / 총 ${res.total_chunks}청크)`);
+    const res = await pollJob(r.job_id, "RAG 임베딩 인덱싱");
+    toast(`인덱싱 완료 (${res.indexed_items}건 / ${res.total_chunks}청크)`);
     renderRagView();
-  } catch (e) {
-    toast("RAG 인덱싱 오류: " + e.message, 5000);
-  }
+  } catch (e) { toast("RAG 오류: " + e.message, 5000); }
 }
 
 async function runRagSearchOnly() {
   const q = document.getElementById("ragQueryInput").value.trim();
   const cat = document.getElementById("ragCatFilter").value;
-  if (!q) return toast("검색어를 입력하세요.");
+  if (!q) return toast("검색어를 입력하세요");
   const box = document.getElementById("ragResultsArea");
-  box.innerHTML = `<div style="padding:24px;color:var(--soft);">🔎 벡터 + 키워드 하이브리드 검색 중...</div>`;
+  box.innerHTML = `<div style="padding:24px;color:var(--soft);">벡터 + 키워드 하이브리드 검색 중...</div>`;
   try {
     const data = await reqJson("/api/rag/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query: q, category: cat, top_k: 10 }),
     });
     renderRagPassages(box, "", data.hits || []);
   } catch (e) {
-    box.innerHTML = `<div class="callout callout-warn">검색 오류: ${escapeHtml(e.message)}</div>`;
+    box.innerHTML = `<div class="callout callout-warning">검색 오류: ${escapeHtml(e.message)}</div>`;
   }
 }
 
 async function runRagAsk() {
   const q = document.getElementById("ragQueryInput").value.trim();
   const cat = document.getElementById("ragCatFilter").value;
-  if (!q) return toast("질문을 입력하세요.");
+  if (!q) return toast("질문을 입력하세요");
   const box = document.getElementById("ragResultsArea");
-  box.innerHTML = `<div style="padding:24px;color:var(--soft);">✨ 관련 구절 검색 및 근거 기반 종합 답변 생성 중...</div>`;
+  box.innerHTML = `<div style="padding:24px;color:var(--soft);">관련 구절 검색 및 종합 답변 생성 중...</div>`;
   try {
     const data = await reqJson("/api/rag/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question: q, category: cat, top_k: 8 }),
     });
-    const ansHtml = DOMPurify.sanitize(marked.parse(data.answer || ""));
-    renderRagPassages(box, ansHtml, data.citations || [], data.model || "");
+    renderRagPassages(box, formatEditorialMarkdown(data.answer || ""), data.citations || [], data.model || "");
   } catch (e) {
-    box.innerHTML = `<div class="callout callout-warn">RAG 질문 오류: ${escapeHtml(e.message)}</div>`;
+    box.innerHTML = `<div class="callout callout-warning">질문 오류: ${escapeHtml(e.message)}</div>`;
   }
 }
 
@@ -1308,15 +1818,15 @@ function renderRagPassages(box, ansHtml, items, modelName = "") {
   let html = "";
   if (ansHtml) {
     html += `
-      <div style="background:var(--paper);border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:10px;padding:16px 20px;margin-bottom:18px;">
+      <div class="callout callout-summary" style="margin-bottom:24px;padding:18px 22px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong style="color:var(--ink-strong);font-size:14px;">📌 RAG 근거 종합 답변</strong>
-          ${modelName ? `<span style="font-size:11px;color:var(--soft);">${escapeHtml(modelName)}</span>` : ""}
+          <span class="callout-title" style="margin:0;">RAG 근거 종합 답변</span>
+          ${modelName ? `<span style="font-size:13px;color:var(--soft);">${escapeHtml(modelName)}</span>` : ""}
         </div>
-        <div class="rag-answer">${ansHtml}</div>
+        <div class="md-body">${ansHtml}</div>
       </div>`;
   }
-  html += `<h3>📚 검색된 근거 구절 (${items.length}건)</h3>`;
+  html += `<h2 style="font-size:var(--text-heading);margin:0 0 12px;color:var(--ink-strong);">근거 구절 (${items.length}건)</h2>`;
   if (!items.length) {
     html += `<p style="color:var(--soft);">일치하는 구절을 찾지 못했습니다.</p>`;
   } else {
@@ -1326,21 +1836,20 @@ function renderRagPassages(box, ansHtml, items, modelName = "") {
       const hint = c.section_hint || "";
       const tsMatch = hint.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$/);
       const secJump = tsMatch ? tsMatch[1] : "";
-      const scoreBadge = c.vec_score ? `유사도 ${(c.vec_score * 100).toFixed(0)}% · ${c.match_type}` : c.match_type;
+      const simTxt = c.vec_score ? `유사도 ${(c.vec_score * 100).toFixed(0)}% · ${c.match_type}` : c.match_type;
       return `
-        <div style="border:1px solid var(--rule);border-radius:9px;padding:12px 14px;margin-bottom:10px;background:var(--surface);">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="brand-badge">[${num}]</span>
-              <a href="#" onclick="jumpToRagHit('${escapeHtml(c.item_id)}','${navTarget}','${escapeHtml(secJump)}');return false;" style="font-weight:700;color:var(--link);text-decoration:none;">
+        <div class="rag-hit-card">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+            <div>
+              <span style="color:var(--accent);font-weight:700;margin-right:6px;">[${num}]</span>
+              <a href="#" onclick="jumpToRagHit('${escapeHtml(c.item_id)}','${navTarget}','${escapeHtml(secJump)}');return false;" style="font-weight:650;color:var(--link);text-decoration:none;">
                 ${escapeHtml(c.title)}
               </a>
-              <span class="cat-tag">${escapeHtml(c.category)}</span>
-              ${hint ? `<span class="series-tag">${escapeHtml(hint)}</span>` : ""}
+              <span style="font-size:13px;color:var(--soft);margin-left:8px;">${escapeHtml(CAT_NAMES[c.category] || c.category)}${hint ? ` · ${escapeHtml(hint)}` : ""}</span>
             </div>
-            <span style="font-size:11px;color:var(--soft);">${escapeHtml((c.recorded_at||"").slice(0,16))} · ${escapeHtml(scoreBadge)}</span>
+            <span style="font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;">${escapeHtml((c.recorded_at || "").slice(0, 10))} · ${escapeHtml(simTxt)}</span>
           </div>
-          <div style="font-size:13.5px;line-height:1.6;color:var(--ink);white-space:pre-wrap;">${escapeHtml((c.snippet || c.text || "").slice(0, 420))}</div>
+          <div style="font-size:14.5px;line-height:1.62;color:var(--ink);white-space:pre-wrap;">${escapeHtml((c.snippet || c.text || "").slice(0, 380))}</div>
         </div>`;
     }).join("");
   }
@@ -1351,97 +1860,93 @@ async function jumpToRagHit(itemId, navTarget, tsStr) {
   switchNav(navTarget);
   await openItem(itemId);
   if (tsStr) {
-    const parts = tsStr.split(":").map(Number);
-    let sec = 0;
-    if (parts.length === 2) sec = parts[0] * 60 + parts[1];
-    else if (parts.length === 3) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
-    const audio = document.getElementById("audioPlayer");
-    if (audio && sec > 0 && document.getElementById("audioWrap").style.display !== "none") {
-      audio.currentTime = sec;
-      toast(`오디오 ${tsStr} 구간으로 이동`);
-    }
+    setTimeout(() => jumpToTimestamp(tsStr), 150);
   }
 }
 
+// Actions View
 async function renderActionsView() {
-  const data = await reqJson("/api/actions");
+  prepareWorkspaceMode("할 일 · 액션 허브");
   const card = document.getElementById("readerCard");
-  document.getElementById("tocRail").classList.add("empty");
-  const rows = data.actions || [];
-  card.innerHTML = `<h1>✅ 전체 할 일 & 복습 액션 (${rows.length})</h1>` + (rows.length ? rows.map(a => `
-    <div style="display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-bottom:1px solid var(--rule);">
-      <input type="checkbox" ${a.done ? "checked" : ""} onchange="toggleTodo('${a.item_id}','${a.view_key}',${JSON.stringify(a.text)},this.checked)"/>
-      <div style="flex:1;">
-        <div style="${a.done ? "text-decoration:line-through;color:var(--soft);" : ""}">${escapeHtml(a.text)}</div>
-        <div style="font-size:11.5px;color:var(--soft);margin-top:2px;">
-          <a href="#" onclick="switchNav('${a.category === 'study' ? 'study' : 'transcript'}');openItem('${a.item_id}','${a.view_key}');return false;" style="color:var(--link);">${escapeHtml(a.title)}</a> · ${escapeHtml(a.recorded_at || "")}
+  const data = await reqJson("/api/actions");
+  const acts = data.actions || [];
+  card.innerHTML = `
+    <h1 style="margin:0 0 6px;font-size:clamp(1.6rem,2.1vw,1.95rem);letter-spacing:-0.03em;color:var(--ink-strong);">전체 할 일 · 액션 허브</h1>
+    <p style="font-size:13px;color:var(--soft);margin:0 0 20px;">노트에서 추출된 후속 과제를 체크하면 원본 Markdown과 Obsidian에도 즉시 반영됩니다.</p>` +
+    (acts.length ? acts.map(a => `
+      <div style="display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid var(--rule);">
+        <input type="checkbox" style="margin-top:4px;accent-color:var(--accent);" ${a.done ? "checked" : ""} onchange="toggleTodo('${a.item_id}','${a.view_key}',${JSON.stringify(a.text)},this.checked)"/>
+        <div style="flex:1;">
+          <div style="${a.done ? "text-decoration:line-through;color:var(--soft);" : "color:var(--ink);"}">${escapeHtml(a.text)}</div>
+          <div style="font-size:13px;color:var(--soft);margin-top:3px;">
+            <a href="#" onclick="switchNav('${a.category === 'study' ? 'study' : 'transcript'}');openItem('${a.item_id}','${a.view_key}');return false;" style="color:var(--link);">${escapeHtml(a.title)}</a> · ${escapeHtml(a.recorded_at || "")}
+          </div>
         </div>
-      </div>
-    </div>`).join("") : `<p style="color:var(--soft);">체크리스트 항목이 없습니다.</p>`);
+      </div>`).join("") : `<p style="color:var(--soft);">체크리스트 항목이 없습니다.</p>`);
 }
 
 async function toggleTodo(itemId, viewKey, text, done) {
   await reqJson("/api/actions/toggle", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ item_id: itemId, view_key: viewKey, text, done }),
   });
   renderActionsView();
 }
 
+// Settings & Cumulative Glossary View
 async function renderSettingsView() {
+  prepareWorkspaceMode("누적 용어사전 · 커스텀 템플릿");
   const [gData, tData] = await Promise.all([reqJson("/api/glossary"), reqJson("/api/templates")]);
   state.glossary = gData.glossary;
   state.templates = tData.templates;
-  const card = document.getElementById("readerCard");
-  document.getElementById("tocRail").classList.add("empty");
 
+  const card = document.getElementById("readerCard");
   const corrLines = Object.entries(state.glossary.local_corrections || {}).map(([k, v]) => `${k} -> ${v}`).join("\n");
   const baseCorrPreview = Object.entries(state.glossary.base_corrections || {}).map(([k, v]) => `${k}→${v}`).join(", ");
   const customList = Object.entries(state.templates.custom || {}).map(([k, v]) => `
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--paper);border-radius:8px;margin-bottom:6px;">
-      <div><strong>${escapeHtml(v.icon || "✨")} ${escapeHtml(v.name)}</strong> <span style="font-size:11.5px;color:var(--soft);">(${escapeHtml(k)})</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:var(--canvas);border-radius:9px;margin-bottom:6px;">
+      <div><strong>${escapeHtml(v.name)}</strong> <span style="font-size:13px;color:var(--soft);">(${escapeHtml(k)})</span></div>
       <button class="btn btn-sm" onclick="deleteCustomTpl('${escapeHtml(k)}')">삭제</button>
     </div>`).join("");
 
   card.innerHTML = `
-    <h1>⚙️ Whisper 누적 용어사전 & 나만의 템플릿</h1>
-    <div class="callout callout-tip"><div class="callout-title">💡 자가 학습형 전사 정확도 엔진</div>
-    여기에 등록한 수동 용어와 함께, <strong>누적된 Plaud 노트·교재에서 자동 추출한 인물·상황·상호·어휘·오인식 치환표</strong>가 Groq Whisper 프롬프트와 전사 교정에 자동 반영됩니다.</div>
+    <h1 style="margin:0 0 18px;font-size:clamp(1.6rem,2.1vw,1.95rem);letter-spacing:-0.03em;color:var(--ink-strong);">누적 용어사전 & 나만의 템플릿</h1>
 
-    <div style="background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin-bottom:18px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-        <strong>🧠 누적 노트 자동 학습 메모리 (<span id="learnedCountBadge">${(state.glossary.learned?.learned_item_count || 0)}건 학습됨</span>)</strong>
-        <button class="btn btn-sm btn-primary" onclick="triggerGlossaryLearn()">🔄 누적 노트에서 자동 학습</button>
+    <div class="panel-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <strong>자동 누적 엔티티 메모리 (${(state.glossary.learned?.learned_item_count || 0)}건 학습됨)</strong>
+        <button class="btn btn-primary btn-sm" onclick="triggerGlossaryLearn()">누적 노트에서 자동 학습</button>
       </div>
-      <div id="learnedMemoryPreview" style="font-size:12.5px;line-height:1.65;color:var(--ink);"></div>
+      <div id="learnedMemoryPreview" style="font-size:14px;line-height:1.68;color:var(--ink);"></div>
     </div>
 
-    <h3>1. 개인 도메인 용어 목록 (Whisper 힌트)</h3>
-    <div class="field"><textarea id="glossTermsInput" rows="3">${escapeHtml((state.glossary.local_terms || []).join(", "))}</textarea>
-      <div style="font-size:11.5px;color:var(--soft);margin-top:4px;">기본 내장 공용 용어(${(state.glossary.base_terms||[]).length}개): ${escapeHtml((state.glossary.base_terms||[]).slice(0,15).join(", "))}...</div>
+    <div class="field">
+      <label>직접 추가 도메인 용어 (Whisper 프롬프트 우선 주입)</label>
+      <textarea id="glossTermsInput" rows="3">${escapeHtml((state.glossary.local_terms || []).join(", "))}</textarea>
+      <div style="font-size:13px;color:var(--soft);margin-top:4px;">기본 공용 용어 ${(state.glossary.base_terms || []).length}개 포함</div>
     </div>
 
-    <h3>2. 발음 오인식 치환표 (한 줄에 하나씩: <code>오인식 -> 정답</code>)</h3>
-    <div class="field"><textarea id="glossCorrInput" rows="6">${escapeHtml(corrLines)}</textarea>
-      <div style="font-size:11.5px;color:var(--soft);margin-top:4px;">기본 공용 치환표: ${escapeHtml(baseCorrPreview)}</div>
+    <div class="field">
+      <label>발음 오인식 치환표 (<code>오인식 -> 정답</code>)</label>
+      <textarea id="glossCorrInput" rows="5">${escapeHtml(corrLines)}</textarea>
+      <div style="font-size:13px;color:var(--soft);margin-top:4px;">기본 치환 예시: ${escapeHtml(baseCorrPreview)}</div>
     </div>
-    <button class="btn btn-primary" onclick="saveGlossarySettings()">💾 용어사전·치환표 저장</button>
+    <button class="btn btn-primary" onclick="saveGlossarySettings()">용어사전·치환표 저장</button>
 
-    <hr style="border:none;border-top:1px solid var(--rule);margin:24px 0;"/>
-    <h2>✨ 나만의 템플릿 만들기 (Tiro 스타일 섹션 빌더)</h2>
-    <div style="display:grid;grid-template-columns:1fr 1fr 80px;gap:8px;">
+    <hr style="border:none;border-top:1px solid var(--rule);margin:28px 0;"/>
+    <h2 style="font-size:var(--text-heading);margin:0 0 14px;color:var(--ink-strong);">나만의 템플릿 빌더</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
       <div class="field"><label>템플릿 ID (영문)</label><input id="ctKey" placeholder="예: linkedin_draft"/></div>
       <div class="field"><label>템플릿 이름</label><input id="ctName" placeholder="예: 링크드인 글감 추출"/></div>
-      <div class="field"><label>아이콘</label><input id="ctIcon" value="✨"/></div>
     </div>
     <div id="ctSections"></div>
-    <div style="display:flex;gap:8px;margin-bottom:12px;">
+    <div style="display:flex;gap:8px;margin:10px 0 20px;">
       <button class="btn btn-sm" onclick="addSectionRow()">+ 섹션 추가</button>
-      <button class="btn btn-primary" onclick="saveCustomTemplate()">💾 나만의 템플릿 저장</button>
+      <button class="btn btn-primary btn-sm" onclick="saveCustomTemplate()">템플릿 저장</button>
     </div>
-    <h3>등록된 커스텀 템플릿</h3>
-    ${customList || `<p style="color:var(--soft);font-size:13px;">아직 등록된 커스텀 템플릿이 없습니다.</p>`}`;
+    <h3 style="margin:0 0 8px;">등록된 커스텀 템플릿</h3>
+    ${customList || `<p style="color:var(--soft);font-size:14px;">아직 등록된 커스텀 템플릿이 없습니다.</p>`}`;
+
   renderLearnedMemoryPreview();
   addSectionRow("핵심 인사이트", "bullet", "가장 임팩트 있는 주장과 근거 수치 3~5개 추출");
   addSectionRow("실행 액션", "action", "바로 써먹을 수 있는 체크리스트");
@@ -1451,34 +1956,31 @@ function renderLearnedMemoryPreview() {
   const el = document.getElementById("learnedMemoryPreview");
   if (!el) return;
   const L = state.glossary.learned || {};
-  const ppl = (L.people || []).slice(0, 12).map(x => `${x.name}${x.org || x.role ? `(${[x.org, x.role].filter(Boolean).join("·")})` : ""}`);
-  const orgs = (L.organizations || []).slice(0, 12).map(x => x.name);
+  const ppl = (L.people || []).slice(0, 14).map(x => `${x.name}${x.org || x.role ? `(${[x.org, x.role].filter(Boolean).join("·")})` : ""}`);
+  const orgs = (L.organizations || []).slice(0, 14).map(x => x.name);
   const ctxs = (L.active_contexts || []).slice(0, 5).map(x => `• <strong>${escapeHtml(x.topic)}</strong>: ${escapeHtml(x.summary)}`);
   const corrs = Object.entries(L.corrections || {}).slice(0, 12).map(([k, v]) => `${k}→${v}`);
   el.innerHTML = `
-    <div><strong>인물·역할 (${(L.people||[]).length}):</strong> ${escapeHtml(ppl.join(", ") || "아직 학습 전")}</div>
-    <div><strong>상호·제품 (${(L.organizations||[]).length}):</strong> ${escapeHtml(orgs.join(", ") || "없음")}</div>
-    <div><strong>학습 어휘 (${(L.terms||[]).length}):</strong> ${escapeHtml((L.terms||[]).slice(0,15).map(x=>x.term).join(", ") || "없음")}</div>
-    <div><strong>자동 오인식 교정 (${Object.keys(L.corrections||{}).length}):</strong> ${escapeHtml(corrs.join(", ") || "없음")}</div>
-    ${ctxs.length ? `<div style="margin-top:6px;"><strong>진행 중 컨텍스트:</strong><br/>${ctxs.join("<br/>")}</div>` : ""}`;
+    <div><strong>인물·역할 (${(L.people || []).length}):</strong> ${escapeHtml(ppl.join(", ") || "학습 전")}</div>
+    <div><strong>상호·제품 (${(L.organizations || []).length}):</strong> ${escapeHtml(orgs.join(", ") || "없음")}</div>
+    <div><strong>학습 어휘 (${(L.terms || []).length}):</strong> ${escapeHtml((L.terms || []).slice(0, 16).map(x => x.term).join(", ") || "없음")}</div>
+    <div><strong>자동 교정 (${Object.keys(L.corrections || {}).length}):</strong> ${escapeHtml(corrs.join(", ") || "없음")}</div>
+    ${ctxs.length ? `<div style="margin-top:8px;"><strong>진행 중 컨텍스트:</strong><br/>${ctxs.join("<br/>")}</div>` : ""}`;
 }
 
 async function triggerGlossaryLearn() {
   try {
     const r = await reqJson("/api/glossary/learn", { method: "POST", body: JSON.stringify({ limit: 30, force: false }) });
-    const res = await pollJob(r.job_id, "누적 노트 인물·상호·어휘 자동 학습");
-    toast(`학습 완료 (${res.processed}건 분석 · 인물 ${res.people} / 상호 ${res.organizations} / 어휘 ${res.terms})`);
+    const res = await pollJob(r.job_id, "누적 노트 어휘 자동 학습");
+    toast(`학습 완료 (${res.processed}건 · 인물 ${res.people} / 상호 ${res.organizations} / 어휘 ${res.terms})`);
     renderSettingsView();
-  } catch (e) {
-    toast("자동 학습 오류: " + e.message, 5000);
-  }
+  } catch (e) { toast("자동 학습 오류: " + e.message, 5000); }
 }
 
 function addSectionRow(title = "", style = "bullet", desc = "") {
   const wrap = document.getElementById("ctSections");
   const row = document.createElement("div");
   row.className = "ct-sec-row";
-  row.style.cssText = "display:grid;grid-template-columns:1fr 110px 1.6fr 36px;gap:6px;margin-bottom:6px;";
   row.innerHTML = `
     <input placeholder="섹션 제목" value="${escapeHtml(title)}"/>
     <select>
@@ -1489,7 +1991,9 @@ function addSectionRow(title = "", style = "bullet", desc = "") {
       <option value="action" ${style==="action"?"selected":""}>체크리스트</option>
     </select>
     <input placeholder="섹션 작성 지시" value="${escapeHtml(desc)}"/>
-    <button class="btn btn-sm" onclick="this.parentElement.remove()">✕</button>`;
+    <button class="ct-del-btn" onclick="this.parentElement.remove()" aria-label="섹션 삭제">
+      <svg class="ico" viewBox="0 0 24 24"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
+    </button>`;
   wrap.appendChild(row);
 }
 
@@ -1503,17 +2007,15 @@ async function saveGlossarySettings() {
     }
   }
   await reqJson("/api/glossary", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ terms, corrections: corr }),
   });
-  toast("용어사전·치환표 저장 완료!");
+  toast("용어사전·치환표 저장 완료");
 }
 
 async function saveCustomTemplate() {
   const key = document.getElementById("ctKey").value.trim();
   const name = document.getElementById("ctName").value.trim();
-  const icon = document.getElementById("ctIcon").value.trim() || "✨";
   const rows = Array.from(document.querySelectorAll(".ct-sec-row"));
   const sections = rows.map(r => {
     const ins = r.querySelectorAll("input, select");
@@ -1521,11 +2023,10 @@ async function saveCustomTemplate() {
   }).join("\n\n");
   const prompt = `제공된 자료를 바탕으로 아래 지정된 섹션 순서와 형식대로 한국어 노트를 작성하라. 모든 핵심 포인트는 **키워드**: 설명 형태로 쓰라.\n\n${sections}`;
   await reqJson("/api/templates", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key, name, icon, description: name, prompt }),
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key, name, icon: "", description: name, prompt }),
   });
-  toast("커스텀 템플릿 저장 완료!");
+  toast("커스텀 템플릿 저장 완료");
   renderSettingsView();
 }
 
@@ -1552,8 +2053,7 @@ async function submitUrlIngest() {
   if (!url) return;
   closeIngestModal();
   const r = await reqJson("/api/ingest/url", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       url,
       title: document.getElementById("ingestTitle").value.trim(),
@@ -1576,11 +2076,9 @@ async function uploadFile(file) {
     bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
   }
   const r = await reqJson("/api/ingest/upload", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      filename: file.name,
-      content_b64: btoa(bin),
+      filename: file.name, content_b64: btoa(bin),
       title: document.getElementById("ingestTitle").value.trim(),
       series: document.getElementById("ingestSeries").value.trim(),
       difficulty: document.getElementById("ingestDiff").value,
@@ -1597,16 +2095,26 @@ function escapeHtml(s) {
 
 // Boot
 (async function init() {
-  if (window.innerWidth <= 1180) document.getElementById("appRoot").classList.add("chat-closed");
+  if (window.innerWidth <= 920) {
+    state.chatOpen = false;
+    document.getElementById("appRoot").classList.add("chat-closed");
+    document.getElementById("chatPane").style.display = "none";
+  }
   try {
     const [tData, gData] = await Promise.all([reqJson("/api/templates"), reqJson("/api/glossary")]);
     state.templates = tData.templates;
     state.glossary = gData.glossary;
     await loadItems();
     const params = new URLSearchParams(location.search);
+    const navParam = params.get("nav");
     const id = params.get("id");
-    if (id) openItem(id);
-    else if (state.items.length) openItem(state.items[0].id);
+    if (navParam && ["transcript", "study", "rag", "actions", "settings"].includes(navParam)) {
+      switchNav(navParam);
+    } else if (id) {
+      openItem(id);
+    } else if (state.items.length) {
+      openItem(state.items[0].id);
+    }
   } catch (e) {
     toast("초기화 오류: " + e.message, 6000);
   }
