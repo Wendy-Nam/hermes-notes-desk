@@ -18,7 +18,7 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 MERMAID = ASSETS / "mermaid-10.9.8.min.js"
 
 
-def render_markdown(md_text: str) -> str:
+def render_markdown(md_text: str, visual_resolver=None) -> str:
     """Self-contained clean Markdown->HTML converter for print PDF (no external runtime dependencies)."""
     lines = md_text.splitlines()
     out: list[str] = []
@@ -122,6 +122,15 @@ def render_markdown(md_text: str) -> str:
             i += 1
             continue
         close_table()
+
+        figure = re.fullmatch(r"!\[([^\[\]]*)\]\(\./(images|diagrams)/([a-zA-Z0-9_.-]+)\)", s)
+        if figure and visual_resolver:
+            close_list()
+            image = visual_resolver(figure[2], figure[3], figure[1])
+            out.append(f'<figure class="supplemental-visual">{image}</figure>' if image
+                       else '<p class="diagram-error">시각 자료를 불러오지 못했습니다.</p>')
+            i += 1
+            continue
 
         m_h = re.match(r"^(#{1,6})\s+(.+)$", s)
         if m_h:
@@ -238,6 +247,39 @@ def _image(content: bytes, media_type: str, label: str) -> str:
     return f'<img src="data:{media_type};base64,{data}" alt="{escape(label)}">'
 
 
+def raster_media_type(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def inline_visual(directory: Path, folder: str, filename: str, label: str, prefix: str) -> str | None:
+    if folder not in ("images", "diagrams") or not filename.startswith(prefix):
+        return None
+    asset_dir = (directory / folder).resolve()
+    path = (asset_dir / filename).resolve()
+    if path.parent != asset_dir or not path.is_file():
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if folder == "images":
+        media_type = raster_media_type(data)
+        return _image(data, media_type, label) if media_type else None
+    if path.suffix.lower() != ".svg" or re.search(rb"<!\s*(?:doctype|entity)\b", data, re.I):
+        return None
+    try:
+        svg = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None
+    return _image(data, "image/svg+xml", label) if svg.tag == "{http://www.w3.org/2000/svg}svg" else None
+
+
 def supplemental_visuals(diagrams: list[Path], images: list[Path]) -> str:
     unavailable = '<p class="diagram-error">이 시각 자료를 인쇄하지 못했습니다.</p>'
     figures = []
@@ -251,11 +293,13 @@ def supplemental_visuals(diagrams: list[Path], images: list[Path]) -> str:
             figures.append(unavailable)
     for image in images:
         try:
-            embedded = _image(image.read_bytes(), "image/png", "노트 이미지")
+            data = image.read_bytes()
         except OSError:
             figures.append(unavailable)
         else:
-            figures.append(f'<figure class="supplemental-visual">{embedded}</figure>')
+            media_type = raster_media_type(data)
+            figures.append(f'<figure class="supplemental-visual">{_image(data, media_type, "노트 이미지")}</figure>'
+                           if media_type else unavailable)
     if not figures:
         return ""
     return '<section><h2>시각 자료</h2>' + "\n".join(figures) + "</section>"

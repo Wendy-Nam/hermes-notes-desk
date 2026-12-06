@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""Collect already-generated Google Meet documents as Notes Desk materials."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, deque
+from contextlib import closing
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+
+MEET_URL = "https://meet.googleapis.com/v2"
+DRIVE_URL = "https://www.googleapis.com/drive/v3"
+DOCS_URL = "https://docs.googleapis.com/v1"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_FOLDER = "application/vnd.google-apps.folder"
+GOOGLE_DOC = "application/vnd.google-apps.document"
+GOOGLE_SHORTCUT = "application/vnd.google-apps.shortcut"
+FOLDER_QUERY = "(name = 'Google Meet' or name = 'Meet Recordings' or name = 'Legacy Meet Recordings')"
+DOCUMENT_ID = re.compile(r"[A-Za-z0-9_-]{1,200}\Z")
+CONFERENCE_NAME = re.compile(r"conferenceRecords/[A-Za-z0-9_-]{1,200}\Z")
+TRANSCRIPT_LABEL = re.compile(r"transcripts?|transcripci[oó]n|transcri[çc][aã]o|전사|녹취|文字起こし|转录|轉錄", re.I)
+SUMMARY_LABEL = re.compile(r"gemini|제미나이|\bnotes?\b|\bsummary\b|요약|회의록|회의\s*(?:노트|메모)|會議記錄|会議メモ", re.I)
+
+
+class SyncError(Exception):
+    """A safe error message that can appear in scheduled job logs."""
+
+
+class ConfigurationError(SyncError):
+    pass
+
+
+class RemoteError(SyncError):
+    def __init__(self, service: str, status: int):
+        self.service = service
+        self.status = status
+        super().__init__(f"{service} returned HTTP {status}.")
+
+
+def remote_json(url, service, *, headers=None, body=None):
+    headers = {"Accept": "application/json", **(headers or {})}
+    if isinstance(body, dict):
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(body).encode()
+    try:
+        with urlopen(Request(url, headers=headers, data=body), timeout=35) as response:
+            value = json.load(response)
+    except HTTPError as exc:
+        raise RemoteError(service, exc.code) from None
+    except (URLError, TimeoutError, ValueError, UnicodeError):
+        raise SyncError(f"{service} could not return JSON.") from None
+    if not isinstance(value, dict):
+        raise SyncError(f"{service} returned an invalid response.")
+    return value
+
+
+def google_oauth_reader(config, home):
+    token = config.get("NOTES_DESK_GOOGLE_ACCESS_TOKEN", "")
+    if not token:
+        path = Path(config.get("NOTES_DESK_GOOGLE_TOKEN_FILE") or home / "google_token.json").expanduser()
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            refresh = saved.get("refresh_token")
+            oauth_client = saved
+            if refresh and not (saved.get("client_id") and saved.get("client_secret")):
+                client_path = Path(config.get("NOTES_DESK_GOOGLE_CLIENT_FILE") or home / "google_client_secret.json").expanduser()
+                client = json.loads(client_path.read_text(encoding="utf-8"))
+                oauth_client = client.get("installed") or client.get("web") or client
+            if refresh:
+                client_id = oauth_client.get("client_id")
+                client_secret = oauth_client.get("client_secret")
+                if not client_id or not client_secret:
+                    raise ConfigurationError("Google OAuth client ID or client secret is missing.")
+                form = urlencode({"grant_type": "refresh_token", "refresh_token": refresh,
+                                  "client_id": client_id, "client_secret": client_secret}).encode()
+                saved = remote_json(TOKEN_URL, "Google OAuth", headers={"Content-Type": "application/x-www-form-urlencoded"}, body=form)
+            token = saved.get("access_token") or saved.get("token")
+        except (AttributeError, OSError, ValueError):
+            raise ConfigurationError("Set NOTES_DESK_GOOGLE_TOKEN_FILE to a Google Workspace OAuth token JSON file.") from None
+    if not isinstance(token, str) or not token:
+        raise ConfigurationError("Google OAuth did not return an access token.")
+
+    def read(url, service):
+        return remote_json(url, service, headers={"Authorization": f"Bearer {token}"})
+
+    return read
+
+
+def proxy_result(payload):
+    if not isinstance(payload, dict):
+        raise SyncError("Composio returned an invalid proxy response.")
+    if payload.get("successful") is False:
+        raise RemoteError("Composio workspace connection", 403)
+    proxy = payload["data"] if "successful" in payload and isinstance(payload.get("data"), dict) else payload
+    status = proxy.get("status") or proxy.get("status_code")
+    if isinstance(status, str) and status.isdigit():
+        status = int(status)
+    if not isinstance(status, int):
+        raise SyncError("Composio did not return an upstream status.")
+    if not 200 <= status < 300:
+        raise RemoteError("Google Workspace via Composio", status)
+    data = proxy.get("data") or proxy.get("body") or {}
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            raise SyncError("Composio did not return the complete upstream JSON.") from None
+    if not isinstance(data, dict):
+        raise SyncError("Composio did not return the complete upstream JSON.")
+    return data
+
+
+def composio_reader(config, home):
+    helper = Path(config.get("NOTES_DESK_HERMES_MCP_HELPER") or home / "scripts/work_mcp.py").expanduser()
+    if helper.is_file():
+        try:
+            spec = importlib.util.spec_from_file_location("notes_desk_hermes_work_mcp", helper)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            client = module.get_client(timeout=30)
+        except Exception:
+            raise SyncError("The configured Hermes Composio MCP helper could not connect.") from None
+
+        def read(url, service):
+            toolkit = {"meet": "googlemeet", "drive": "googledrive", "docs": "googledocs"}[service]
+            if service == "docs":
+                toolkit = config.get("NOTES_DESK_COMPOSIO_DOCS_TOOLKIT", "googledrive")
+            try:
+                error, payload = client.call_raw("COMPOSIO_PROXY_EXECUTE", {
+                    "toolkit_slug": toolkit, "endpoint": url, "method": "GET",
+                }, retries=1)
+            except Exception:
+                raise SyncError("The Hermes Composio MCP proxy could not complete a Google Workspace read.") from None
+            if error:
+                raise RemoteError(f"Hermes Composio {toolkit} connection", 403)
+            return proxy_result(payload)
+
+        return read
+
+    key = config.get("COMPOSIO_API_KEY", "")
+    if not key:
+        raise ConfigurationError("Configure the Hermes Composio MCP helper or COMPOSIO_API_KEY with connected account IDs.")
+
+    def read(url, service):
+        account = config.get(f"NOTES_DESK_COMPOSIO_{service.upper()}_ACCOUNT_ID")
+        if service == "docs" and not account:
+            account = config.get("NOTES_DESK_COMPOSIO_DRIVE_ACCOUNT_ID")
+        if not account:
+            raise RemoteError(f"Composio {service} connected account", 403)
+        body = {"connected_account_id": account, "method": "GET", "endpoint": url}
+        if config.get("NOTES_DESK_COMPOSIO_USER_ID"):
+            body["user_id"] = config["NOTES_DESK_COMPOSIO_USER_ID"]
+        return proxy_result(remote_json("https://backend.composio.dev/api/v3.1/tools/execute/proxy", "Composio",
+                                        headers={"x-api-key": key}, body=body))
+
+    return read
+
+
+def pages(reader, base_url, service, field, **params):
+    tokens = set()
+    while True:
+        url = f"{base_url}?{urlencode(params)}" if params else base_url
+        result = reader(url, service)
+        rows = result.get(field, [])
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise SyncError(f"Google {service} returned an invalid {field} list.")
+        yield from rows
+        token = result.get("nextPageToken")
+        if not token:
+            return
+        if not isinstance(token, str) or token in tokens:
+            raise SyncError(f"Google {service} returned an invalid page token.")
+        tokens.add(token)
+        params["pageToken"] = token
+
+
+@dataclass(frozen=True)
+class Candidate:
+    document: str
+    created_at: str
+    artifact: str = ""
+    kind: str = ""
+    version: str = ""
+
+
+def meet_documents(reader, since, *, allow_unavailable_smart_notes):
+    checked_smart_notes = True
+    conferences = pages(reader, f"{MEET_URL}/conferenceRecords", "meet", "conferenceRecords", pageSize=100,
+                        filter=f'end_time >= "{since}"')
+    for conference in conferences:
+        name = conference.get("name", "")
+        if not CONFERENCE_NAME.fullmatch(name) or not conference.get("endTime"):
+            continue
+        for key, kind in (("transcripts", "transcript"), ("smartNotes", "summary")):
+            if key == "smartNotes" and not checked_smart_notes:
+                continue
+            try:
+                items = list(pages(reader, f"{MEET_URL}/{name}/{key}", "meet", key, pageSize=100))
+            except RemoteError as exc:
+                if key != "smartNotes" or not allow_unavailable_smart_notes or exc.status not in (403, 404):
+                    raise
+                checked_smart_notes = False
+                continue
+            for item in items:
+                doc = (item.get("docsDestination") or {}).get("document", "")
+                if item.get("state") == "FILE_GENERATED" and DOCUMENT_ID.fullmatch(doc):
+                    yield Candidate(doc, conference.get("startTime", ""), item.get("name", ""), kind)
+
+
+def drive_documents(reader, since, folders):
+    list_url = f"{DRIVE_URL}/files"
+    if not folders:
+        candidates = pages(reader, list_url, "drive", "files", pageSize=100, fields="nextPageToken,files(id)",
+                           q=f"trashed=false and mimeType='{GOOGLE_FOLDER}' and {FOLDER_QUERY}")
+        folders = [row["id"] for row in candidates if DOCUMENT_ID.fullmatch(row.get("id", ""))]
+    queue = deque((ident, 0) for ident in folders)
+    visited = set()
+    while queue:
+        folder, depth = queue.popleft()
+        if folder in visited or depth > 3:
+            continue
+        visited.add(folder)
+        mime_query = f"mimeType='{GOOGLE_FOLDER}' or mimeType='{GOOGLE_SHORTCUT}' or (mimeType='{GOOGLE_DOC}' and modifiedTime >= '{since}')"
+        matches = pages(reader, list_url, "drive", "files", pageSize=100, orderBy="modifiedTime desc",
+                        fields="nextPageToken,files(id,name,mimeType,createdTime,modifiedTime,version,shortcutDetails)",
+                        q=f"trashed=false and '{folder}' in parents and ({mime_query})")
+        for row in matches:
+            ident = row.get("id", "")
+            mime = row.get("mimeType")
+            is_shortcut = mime == GOOGLE_SHORTCUT
+            if is_shortcut:
+                target = row.get("shortcutDetails") or {}
+                ident = target.get("targetId", "")
+                mime = target.get("targetMimeType")
+            if not DOCUMENT_ID.fullmatch(ident):
+                continue
+            if mime == GOOGLE_FOLDER:
+                queue.append((ident, depth + 1))
+            elif mime == GOOGLE_DOC:
+                if is_shortcut:
+                    fields = urlencode({"fields": "name,createdTime,modifiedTime,version,trashed", "supportsAllDrives": "true"})
+                    try:
+                        row = reader(f"{list_url}/{ident}?{fields}", "drive")
+                    except RemoteError as exc:
+                        if exc.status in (403, 404):
+                            continue
+                        raise
+                    if row.get("trashed") or row.get("modifiedTime", "") < since:
+                        continue
+                label = row.get("name", "")
+                kind = "transcript" if TRANSCRIPT_LABEL.search(label) else "summary" if SUMMARY_LABEL.search(label) else ""
+                version = str(row.get("version") or row.get("modifiedTime") or "")
+                yield Candidate(ident, row.get("createdTime", ""), kind=kind, version=version)
+
+
+def read_text(elements):
+    """Walk Google Docs paragraphs, tables and table-of-contents text in order."""
+    out = []
+    for element in elements:
+        if "paragraph" in element:
+            paragraph = element["paragraph"]
+            text = "".join(
+                piece.get("textRun", {}).get("content", "")
+                or piece.get("person", {}).get("personProperties", {}).get("name", "")
+                or piece.get("richLink", {}).get("richLinkProperties", {}).get("title", "")
+                for piece in paragraph.get("elements", [])
+            )
+            style = paragraph.get("paragraphStyle", {}).get("namedStyleType", "")
+            heading = re.fullmatch(r"HEADING_([1-6])", style)
+            if heading and text.strip():
+                text = f"{'#' * int(heading[1])} {text.lstrip()}"
+            out.append(text)
+        elif "table" in element:
+            for row in element["table"].get("tableRows", []):
+                cells = [read_text(cell.get("content", [])).strip() for cell in row.get("tableCells", [])]
+                out.append("\t".join(cells) + "\n")
+        elif "tableOfContents" in element:
+            out.append(read_text(element["tableOfContents"].get("content", [])))
+    return "".join(out)
+
+
+def document_tabs(tabs):
+    for tab in tabs:
+        label = tab.get("tabProperties", {}).get("title", "")
+        body = tab.get("documentTab", {}).get("body", {})
+        content = read_text(body.get("content", [])).strip()
+        if content:
+            yield label, content
+        yield from document_tabs(tab.get("childTabs", []))
+
+
+@dataclass(frozen=True)
+class Material:
+    candidate: Candidate
+    title: str
+    text: str
+    kinds: tuple[str, ...]
+
+
+def fetch_material(reader, candidate):
+    url = f"{DOCS_URL}/documents/{candidate.document}?includeTabsContent=true"
+    source = reader(url, "docs")
+    title = " ".join(source.get("title", "").split()) or "Google Meet"
+    sections = list(document_tabs(source.get("tabs", [])))
+    if not sections:
+        body = read_text(source.get("body", {}).get("content", [])).strip()
+        if body:
+            sections = [("", body)]
+    if not sections:
+        return None
+    kinds = {candidate.kind} if candidate.kind else set()
+    structural_labels = [line for _, content in sections for line in content.splitlines() if line.startswith("#")]
+    for label in [title, *(label for label, _ in sections), *structural_labels]:
+        if TRANSCRIPT_LABEL.search(label):
+            kinds.add("transcript")
+        if SUMMARY_LABEL.search(label):
+            kinds.add("summary")
+    if not kinds:
+        return None
+    text = "\n\n".join(f"## {' '.join(label.split())}\n\n{content}" if label else content for label, content in sections)
+    return Material(candidate, title, text, tuple(sorted(kinds)))
+
+
+def content_digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def saved_versions(db_path):
+    if not db_path.is_file():
+        return {}
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(google_meet_artifacts)")}
+        if "source_version" not in columns:
+            return {}
+        return {row[0]: row[1] for row in conn.execute("""
+            SELECT a.document_id, CASE WHEN EXISTS (SELECT 1 FROM deleted_items d WHERE d.id=a.item_id)
+                THEN NULL ELSE a.source_version END FROM google_meet_artifacts a
+            WHERE EXISTS (SELECT 1 FROM items i WHERE i.id=a.item_id)
+               OR EXISTS (SELECT 1 FROM deleted_items d WHERE d.id=a.item_id)
+        """)}
+
+
+def save_material(ne, material):
+    doc = material.candidate.document
+    item_id = "meet_" + content_digest(doc)[:32]
+    text = material.text
+    title = material.title
+    source_ref = f"https://docs.google.com/document/d/{doc}/edit"
+    hash_value = content_digest(text)
+    try:
+        moment = datetime.fromisoformat(material.candidate.created_at.replace("Z", "+00:00"))
+        recorded_at = moment.astimezone(ne.KST).strftime("%Y-%m-%d %H:%M KST")
+    except ValueError:
+        recorded_at = ""
+    with closing(ne.get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if ne._item_deleted(conn, item_id):
+            return "removed"
+        conn.execute("""CREATE TABLE IF NOT EXISTS google_meet_artifacts (
+            document_id TEXT PRIMARY KEY, item_id TEXT NOT NULL UNIQUE, content_hash TEXT NOT NULL,
+            source_version TEXT NOT NULL DEFAULT ''
+        )""")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(google_meet_artifacts)")}
+        if "source_version" not in columns:
+            conn.execute("ALTER TABLE google_meet_artifacts ADD COLUMN source_version TEXT NOT NULL DEFAULT ''")
+        previous = conn.execute("SELECT content_hash FROM google_meet_artifacts WHERE document_id=?", (doc,)).fetchone()
+        directory = ne.item_dir(item_id)
+        meta = ne.load_meta(item_id)
+        raw_path = directory / "raw.txt"
+        md_path = ne.STUDY_DIR / f"{item_id}.md"
+        meta_path = directory / "meta.json"
+        if meta.get("source_ref") not in (None, "", source_ref):
+            return "conflict"
+        local_hash = content_digest(raw_path.read_text(encoding="utf-8")) if raw_path.is_file() else ""
+        md_hash = ""
+        if md_path.is_file():
+            _, existing_text = ne._parse_frontmatter(md_path.read_text(encoding="utf-8"))
+            md_hash = content_digest(existing_text.strip())
+        expected_hashes = {"", hash_value, previous[0] if previous else ""}
+        if local_hash not in expected_hashes or md_hash not in expected_hashes:
+            return "conflict"
+        indexed = conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone()
+        if previous and indexed and local_hash == md_hash == hash_value and meta.get("orig_title") == title:
+            if material.candidate.version:
+                conn.execute("UPDATE google_meet_artifacts SET source_version=? WHERE document_id=?",
+                             (material.candidate.version, doc))
+            return "unchanged"
+        recorded_at = recorded_at or meta.get("recorded_at") or datetime.now(ne.KST).strftime("%Y-%m-%d %H:%M KST")
+        meta.update({
+            "kind": "study", "category": meta.get("category") or "study",
+            "title": meta.get("title") if previous and meta.get("title") and meta.get("title") != meta.get("orig_title") else title,
+            "orig_title": title, "recorded_at": recorded_at, "chars": len(text), "md_path": str(md_path),
+            "source_ref": source_ref, "source_type": "google_meet", "google_meet_artifact": material.candidate.artifact,
+            "google_meet_kinds": list(material.kinds),
+        })
+        header = {"item_id": item_id, "title": meta["title"], "kind": "study", "category": meta["category"],
+                  "source_type": "google_meet", "source_ref": source_ref, "created": recorded_at}
+        if meta.get("series"):
+            header["series"] = meta["series"]
+        frontmatter = "\n".join(f"{name}: {json.dumps(value, ensure_ascii=False)}" for name, value in header.items())
+        files = [(raw_path, text.encode("utf-8")), (md_path, f"---\n{frontmatter}\n---\n\n{text}\n".encode("utf-8"))]
+        backups = {path: path.read_bytes() if path.is_file() else None for path in (raw_path, md_path, meta_path)}
+        try:
+            for path, data in files:
+                ne._write_note_file(path, data, mode=0o600)
+            ne.save_meta(item_id, meta)
+            ne.index_item(item_id, conn=conn)
+            if previous and previous[0] != hash_value:
+                conn.execute("DELETE FROM rag_chunks WHERE item_id=?", (item_id,))
+            conn.execute("""INSERT INTO google_meet_artifacts VALUES (?, ?, ?, ?)
+                ON CONFLICT(document_id) DO UPDATE SET content_hash=excluded.content_hash,
+                source_version=CASE WHEN excluded.source_version='' THEN google_meet_artifacts.source_version ELSE excluded.source_version END""",
+                         (doc, item_id, hash_value, material.candidate.version))
+            conn.commit()
+        except Exception:
+            try:
+                for path, data in backups.items():
+                    if data is None:
+                        path.unlink(missing_ok=True)
+                    else:
+                        ne._write_note_file(path, data)
+            finally:
+                conn.rollback()
+            raise
+        return "updated" if previous else "imported"
+
+
+def discover(reader, args, since, stats):
+    documents = {}
+    if args.source != "drive":
+        try:
+            for candidate in meet_documents(reader, since, allow_unavailable_smart_notes=args.source == "auto"):
+                documents.setdefault(candidate.document, candidate)
+            stats["meet_access"] = 1
+        except RemoteError as exc:
+            if args.source != "auto" or exc.status not in (401, 403, 404):
+                raise
+            stats["meet_unavailable"] = 1
+    if args.source != "meet":
+        try:
+            for candidate in drive_documents(reader, since, args.drive_folder_id):
+                current = documents.get(candidate.document)
+                documents[candidate.document] = replace(current, version=candidate.version) if current else candidate
+            stats["drive_access"] = 1
+        except RemoteError as exc:
+            if args.source != "auto" or not stats["meet_access"] or exc.status not in (401, 403, 404):
+                raise
+            stats["drive_unavailable"] = 1
+    return list(documents.values())
+
+
+def collect(ne, reader, args, since, stats):
+    candidates = discover(reader, args, since, stats)
+    stats["candidates"] = len(candidates)
+    if args.check:
+        return
+    known = {} if args.dry_run else saved_versions(ne.DB_PATH)
+    pending = [candidate for candidate in candidates if known.get(candidate.document, "") is not None
+               and (not candidate.version or known.get(candidate.document) != candidate.version)]
+    stats["cached"] = len(candidates) - len(pending)
+    stats["deferred"] = max(0, len(pending) - args.limit)
+    attempted = pending[:args.limit]
+    unauthorized = 0
+    for candidate in attempted:
+        try:
+            material = fetch_material(reader, candidate)
+        except RemoteError as exc:
+            if exc.status not in (401, 403, 404):
+                raise
+            stats["inaccessible_documents"] += 1
+            unauthorized += exc.status in (401, 403)
+            continue
+        if not material:
+            stats["unclassified_or_empty"] += 1
+            continue
+        stats["documents"] += 1
+        for kind in material.kinds:
+            stats[kind] += 1
+        stats["combined_summary_transcript"] += len(material.kinds) == 2
+        if not args.dry_run:
+            stats[save_material(ne, material)] += 1
+    if attempted and unauthorized == len(attempted) and not stats["cached"]:
+        raise RemoteError("Google Docs authorization", 403)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", choices=("auto", "google", "composio"), help="Default: try Google first, then the Hermes Composio connection if authorization is unavailable.")
+    parser.add_argument("--source", choices=("auto", "meet", "drive"), help="Default: discover with Meet and Drive.")
+    parser.add_argument("--days", type=int, help="Lookback window in days (default: 14).")
+    parser.add_argument("--limit", type=int, help="Maximum new or changed documents fetched per invocation (default: 200).")
+    parser.add_argument("--drive-folder-id", action="append", default=[], help="Explicit Drive folder ID (repeatable).")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Check discovery without fetching Google Docs text or writing data.")
+    mode.add_argument("--dry-run", action="store_true", help="Count complete Google Docs artifacts without writing data.")
+    args = parser.parse_args(argv)
+    if any(not DOCUMENT_ID.fullmatch(folder) for folder in args.drive_folder_id):
+        parser.error("--drive-folder-id must be a valid Google Drive file ID")
+    app = Path(os.environ.get("NOTES_DESK_APP_DIR") or Path(__file__).resolve().parents[1])
+    sys.path.insert(0, str(app))
+    import notes_engine as ne
+
+    home = Path(os.environ.get("HERMES_HOME") or ne.DATA_DIR)
+    config = {**ne.load_env_map(), **os.environ}
+    args.provider = args.provider or config.get("NOTES_DESK_GOOGLE_MEET_PROVIDER") or "auto"
+    args.source = args.source or config.get("NOTES_DESK_GOOGLE_MEET_SOURCE") or "auto"
+    if args.provider not in ("auto", "google", "composio") or args.source not in ("auto", "meet", "drive"):
+        parser.error("Invalid NOTES_DESK_GOOGLE_MEET_PROVIDER or NOTES_DESK_GOOGLE_MEET_SOURCE.")
+    try:
+        args.days = args.days if args.days is not None else int(config.get("NOTES_DESK_GOOGLE_MEET_DAYS") or 14)
+        args.limit = args.limit if args.limit is not None else int(config.get("NOTES_DESK_GOOGLE_MEET_LIMIT") or 200)
+    except ValueError:
+        parser.error("NOTES_DESK_GOOGLE_MEET_DAYS and NOTES_DESK_GOOGLE_MEET_LIMIT must be integers.")
+    if not 1 <= args.days <= 3650 or not 1 <= args.limit <= 2000:
+        parser.error("--days must be 1–3650 and --limit must be 1–2000")
+    since = (datetime.now(timezone.utc) - timedelta(days=args.days)).isoformat(timespec="seconds").replace("+00:00", "Z")
+    providers = ("google", "composio") if args.provider == "auto" else (args.provider,)
+    for provider in providers:
+        stats = Counter()
+        try:
+            factory = google_oauth_reader if provider == "google" else composio_reader
+            reader = factory(config, home)
+            collect(ne, reader, args, since, stats)
+        except SyncError as exc:
+            unauthorized = isinstance(exc, ConfigurationError) or (isinstance(exc, RemoteError) and (
+                exc.status in (401, 403) or (exc.service == "Google OAuth" and exc.status == 400)
+            ))
+            if args.provider == "auto" and provider == "google" and unauthorized and not (stats["documents"] or stats["cached"]):
+                print("Google OAuth access is unavailable; trying Hermes Composio.", file=sys.stderr)
+                continue
+            print(str(exc), file=sys.stderr)
+            status = 1
+        except (OSError, sqlite3.Error, UnicodeError):
+            print("Could not read or update Notes Desk material storage.", file=sys.stderr)
+            status = 1
+        else:
+            status = int(bool(stats["conflict"] or stats["inaccessible_documents"]))
+        print(json.dumps({"provider": provider, **stats}, sort_keys=True))
+        return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

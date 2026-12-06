@@ -87,7 +87,7 @@ class ViewLifecycleTest(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), self.original)
 
     def test_protects_defaults_and_rejects_invalid_paths(self):
-        for key in ("raw", "refined", "detailed", "Detailed__deep", "legacy_summary", "../raw"):
+        for key in ("raw", "refined", "brief", "Brief__deep", "detailed", "Detailed__deep", "legacy_summary", "../raw"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 engine.delete_view(self.id, key)
         self.assertFalse(engine.delete_view(self.id, "missing"))
@@ -104,6 +104,7 @@ class ViewLifecycleTest(unittest.TestCase):
             provider.assert_not_called()
         self.assertFalse(engine.save_view_edit(self.id, "lecture", "Stale editor draft")["ok"])
         self.assertEqual(self.source.read_bytes(), self.original)
+        self.view("brief", "## Existing brief")
 
         with (
             patch.object(engine, "classify_and_title", return_value={
@@ -114,9 +115,10 @@ class ViewLifecycleTest(unittest.TestCase):
             patch.object(engine, "llm_chat", return_value=("## Detailed again", "fixture")) as provider,
             patch.object(engine, "embed_texts", return_value=([], "")),
         ):
-            engine.backfill_notes(min_chars=1, force=True)
+            engine.backfill_notes(min_chars=1)
         provider.assert_called_once()
-        self.assertEqual(set(engine.get_item_detail(self.id)["views"]), {"detailed"})
+        self.assertEqual(set(engine.get_item_detail(self.id)["views"]), {"detailed", "brief"})
+        self.assertEqual((self.folder / "views" / "brief.md").read_text(encoding="utf-8"), "## Existing brief")
 
     def test_old_embedding_and_generation_cannot_publish_after_deletion(self):
         def delete_on_embed(texts, **kwargs):

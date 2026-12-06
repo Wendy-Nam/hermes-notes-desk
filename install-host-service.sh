@@ -64,8 +64,8 @@ STATE_DIR="${NOTES_DESK_STATE_DIR:-$DATA_DIR/state/notes-desk}"
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
   diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
-  assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_engine.py
-  persona.example.yaml requirements.txt scripts/plaud_sync.py server.py
+  assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
+  persona.example.yaml requirements.txt scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py server.py
   skills/study-tutor/SKILL.md templates.yaml
 )
 if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then

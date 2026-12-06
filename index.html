@@ -96,7 +96,7 @@
   .brand-link { border: 0; padding: 0; background: transparent; cursor: pointer; }
   .library-tools { display: flex; align-items: center; gap: 4px; }
   .sidebar-nav {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px;
     margin: 0 12px; padding: 3px; border-radius: 9px; background: rgba(20, 22, 29, 0.07);
   }
   .sidebar-nav button {
@@ -152,6 +152,10 @@
   .list-status { padding: 28px 12px; font-size: 13px; }
   .list-status p { white-space: pre-line; overflow-wrap: anywhere; }
   .reader-status { padding: 64px 16px; }
+  .materials-welcome { padding: clamp(42px, 8vw, 90px) 16px; text-align: center; }
+  .materials-welcome h1 { margin: 0 0 10px; font-size: clamp(24px, 4vw, 32px); }
+  .materials-welcome p { max-width: 34em; margin: 0 auto 12px; line-height: 1.65; color: var(--muted); }
+  .materials-welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 18px 0; }
   .item-card {
     padding: 10px 11px; border-radius: 10px; margin-bottom: 2px; cursor: pointer;
     transition: background-color 150ms var(--ease);
@@ -223,10 +227,11 @@
   .viewbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; height: 100%; }
   .sidebar-toggle { gap: 5px; flex-shrink: 0; font-size: var(--text-sm); font-weight: 600; }
   .view-tabs {
-    display: flex; align-items: center; gap: 14px; overflow-x: auto; min-width: 0; height: 100%; scrollbar-width: none;
+    display: flex; flex: 1; align-items: center; gap: 14px; overflow-x: auto; min-width: 0; height: 100%; scrollbar-width: none;
   }
   .view-tabs::-webkit-scrollbar { display: none; }
   .view-tab-control { display: inline-flex; align-items: center; height: 100%; flex-shrink: 0; }
+  .view-tab-control.first-protected { margin-inline-start: auto; }
   .view-tab-control .view-tab-more { display: none; }
   @media (pointer: coarse), (max-width: 920px) {
     .view-tab-control .view-tab-more { display: inline-flex; width: 36px; height: 32px; margin-left: 3px; }
@@ -270,6 +275,7 @@
     padding: 8px; display: none; z-index: 200;
   }
   .tools-menu.show { display: block; }
+  .create-menu { right: auto; width: max-content; min-width: 166px; max-width: calc(100vw - 16px); }
   .tm-row {
     width: 100%; border: none; background: transparent; padding: 8px 10px; border-radius: 7px;
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -333,10 +339,6 @@
 
   /* Editorial Document Header inside Reader Paper */
   .doc-header { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
-  .doc-create { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .doc-create .btn { min-height: 40px; }
-  .doc-create .btn-primary { background: var(--ink-strong); border-color: var(--ink-strong); }
-  .doc-create .btn-primary:hover { background: var(--ink); border-color: var(--ink); }
   .doc-mobile-levels { display: none; }
   .doc-headline {
     width: 100%; border: 1px solid transparent; background: transparent; padding: 2px 4px; margin: 0 -4px;
@@ -462,13 +464,16 @@
   }
   .ts-badge:hover { background: var(--link); color: #fff; }
 
-  .seg-line { padding: 5px 8px; border-radius: 6px; margin-bottom: 4px; }
-  .seg-line.low-conf span { border-bottom: 1.5px dotted var(--accent); }
-  .seg-line.pulse { background: var(--accent-tint); }
+  .turn-block.pulse { background: var(--accent-tint); }
 
   /* Visual Studio Gallery */
   .studio-section { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--rule); }
   .studio-section h2 { font-size: var(--text-heading); margin: 0 0 14px; color: var(--ink-strong); }
+  .studio-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+  .studio-image { margin: 0; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+  .studio-image img, .md-body .inline-visual { display: block; height: auto; max-width: 100%; }
+  .studio-image img { width: 100%; }
+  .studio-image figcaption { padding: 8px 12px; color: var(--muted); font-size: var(--text-sm); }
   .diagram-frame-box { border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
   .diagram-frame-head {
     padding: 8px 14px; background: var(--canvas); border-bottom: 1px solid var(--rule);
@@ -599,16 +604,17 @@
 
   /* Frosted Selection Popover & Modals */
   #selPopover {
-    position: fixed; display: none; z-index: 900; padding: 4px; gap: 2px;
+    position: fixed; display: none; z-index: 900; padding: 4px; gap: 2px; max-width: calc(100vw - 16px);
     background: var(--ink-strong); color: #fff; border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   }
   #selPopover.show { display: flex; }
   #selPopover button {
     border: none; background: transparent; color: #fff; font-size: var(--text-sm); font-weight: 600;
-    padding: 6px 10px; border-radius: 7px;
+    min-height: 34px; padding: 6px 8px; border-radius: 7px; white-space: nowrap;
   }
-  #selPopover button:hover { background: rgba(255, 255, 255, 0.14); }
+  #selPopover button:hover, #selPopover button:focus-visible { background: rgba(255, 255, 255, 0.14); }
+  @media (pointer: coarse) { #selPopover button { min-height: 42px; } }
 
   .modal-backdrop {
     position: fixed; inset: 0; background: rgba(20, 22, 29, 0.35);
@@ -828,26 +834,14 @@
   .ingest-ai { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--rule); }
   .ingest-ai > label { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
   .ingest-ai input { margin: 0; accent-color: var(--accent); }
+  .ingest-ai small { color: var(--muted); line-height: 1.5; }
   .ingest-footer { justify-content: flex-end; gap: 8px; }
   .ingest-footer button { min-height: 37px; padding-inline: 16px; }
   .ingest-footer button:disabled { opacity: .48; cursor: default; }
   @media (max-width: 430px) { .ingest-head { padding: 14px 16px; } .ingest-form { padding: 16px; gap: 16px; } .ingest-meta { grid-template-columns: 1fr; gap: 12px; } }
 
-  .tasks-header h1 { margin: 0; color: var(--ink-strong); font-size: clamp(24px, 3vw, 32px); }
-  .tasks-header p, .tasks-empty { color: var(--muted); font-size: 14px; line-height: 1.55; }
-  .tasks-tabs { display: flex; flex-wrap: wrap; gap: 4px 14px; border-bottom: 1px solid var(--rule); margin: 20px 0 14px; }
-  .tasks-tabs button { padding: 6px 1px 9px; border: 0; background: transparent; border-bottom: 2px solid transparent; color: var(--muted); }
-  .tasks-tabs button[aria-pressed="true"] { color: var(--ink-strong); border-bottom-color: var(--accent); font-weight: 700; }
-  .tasks-tabs span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .tasks-search { display: block; width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--rule-strong); background: var(--surface); }
-  .task-row { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
-  .task-row input { margin: 5px 0 0; accent-color: var(--accent); cursor: pointer; }
-  .task-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .task-text { line-height: 1.6; }
-  .task-text.is-done { text-decoration: line-through; color: var(--muted); }
-  .task-body a { font-size: 13px; color: var(--link); }
-  .task-row .btn { flex-shrink: 0; }
-  .tasks-more { display: block; margin: 14px auto; }
+  .md-body input[data-note-task] { accent-color: var(--accent); cursor: pointer; }
+  .md-body input[data-note-task][aria-disabled="true"] { opacity: .55; cursor: wait; }
   /* Settings & RAG Helpers */
   .panel-card {
     background: var(--canvas); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px;
@@ -952,7 +946,6 @@
     <nav class="sidebar-nav" aria-label="워크스페이스">
       <button type="button" data-nav="transcript" aria-current="page" onclick="switchNav('transcript')">전사</button>
       <button type="button" data-nav="study" onclick="switchNav('study')">자료</button>
-      <button type="button" data-nav="actions" onclick="switchNav('actions')">액션</button>
     </nav>
 
     <div class="search-box" id="searchBox">
@@ -1004,9 +997,19 @@
       </div>
 
       <div class="viewbar-right" id="itemControls" style="display:none">
+        <div class="menu-wrap" id="createMenuWrap">
+          <button type="button" class="btn btn-primary btn-sm" id="createBtn" aria-haspopup="menu" aria-controls="createMenu" aria-expanded="false">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            만들기
+          </button>
+          <div class="tools-menu create-menu" id="createMenu" role="menu" aria-labelledby="createBtn">
+            <button type="button" class="tm-row" role="menuitem" data-create="template">템플릿 탭 추가</button>
+            <button type="button" class="tm-row" role="menuitem" data-create="diagram">도해 만들기</button>
+          </div>
+        </div>
         <button class="btn btn-sm" id="splitBtn" onclick="toggleSplit()">
           <svg class="ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><line x1="12" x2="12" y1="3" y2="21"/></svg>
-          원문 비교
+          <span id="splitLabel">원본 비교</span>
         </button>
 
         <div class="menu-wrap">
@@ -1018,13 +1021,7 @@
             <button class="tm-row" id="refineBtn" onclick="closeToolsMenu();refineTranscript();">
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-                전사 정제·화자구분
-              </span>
-            </button>
-            <button class="tm-row" id="deepRegenBtn" onclick="closeToolsMenu();regenerateDeep();" hidden>
-              <span class="tm-row-left">
-                <svg class="ico" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275Z"/></svg>
-                심화 모델 재분석
+                스크립트 정제·화자 구분
               </span>
             </button>
             <button class="tm-row" onclick="closeToolsMenu();toggleEditMode();">
@@ -1034,12 +1031,6 @@
               </span>
             </button>
             <div class="tm-div"></div>
-            <button class="tm-row" onclick="closeToolsMenu();generateVisualImage();">
-              <span class="tm-row-left">
-                <svg class="ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
-                비유 이미지 생성
-              </span>
-            </button>
             <button class="tm-row" onclick="closeToolsMenu();exportPdf();">
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -1074,7 +1065,7 @@
 
     <!-- Sticky Frosted Audio Bar -->
     <div class="audio-bar" id="audioBar">
-      <audio id="audioPlayer" controls preload="metadata"></audio>
+      <audio id="audioPlayer" aria-label="스크립트 오디오 재생" controls preload="metadata"></audio>
       <div class="seg-group">
         <button class="seg-btn active" onclick="setSpeed(1)">1x</button>
         <button class="seg-btn" onclick="setSpeed(1.25)">1.25x</button>
@@ -1088,11 +1079,7 @@
       <section class="split-source" id="splitSource">
         <div class="split-header">
           <div style="display:flex;align-items:center;gap:8px;">
-            <span id="splitTitle">원문 비교</span>
-            <div class="seg-group" id="splitModeSeg" style="display:none;">
-              <button class="seg-btn active" id="splitModeRefBtn" onclick="setSplitMode('refined')">정제 전사록</button>
-              <button class="seg-btn" id="splitModeSegBtn" onclick="setSplitMode('segments')">원본 구간</button>
-            </div>
+            <span id="splitTitle">원본</span>
           </div>
           <button class="btn btn-ghost btn-sm" onclick="toggleSplit()">닫기</button>
         </div>
@@ -1178,7 +1165,7 @@
         <option value="coaching_in">코칭</option>
         <option value="tutoring_out">수업 일지</option>
         <option value="sales">세일즈</option>
-        <option value="meeting">미팅</option>
+        <option value="meeting">회의</option>
         <option value="memo">메모</option>
         <option value="study">자료</option>
       </select>
@@ -1199,7 +1186,7 @@
 
 <dialog class="modal generation-dialog template-dialog" id="templateDialog" aria-labelledby="templateDialogTitle">
   <div class="generation-head">
-    <h2 id="templateDialogTitle">템플릿 추가 생성</h2>
+    <h2 id="templateDialogTitle">템플릿 탭 추가</h2>
     <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">닫기</button>
   </div>
   <p class="generation-note"></p>
@@ -1213,6 +1200,15 @@
         <option value="standard">표준</option>
         <option value="beginner">입문</option>
         <option value="deep">심화</option>
+      </select>
+    </div>
+    <div class="template-settings">
+      <label for="templateVisual">본문 시각자료</label>
+      <select id="templateVisual" class="btn btn-sm" name="visual">
+        <option value="auto">자동</option>
+        <option value="none">없음</option>
+        <option value="diagram">도해</option>
+        <option value="image">이미지</option>
       </select>
     </div>
     <div class="generation-footer">
@@ -1256,6 +1252,24 @@
   </form>
 </dialog>
 
+<dialog class="modal generation-dialog" id="imageDialog" aria-labelledby="imageDialogTitle">
+  <div class="generation-head">
+    <h2 id="imageDialogTitle">비유 이미지 만들기</h2>
+    <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">닫기</button>
+  </div>
+  <p class="generation-note"></p>
+  <form onsubmit="event.preventDefault(); submitImagePicker(this)">
+    <div class="field">
+      <label for="imageFocus">강조할 개념 (선택)</label>
+      <input name="focus" id="imageFocus" placeholder="비우면 노트에서 선택" autofocus/>
+    </div>
+    <div class="generation-footer">
+      <div class="generation-status" role="status"></div>
+      <button type="submit" class="btn btn-primary">생성</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog class="modal settings-modal" id="settingsModal" aria-labelledby="settingsTitle">
   <div class="settings-head">
     <h2 id="settingsTitle">설정</h2>
@@ -1280,11 +1294,10 @@
 </dialog>
 
 <!-- Selection Floating Popover -->
-<div id="selPopover">
-  <button onclick="askSelection('analogy')">쉽게 비유</button>
-  <button onclick="askSelection('work')">실무 예시</button>
-  <button onclick="askSelection('evidence')">원문 근거</button>
-  <button onclick="askSelection('quiz')">퀴즈</button>
+<div id="selPopover" role="menu" aria-label="노트 본문 작업">
+  <button type="button" role="menuitem" data-selection-action="question">질문하기</button>
+  <button type="button" role="menuitem" data-selection-action="diagram">시각화 (도식)</button>
+  <button type="button" role="menuitem" data-selection-action="image">시각화 (그림)</button>
 </div>
 
 <!-- Ingest Modal -->
@@ -1316,7 +1329,8 @@
       <div class="field"><label for="ingestSeries">시리즈 태그 <small>선택</small></label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
     </div>
     <div class="ingest-ai">
-      <label><input type="checkbox" id="ingestGenerateNotes"/> AI 교재도 생성</label>
+      <label><input type="checkbox" id="ingestGenerateNotes" aria-describedby="ingestAiHint"/> AI 요약 교재도 생성</label>
+      <small id="ingestAiHint">AI 요약은 서버에 연결된 AI 모델을 사용합니다. 선택을 끄면 원문만 가져옵니다.</small>
       <div class="field" id="ingestDifficultyField" hidden>
         <label for="ingestDiff">교재 난이도</label>
         <select id="ingestDiff" disabled>
@@ -1338,11 +1352,11 @@ const sidebarPreferenceKey = "notes-desk.sidebar-collapsed";
 
 const CAT_NAMES = {
   lecture: "강의", coaching_in: "코칭", tutoring_out: "수업 일지",
-  sales: "세일즈", meeting: "미팅", memo: "메모", study: "교재"
+  sales: "세일즈", meeting: "회의", memo: "메모", study: "교재"
 };
 const MATERIAL_TYPES = {
   document: "문서", slides: "슬라이드", pdf: "PDF", text: "텍스트", video: "영상",
-  repo: "저장소", web: "웹 글", rollup: "통합 노트",
+  repo: "저장소", web: "웹 글", google_meet: "Google Meet", rollup: "통합 노트",
 };
 const DIAGRAM_TYPES = {
   auto: "자동 선택", architecture: "구성도", flowchart: "의사결정 흐름도", layers: "계층도",
@@ -1365,7 +1379,6 @@ let state = {
   openingItemId: null,
   detail: null,
   activeView: "detailed",
-  splitMode: "refined",
   editMode: false,
   fontSize: 16,
   chatOpen: false,
@@ -1419,13 +1432,18 @@ async function reqJson(url, opts = {}) {
   return data;
 }
 
-async function pollJob(jobId, label, readJob = reqJson) {
+async function pollJob(jobId, label, readJob = reqJson, verifyResult = null) {
   toast(`${label} 진행 중...`, 60000);
   for (let i = 0; i < 180; i++) {
     await new Promise(r => setTimeout(r, 2000));
     const data = await readJob(`/api/jobs/${jobId}`);
     const j = data.job;
-    if (j.status === "done") { toast(`${label} 완료`); return j.result; }
+    if (j.status === "done") {
+      if (j.result?.ok === false) throw new Error(j.result.error || `${label} 실패`);
+      if (verifyResult) await verifyResult(j.result);
+      if (!j.result?.visual_warning) toast(`${label} 완료`);
+      return j.result;
+    }
     if (j.status === "error") throw new Error(j.error || `${label} 실패`);
   }
   throw new Error("작업 시간 초과");
@@ -1439,6 +1457,62 @@ function closeToolsMenu() {
   document.getElementById("toolsMenu").classList.remove("show");
 }
 document.addEventListener("click", () => closeToolsMenu());
+
+const createMenu = document.getElementById("createMenu");
+const createButton = document.getElementById("createBtn");
+const createOptions = [...createMenu.querySelectorAll("[data-create]")];
+
+function closeCreateMenu(restoreFocus = false) {
+  createMenu.classList.remove("show");
+  createButton.setAttribute("aria-expanded", "false");
+  if (restoreFocus) createButton.focus();
+}
+
+function openCreateMenu(index = 0) {
+  if (!state.currentId || state.editMode) return;
+  createMenu.classList.add("show");
+  createButton.setAttribute("aria-expanded", "true");
+  const {left} = createButton.getBoundingClientRect();
+  const position = Math.max(8, Math.min(left, window.innerWidth - createMenu.offsetWidth - 8));
+  createMenu.style.left = `${position - left}px`;
+  createOptions[index].focus();
+}
+
+createButton.addEventListener("click", () => {
+  if (createMenu.classList.contains("show")) closeCreateMenu(true);
+  else openCreateMenu();
+});
+createButton.addEventListener("keydown", event => {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    openCreateMenu(event.key === "ArrowUp" ? createOptions.length - 1 : 0);
+  }
+});
+createMenu.addEventListener("click", event => {
+  const option = event.target.closest("[data-create]");
+  if (!option) return;
+  closeCreateMenu(true);
+  ({template: openTemplatePicker, diagram: openDiagramPicker})[option.dataset.create]();
+});
+createMenu.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    event.preventDefault();
+    closeCreateMenu(true);
+  } else if (event.key === "Tab") {
+    closeCreateMenu(true);
+  } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    event.preventDefault();
+    const index = createOptions.indexOf(document.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? createOptions.length - 1
+      : (index + (event.key === "ArrowDown" ? 1 : createOptions.length - 1)) % createOptions.length;
+    createOptions[next].focus();
+  }
+});
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest("#createMenuWrap")) closeCreateMenu();
+});
+window.addEventListener("resize", () => closeCreateMenu(createMenu.contains(document.activeElement)));
 
 // Navigation & Sidebar
 const libraryFilters = {
@@ -1478,7 +1552,6 @@ async function switchNav(nav, itemId = null, preferredView = null, discover = fa
   const request = ++state.navigationRequest;
   const itemRequest = ++state.itemRequest;
   ++state.listRequest;
-  const showsItems = nav in libraryFilters;
   setLibraryNav(nav);
   state.currentId = null;
   state.openingItemId = null;
@@ -1489,25 +1562,20 @@ async function switchNav(nav, itemId = null, preferredView = null, discover = fa
   updateChatScope();
   prepareWorkspaceMode("");
   showWorkspaceStatus("워크스페이스 불러오는 중…");
-  if (showsItems) {
-    const list = loadItems();
-    if (itemId) return openItem(itemId, preferredView);
-    const loaded = await list;
-    if (request !== state.navigationRequest || state.itemRequest !== itemRequest) return;
-    if (!loaded) showWorkspaceStatus("노트 목록을 표시할 수 없습니다.", "다시 불러오기", () => switchNav(nav));
-    else if (state.items.length) return openItem(state.items[0].id, null, { closeSidebar: false });
-    else if (discover && nav === "transcript") return switchNav("study");
-    else if (nav === "study") showWorkspaceStatus(state.listStatus, "자료 추가", openIngestModal);
-    else showWorkspaceStatus(state.listStatus);
-    return;
-  }
-  closeMobileSidebar();
-  try {
-    if (nav === "actions") await renderActionsView();
-  } catch (e) {
-    if (request === state.navigationRequest) {
-      showWorkspaceStatus(`화면을 불러오지 못했습니다. ${e.message}`, "다시 불러오기", () => switchNav(nav));
-    }
+  const list = loadItems();
+  if (itemId) return openItem(itemId, preferredView);
+  const loaded = await list;
+  if (request !== state.navigationRequest || state.itemRequest !== itemRequest) return;
+  if (!loaded) showWorkspaceStatus("노트 목록을 표시할 수 없습니다.", "다시 불러오기", () => switchNav(nav));
+  else if (state.items.length) return openItem(state.items[0].id, null, { closeSidebar: false });
+  else if (discover && nav === "transcript") return switchNav("study", null, null, true);
+  else if (nav === "study" && !libraryFilters.study.category && !libraryFilters.study.query.trim()) {
+    if (discover) closeMobileSidebar();
+    showMaterialsWelcome();
+  } else if (nav === "study") {
+    showWorkspaceStatus(state.listStatus, "자료 추가", () => openIngestModal("file"));
+  } else {
+    showWorkspaceStatus(state.listStatus);
   }
 }
 
@@ -1742,10 +1810,6 @@ async function reconcileDeletedNote(id) {
     url.searchParams.delete("id");
     history.replaceState(null, "", url);
   }
-  if (state.nav === "actions") {
-    renderActionsView().catch(() => {});
-    return null;
-  }
   if (!(state.nav in libraryFilters)) return null;
   renderItemList();
   const expectedItemRequest = state.itemRequest;
@@ -1836,6 +1900,7 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   const meta = data.meta || {};
 
   state.activeView = defaultViewKey(data, preferredView);
+  document.getElementById("splitLabel").textContent = kind === "transcript" ? "스크립트 비교" : "원본 비교";
 
   updateAudioView();
   document.getElementById("refineBtn").style.display = meta.kind === "transcript" ? "flex" : "none";
@@ -1847,10 +1912,14 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
 }
 
 const VIEW_LEVELS = { standard: "표준", beginner: "입문", deep: "심화" };
-const PROTECTED_VIEWS = { detailed: "상세 요약", refined: "정제 전사록", raw: "원본", legacy_summary: "기존 요약" };
+const PROTECTED_VIEWS = { detailed: "상세 노트", brief: "요약", refined: "스크립트", raw: "원본" };
 const pendingViewChanges = new Set();
 
 function viewChangeKey(itemId, viewKey) { return `${itemId}/${viewKey}`; }
+
+function viewBaseKey(key) { return key.split("__")[0].toLowerCase(); }
+
+function isRetiredView(key) { return viewBaseKey(key) === "legacy_summary"; }
 
 function templateDefinition(key) {
   return [state.templates.transcript, state.templates.study, state.templates.custom]
@@ -1860,13 +1929,18 @@ function templateDefinition(key) {
 function templateForView(key) {
   const level = key.match(/^study_guide__(beginner|deep)$/)?.[1];
   const templateKey = level ? "study_guide" : key;
-  if (["raw", "refined", "legacy_summary"].includes(key.split("__")[0])) return null;
+  if (isRetiredView(key) || ["raw", "refined"].includes(viewBaseKey(key))) return null;
   if (!templateDefinition(templateKey)) return null;
   return { template_key: templateKey, difficulty: level || "standard" };
 }
 
 function viewLabel(key) {
   const [, base, level] = key.match(/^(.*)__(beginner|deep)$/) || [];
+  if (state.detail?.meta?.kind === "study") {
+    if (key === "raw") return "원본";
+    if (key === "executive") return "핵심 요약";
+    if (key === "study_guide" || base === "study_guide") return `교재 (${VIEW_LEVELS[level || "standard"]})`;
+  }
   if (Object.hasOwn(PROTECTED_VIEWS, key)) return PROTECTED_VIEWS[key];
   if (templateDefinition(key)) return templateDefinition(key).name || key;
   if (base && (templateDefinition(base) || Object.hasOwn(PROTECTED_VIEWS, base))) return `${viewLabel(base)} · ${VIEW_LEVELS[level]}`;
@@ -1874,13 +1948,18 @@ function viewLabel(key) {
 }
 
 function viewExists(detail, key) {
+  if (isRetiredView(key)) return false;
+  if (detail.meta?.kind === "transcript") {
+    if (viewBaseKey(key) === "raw") return false;
+    if (key === "refined") return true;
+  }
   return Object.hasOwn(detail.views || {}, key) || (key === "refined" && Boolean(detail.refined_text))
-    || (key === "raw" && Boolean(detail.raw_text || detail.has_audio));
+    || (key === "raw" && Boolean(detail.raw_text));
 }
 
 function defaultViewKey(detail, preferred = "") {
   const { recommended_template, category } = detail.meta || {};
-  return [preferred, "detailed", recommended_template, category, "study_guide", ...Object.keys(detail.views || {}), "refined"]
+  return [preferred, "detailed", "brief", recommended_template, category, "study_guide", ...Object.keys(detail.views || {}), "refined"]
     .find(key => key && viewExists(detail, key)) || "raw";
 }
 
@@ -1892,7 +1971,7 @@ function activeStudyLevel() { return state.activeView.match(/^study_guide__(begi
 
 function canDeleteView(key) {
   const detail = state.detail;
-  return detail && Object.hasOwn(detail.views || {}, key) && !Object.hasOwn(PROTECTED_VIEWS, key.split("__")[0])
+  return detail && !isRetiredView(key) && Object.hasOwn(detail.views || {}, key) && !Object.hasOwn(PROTECTED_VIEWS, viewBaseKey(key))
     && (!Array.isArray(detail.deletable_views) || detail.deletable_views.includes(key));
 }
 
@@ -1902,29 +1981,22 @@ function renderViewTabs() {
   const meta = d.meta || {};
   const rec = meta.recommended_template || "";
   const views = d.views || {};
-  const keys = new Set(["detailed", rec].filter(key => Object.hasOwn(views, key)));
-  for (const key of Object.keys(views)) keys.add(key);
-  if (d.refined_text) keys.add("refined");
-  if (d.raw_text || d.has_audio) keys.add("raw");
-
-  const optionalTabs = [];
-  const protectedTabs = [];
-  for (const key of keys) {
-    const group = canDeleteView(key) ? optionalTabs : protectedTabs;
-    group.push(key);
-  }
+  const generated = [...new Set([rec, ...Object.keys(views)])].filter(key => key && viewExists(d, key));
+  const optionalTabs = generated.filter(key => canDeleteView(key));
+  const protectedTabs = [...new Set([...Object.keys(PROTECTED_VIEWS), ...generated])]
+    .filter(key => viewExists(d, key) && !canDeleteView(key));
 
   const box = document.getElementById("viewTabs");
   const previousScroll = box.scrollLeft;
   const previousFocus = box.contains(document.activeElement) ? document.activeElement : null;
   const previousKey = previousFocus?.dataset.viewMore || previousFocus?.dataset.viewKey;
   box.innerHTML = [...optionalTabs, ...protectedTabs].map(k => {
-    const isRec = rec && k === rec;
+    const optional = canDeleteView(k);
+    const isRec = optional && k === rec;
     const label = escapeHtml(viewLabel(k));
     const key = escapeHtml(k);
     const active = state.activeView === k;
-    const optional = canDeleteView(k);
-    return `<span class="view-tab-control">
+    return `<span class="view-tab-control${k === protectedTabs[0] ? " first-protected" : ""}">
       <button type="button" class="vtab ${active ? "active" : ""}" data-view-key="${key}" ${active ? 'aria-current="page"' : ""}${optional ? ' aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false"' : ""}>${label}${isRec ? '<span class="rec-dot">추천</span>' : ""}</button>
       ${active && optional ? `<button type="button" class="icon-btn view-tab-more" data-view-more="${key}" aria-label="${label} 탭 더보기" aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
@@ -1937,7 +2009,6 @@ function renderViewTabs() {
   document.getElementById("diffToggle").style.display = viewHasStudyLevels() ? "inline-flex" : "none";
   const curDiff = activeStudyLevel();
   document.querySelectorAll("#diffToggle .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.d === curDiff));
-  document.getElementById("deepRegenBtn").hidden = !Object.hasOwn(d.views || {}, state.activeView) || !templateForView(state.activeView);
 }
 
 function selectView(k) {
@@ -1997,7 +2068,7 @@ function currentMarkdownText() {
   const d = state.detail;
   if (!d) return "";
   if (state.activeView === "refined") return d.refined_text || "";
-  if (state.activeView === "raw") return d.raw_text || "";
+  if (state.activeView === "raw") return d.meta?.kind === "transcript" ? "" : (d.raw_text || "");
   return (d.views && d.views[state.activeView]) || "";
 }
 
@@ -2023,9 +2094,11 @@ function splitParagraphFallback(txt) {
   return out.join("\n\n");
 }
 
-function renderFormattedTranscript(rawText, isRawUnrefined = false) {
+function renderFormattedTranscript(rawText) {
   const text = (rawText || "").trim();
-  if (!text) return `<p style="color:var(--soft);">전사 내용이 없습니다.</p>`;
+  if (!text) return `<p class="reader-status">아직 스크립트가 없습니다.
+    <button type="button" class="btn btn-sm" onclick="refineTranscript()">스크립트 만들기</button>
+  </p>`;
 
   const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?)?(?:\s*[:：]\s*(.*))?$/;
   const tsOnlyRe = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/;
@@ -2079,13 +2152,17 @@ function renderFormattedTranscript(rawText, isRawUnrefined = false) {
         ${t.speaker ? `<span class="spk-dot" style="background:${col};"></span><span class="spk-name">${escapeHtml(t.speaker)}</span>` : ""}
         ${t.ts ? `<button class="ts-badge" onclick="jumpToTimestamp('${t.ts}')">${t.ts}</button>` : ""}
       </div>` : "";
-    return `<div class="turn-block" ${t.speaker ? `style="border-left-color:${col}33;"` : ""}>${headHtml}<div class="turn-body">${parasHtml}</div></div>`;
+    return `<div class="turn-block" ${t.ts ? `data-sec="${parseTS(t.ts)}"` : ""} ${t.speaker ? `style="border-left-color:${col}33;"` : ""}>${headHtml}<div class="turn-body">${parasHtml}</div></div>`;
   }).join("");
 
   return banner + `<div class="dialogue-stream">${bodyHtml}</div>`;
 }
 
-function formatEditorialMarkdown(mdText) {
+function noteAssetUrl(itemId, group, filename) {
+  return api(`/api/${group}/${encodeURIComponent(itemId)}/${encodeURIComponent(filename)}`);
+}
+
+function formatEditorialMarkdown(mdText, itemId = "", viewKey = "") {
   if (!window.marked || !window.DOMPurify) return `<pre>${escapeHtml(mdText)}</pre>`;
   // Handle inline math tokens cleanly outside code fences before Marked runs
   const fenceParts = mdText.split(/(```[\s\S]*?```)/g);
@@ -2123,8 +2200,123 @@ function formatEditorialMarkdown(mdText) {
     `<button class="ts-badge" data-timestamp="${ts}">${ts}</button>`
   );
   html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
-  return DOMPurify.sanitize(html, { ADD_TAGS: ["details", "summary"], ADD_ATTR: ["open"] });
+  const options = { ADD_TAGS: ["details", "summary"], ADD_ATTR: ["open"] };
+  if (!itemId) return DOMPurify.sanitize(html, options);
+  const template = document.createElement("template");
+  template.content.append(DOMPurify.sanitize(html, {...options, RETURN_DOM_FRAGMENT: true}));
+  for (const image of template.content.querySelectorAll("img[src]")) {
+    const local = image.getAttribute("src").match(/^(?:\.\/)?(?:(images)\/(view_[\w.-]+\.(?:png|jpe?g|webp))|(diagrams)\/(view_[\w.-]+\.svg))$/i);
+    if (!local) continue;
+    const [, images, imageName, diagrams, diagramName] = local;
+    image.setAttribute("src", noteAssetUrl(itemId, images || diagrams, imageName || diagramName));
+    image.classList.add("inline-visual");
+    image.alt ||= images ? "본문 이미지" : "본문 도해";
+  }
+  enableNoteTasks(template.content, mdText, itemId, viewKey);
+  return template.innerHTML;
 }
+
+const pendingNoteTasks = new Map();
+
+function taskSourceLines(markdown) {
+  let fence = "";
+  const tasks = [];
+  const lines = markdown.split(/(?<=\n)/);
+  for (const [index, line] of lines.entries()) {
+    const delimiter = line.trim().match(/^(`{3,}|~{3,})/)?.[1];
+    if (delimiter) {
+      if (!fence) fence = delimiter;
+      else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = "";
+      continue;
+    }
+    const match = !fence && line.match(/^([ \t]*[-*+]\s+\[)([ xX])(\][ \t]+)([^\r\n]+)/);
+    if (match && match[4].trim()) tasks.push({index, match, text: match[4].trim()});
+  }
+  return {lines, tasks};
+}
+
+function taskLabel(text) {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function taskRequestKey(itemId, viewKey, text) { return JSON.stringify([itemId, viewKey, text]); }
+
+function enableNoteTasks(fragment, markdown, itemId, viewKey) {
+  fragment.querySelectorAll("[data-note-task]").forEach(el => el.removeAttribute("data-note-task"));
+  if (!viewKey || !Object.hasOwn(state.detail?.views || {}, viewKey)) return;
+  const checkboxes = [...fragment.querySelectorAll('li input[type="checkbox"][disabled]')];
+  if (!checkboxes.length) return;
+  const candidates = new Map();
+  for (const {text, match} of taskSourceLines(markdown).tasks) {
+    const content = DOMPurify.sanitize(marked.parseInline(text), {RETURN_DOM_FRAGMENT: true});
+    const label = taskLabel(content.textContent);
+    candidates.set(label, candidates.has(label) ? null : {text, done: match[2].toLowerCase() === "x"});
+  }
+  const displayed = new Map();
+  for (const checkbox of checkboxes) {
+    const item = checkbox.closest("li").cloneNode(true);
+    item.querySelectorAll("ul, ol, input").forEach(el => el.remove());
+    const label = taskLabel(item.textContent);
+    displayed.set(label, displayed.has(label) ? null : checkbox);
+  }
+  for (const [label, control] of displayed) {
+    const source = candidates.get(label);
+    if (!label || !control || !source || control.checked !== source.done) continue;
+    control.disabled = false;
+    control.dataset.noteTask = source.text;
+    control.setAttribute("aria-label", label);
+    const pending = pendingNoteTasks.get(taskRequestKey(itemId, viewKey, source.text));
+    if (pending) {
+      control.setAttribute("aria-disabled", "true");
+      control.checked = pending.done;
+    }
+  }
+}
+
+document.getElementById("readerCard").addEventListener("change", async event => {
+  const checkbox = event.target.closest("#mdRendered input[data-note-task]");
+  const {currentId, activeView, detail} = state;
+  if (!checkbox || !currentId || !Object.hasOwn(detail?.views || {}, activeView)) return;
+  const text = checkbox.dataset.noteTask;
+  const key = taskRequestKey(currentId, activeView, text);
+  const pending = pendingNoteTasks.get(key);
+  if (pending) {
+    checkbox.checked = pending.done;
+    return;
+  }
+  const done = checkbox.checked;
+  pendingNoteTasks.set(key, {done});
+  checkbox.setAttribute("aria-disabled", "true");
+  let saved = false;
+  try {
+    await reqJson("/api/actions/toggle", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({item_id: currentId, view_key: activeView, text, done}),
+    });
+    saved = true;
+    const views = state.currentId === currentId ? state.detail?.views : null;
+    if (views?.[activeView]) {
+      const {lines, tasks} = taskSourceLines(views[activeView]);
+      for (const task of tasks) {
+        if (task.text !== text) continue;
+        const offset = task.match[1].length;
+        lines[task.index] = lines[task.index].slice(0, offset) + (done ? "x" : " ") + lines[task.index].slice(offset + 1);
+      }
+      views[activeView] = lines.join("");
+    }
+  } catch (error) {
+    toast(error.message || "변경 사항을 저장하지 못했습니다.");
+  } finally {
+    pendingNoteTasks.delete(key);
+    if (state.currentId === currentId && state.activeView === activeView) {
+      for (const control of document.querySelectorAll("#mdRendered input[data-note-task]")) {
+        if (control.dataset.noteTask !== text) continue;
+        control.removeAttribute("aria-disabled");
+        control.checked = saved ? done : !done;
+      }
+    }
+  }
+});
 
 document.addEventListener("click", event => {
   const badge = event.target.closest("button.ts-badge[data-timestamp]");
@@ -2140,7 +2332,7 @@ function autoResizeTitle(el) {
 function renderDocHeaderHtml(meta) {
   const cats = [
     ["lecture", "강의·세미나"], ["coaching_in", "코칭(받기)"], ["tutoring_out", "수업 일지"],
-    ["sales", "세일즈콜"], ["meeting", "미팅·커피챗"], ["memo", "메모"], ["study", "학습·자료"]
+    ["sales", CAT_NAMES.sales], ["meeting", CAT_NAMES.meeting], ["memo", "메모"], ["study", "학습·자료"]
   ];
   const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");
   const rec = (meta.recorded_at || "").slice(0, 16);
@@ -2154,24 +2346,20 @@ function renderDocHeaderHtml(meta) {
         <span>·</span>
         <input id="docSeries" class="doc-inline-input" value="${escapeHtml(meta.series || "")}" placeholder="+ 시리즈 태그" onchange="saveItemMeta()"/>
       </div>
-      ${state.editMode ? "" : `<div class="doc-create">
-        <button type="button" class="btn btn-primary" aria-haspopup="dialog" onclick="openTemplatePicker()">
-          <span aria-hidden="true">+</span> 템플릿 추가 생성
-        </button>
-        <button type="button" class="btn" aria-haspopup="dialog" onclick="openDiagramPicker()">도해 생성</button>
-      </div>
-      ${viewHasStudyLevels() ? `<div class="seg-group doc-mobile-levels" role="group" aria-label="교재 난이도">
+      ${!state.editMode && viewHasStudyLevels() ? `<div class="seg-group doc-mobile-levels" role="group" aria-label="교재 난이도">
         ${["beginner", "standard", "deep"].map(level => `<button type="button" class="seg-btn ${activeStudyLevel() === level ? "active" : ""}" onclick="switchDifficulty('${level}')">${VIEW_LEVELS[level]}</button>`).join("")}
-      </div>` : ""}`}
+      </div>` : ""}
     </header>`;
 }
 
 async function renderMainContent() {
   const card = document.getElementById("readerCard");
+  closeNoteSelection();
   const d = state.detail;
   if (!d) return;
   const meta = d.meta || {};
   const headerHtml = renderDocHeaderHtml(meta);
+  createButton.disabled = state.editMode;
 
   if (state.editMode) {
     const raw = currentMarkdownText();
@@ -2193,13 +2381,13 @@ async function renderMainContent() {
     bodyHtml = meta.source_type === "txt"
       ? `<div style="white-space:pre-wrap">${escapeHtml(currentMarkdownText())}</div>`
       : `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText())}</div>`;
-  } else if (state.activeView === "refined" || state.activeView === "raw") {
-    bodyHtml = renderFormattedTranscript(currentMarkdownText(), state.activeView === "raw");
+  } else if (state.activeView === "refined") {
+    bodyHtml = renderFormattedTranscript(currentMarkdownText());
   } else {
-    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText())}</div>`;
+    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, state.activeView)}</div>`;
   }
 
-  let html = headerHtml + bodyHtml;
+  let html = headerHtml + `<div class="doc-content" tabindex="0" aria-label="노트 본문" aria-haspopup="menu">${bodyHtml}</div>`;
 
   if (d.qas && d.qas.length) {
     html += `<section class="studio-section"><h2>노트에 박제한 1:1 튜터 Q&A (${d.qas.length})</h2>` + d.qas.map(q => `
@@ -2233,9 +2421,13 @@ async function renderMainContent() {
       }).join("");
     }
     if (d.images && d.images.length) {
-      html += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:12px;">` + d.images.map(f => {
-        const src = api(`/api/images/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`);
-        return `<a target="_blank" href="${src}"><img src="${src}" style="width:100%;border-radius:10px;border:1px solid var(--rule);"/></a>`;
+      html += '<div class="studio-images">' + [...d.images].reverse().map(f => {
+        const src = escapeHtml(noteAssetUrl(state.currentId, "images", f));
+        const label = escapeHtml(d.image_alts?.[f] || "비유 이미지");
+        return `<figure class="studio-image" data-image="${escapeHtml(f)}" tabindex="-1" aria-label="${label}">
+          <a target="_blank" rel="noopener" href="${src}"><img src="${src}" alt="${label}"/></a>
+          <figcaption>${label}</figcaption>
+        </figure>`;
       }).join("") + `</div>`;
     }
     html += `</section>`;
@@ -2292,22 +2484,18 @@ function buildTOC() {
   });
 }
 
-function setSplitMode(mode) {
-  state.splitMode = mode;
-  document.getElementById("splitModeRefBtn").classList.toggle("active", mode === "refined");
-  document.getElementById("splitModeSegBtn").classList.toggle("active", mode === "segments");
-  renderSplitSource();
-}
-
 function renderSplitSource() {
   const d = state.detail;
   const box = document.getElementById("splitContent");
   const titleEl = document.getElementById("splitTitle");
-  const segCtrl = document.getElementById("splitModeSeg");
   if (!d) return;
 
+  if (d.meta?.kind === "transcript") {
+    titleEl.textContent = "스크립트";
+    box.innerHTML = renderFormattedTranscript(d.refined_text);
+    return;
+  }
   if (d.pages && d.pages.length) {
-    segCtrl.style.display = "none";
     titleEl.textContent = `원본 페이지 (${d.pages.length}p)`;
     box.innerHTML = d.pages.map((p, idx) =>
       `<div style="margin-bottom:16px;"><div style="font-size:13px;color:var(--soft);margin-bottom:6px;">p.${idx + 1}</div>
@@ -2316,35 +2504,15 @@ function renderSplitSource() {
     return;
   }
 
-  const segs = d.segments || [];
-  const hasRefined = !!(d.refined_text && d.refined_text.trim());
-  segCtrl.style.display = (segs.length && hasRefined) ? "inline-flex" : "none";
-
-  if ((state.splitMode === "refined" && hasRefined) || (!segs.length && hasRefined)) {
-    titleEl.textContent = "정제 전사록";
-    box.innerHTML = renderFormattedTranscript(d.refined_text, false);
-    return;
-  }
-
-  if (segs.length) {
-    titleEl.textContent = `원본 구간 (${segs.length})`;
-    box.innerHTML = segs.map(s => {
-      const ts = fmtMMSS(s.start || 0);
-      const low = (s.avg_logprob !== undefined && s.avg_logprob < -0.75) ? "low-conf" : "";
-      return `<div class="seg-line ${low}" data-sec="${Math.floor(s.start || 0)}">
-        <button class="ts-badge" onclick="jumpToTimestamp('${ts}')">${ts}</button>
-        <span>${escapeHtml(s.text || "")}</span>
-      </div>`;
-    }).join("");
-  } else {
-    titleEl.textContent = "원문 텍스트";
-    box.innerHTML = renderFormattedTranscript(d.raw_text || "", true);
-  }
+  titleEl.textContent = "원본";
+  box.innerHTML = d.meta?.source_type === "txt"
+    ? `<div style="white-space:pre-wrap">${escapeHtml(d.raw_text || "")}</div>`
+    : `<div class="md-body">${formatEditorialMarkdown(d.raw_text || "")}</div>`;
 }
 
 // 3-Way Sync
 function audioViewIsActive() {
-  return state.activeView === "raw" && Boolean(state.detail?.has_audio);
+  return state.activeView === "refined" && state.detail?.meta?.kind === "transcript" && Boolean(state.detail.has_audio);
 }
 
 function updateAudioView() {
@@ -2376,27 +2544,17 @@ function parseTS(ts) {
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return (parts[0] || 0) * 60 + (parts[1] || 0);
 }
-function fmtMMSS(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60), r = s % 60;
-  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
-}
-
 function jumpToTimestamp(ts) {
   const sec = parseTS(ts);
   const player = document.getElementById("audioPlayer");
-  if (state.detail?.has_audio && !audioViewIsActive() && !selectView("raw")) return;
+  if (state.detail?.meta?.kind !== "transcript" || !selectView("refined")) return;
+  if (document.getElementById("workspaceBody").classList.contains("split")) toggleSplit();
   if (audioViewIsActive()) {
     if (player.readyState >= HTMLMediaElement.HAVE_METADATA) player.currentTime = sec;
     else state.pendingAudioSeek = sec;
     player.play().catch(() => {});
   }
-  const body = document.getElementById("workspaceBody");
-  if (!body.classList.contains("split")) {
-    body.classList.add("split");
-    document.getElementById("splitBtn").classList.add("active-toggle");
-  }
-  const lines = Array.from(document.querySelectorAll("#splitContent .seg-line"));
+  const lines = Array.from(document.querySelectorAll("#readerCard .turn-block[data-sec]"));
   if (lines.length) {
     let best = lines[0], bestDiff = Infinity;
     for (const ln of lines) {
@@ -2656,7 +2814,7 @@ function templateOptions() {
   const recommended = state.detail.meta.recommended_template || (isStudy ? "study_guide" : state.detail.meta.category);
   const keys = new Set([...sameKind, ...Object.keys(isStudy ? transcript || {} : study || {}), ...Object.keys(custom || {})]);
   return [...keys]
-    .filter(key => !["raw", "refined", "legacy_summary"].includes(key.split("__")[0]))
+    .filter(key => !isRetiredView(key) && !["raw", "refined"].includes(viewBaseKey(key)))
     .map(key => ({
       key, definition: templateDefinition(key), recommended: key === recommended,
       levels: key === "study_guide" ? Object.keys(VIEW_LEVELS).filter(level => Object.hasOwn(views, templateTargetKey(key, level))) : [],
@@ -2682,6 +2840,7 @@ async function openTemplatePicker() {
   const itemId = state.currentId;
   choices.innerHTML = "<legend>템플릿 선택</legend>";
   document.getElementById("templateLevel").value = templateForView(state.activeView)?.difficulty || "standard";
+  document.getElementById("templateVisual").value = "auto";
   updateTemplatePickerButton(form);
   status.textContent = "템플릿 불러오는 중…";
   dialog.showModal();
@@ -2733,10 +2892,12 @@ function updateTemplatePickerButton(form) {
   button.textContent = key && Object.hasOwn(state.detail?.views || {}, target) ? "다시 생성" : "생성";
 }
 
-async function runNoteGeneration(form, endpoint, payload, label, onSuccess) {
+async function runNoteGeneration(form, endpoint, payload, label, onSuccess, verifyResult = null) {
   const dialog = form.closest("dialog");
   const itemId = dialog.dataset.itemId;
   if (!itemId || state.currentId !== itemId || form.dataset.running) return;
+  const readerRequest = state.itemRequest;
+  const viewKey = state.activeView;
   const button = form.querySelector('button[type="submit"]');
   const status = form.querySelector(".generation-status");
   form.dataset.running = "true";
@@ -2747,11 +2908,14 @@ async function runNoteGeneration(form, endpoint, payload, label, onSuccess) {
     const request = await reqJson(`/api/items/${encodeURIComponent(itemId)}/${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({...payload, view_key: viewKey}),
     });
-    const result = await pollJob(request.job_id, label);
+    const result = await pollJob(request.job_id, label, reqJson, verifyResult && (value => verifyResult(value, itemId)));
     if (dialog.open) dialog.close();
-    if (state.currentId === itemId && !state.editMode) await onSuccess(result, itemId);
+    if (state.currentId === itemId && state.itemRequest === readerRequest && !state.editMode) {
+      await onSuccess(result, itemId, () => state.currentId === itemId && state.itemRequest === readerRequest
+        && state.activeView === viewKey && !state.editMode);
+    }
   } catch (error) {
     const message = `${label} 실패. ${error.message}`;
     if (dialog.open) {
@@ -2771,7 +2935,7 @@ function submitTemplatePicker(form) {
   const dialog = form.closest("dialog");
   const difficulty = templateKey === "study_guide" ? data.get("difficulty") : "standard";
   const viewKey = templateTargetKey(templateKey, difficulty);
-  const action = { itemId: dialog.dataset.itemId, viewKey, payload: { template_key: templateKey, difficulty }, kind: "generate" };
+  const action = { itemId: dialog.dataset.itemId, viewKey, payload: { template_key: templateKey, difficulty, visual: data.get("visual") }, kind: "generate" };
   if (Object.hasOwn(state.detail?.views || {}, viewKey)) return confirmViewChange(action, dialog);
   return startViewChangeFromForm(form, action);
 }
@@ -2985,7 +3149,8 @@ async function runViewChange(action, accepted = () => {}) {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload || {}),
       });
       accepted();
-      const result = await pollJob(request.job_id, kind === "refine" ? "전사 정제" : `${viewLabel(viewKey)} 생성`);
+      const result = await pollJob(request.job_id, kind === "refine" ? "스크립트 정제" : `${viewLabel(viewKey)} 생성`);
+      if (result?.visual_warning) toast(`텍스트를 저장했습니다. ${result.visual_warning}`, 6000);
       preferred = result?.view_key || viewKey;
     }
     if (state.currentId !== itemId) return;
@@ -3022,54 +3187,66 @@ async function runViewChange(action, accepted = () => {}) {
   }
 }
 
-function regenerateDeep() {
-  const { currentId, activeView } = state;
-  const payload = templateForView(activeView);
-  if (payload && Object.hasOwn(state.detail?.views || {}, activeView)) {
-    confirmViewChange({ itemId: currentId, viewKey: activeView, payload: {...payload, model: "role-reason"}, kind: "generate" });
-  }
-}
-
 function refineTranscript() {
   if (!state.currentId || state.editMode) return;
   runViewChange({ itemId: state.currentId, viewKey: "refined", kind: "refine" })
     .catch(error => toast(error.message, 6000));
 }
 
-function openDiagramPicker() {
+function openDiagramPicker(focus = "") {
   const dialog = openGenerationPicker("diagramDialog");
   if (!dialog) return;
   const select = document.getElementById("diagramType");
   select.innerHTML = Object.entries(DIAGRAM_TYPES).map(([key, label]) => `<option value="${key}">${label}</option>`).join("");
-  document.getElementById("diagramFocus").value = "";
+  document.getElementById("diagramFocus").value = focus;
   dialog.showModal();
 }
 
 function submitDiagramPicker(form) {
   const data = new FormData(form);
   const payload = { diagram_type: data.get("diagram_type"), focus: String(data.get("focus") || "").trim() };
-  return runNoteGeneration(form, "diagram", payload, "도해 생성", async (result, itemId) => {
-    if (!result?.filename) return;
+  return runNoteGeneration(form, "diagram", payload, "도해 생성", async (result, itemId, canReveal) => {
     state.detail.diagrams = [...new Set([...(state.detail.diagrams || []), result.filename])];
+    if (!canReveal()) return;
     await renderMainContent();
-    if (state.currentId !== itemId) return;
+    if (!canReveal()) return;
     const figure = [...document.querySelectorAll("[data-diagram]")].find(el => el.dataset.diagram === result.filename);
     figure?.focus({ preventScroll: true });
     figure?.scrollIntoView({ block: "start" });
+  }, result => {
+    if (!result?.filename) throw new Error("생성된 도해를 찾을 수 없습니다.");
   });
 }
 
-async function generateVisualImage() {
-  if (!state.currentId) return;
-  const focus = prompt("시각화할 비유/개념 키워드 (비우면 자동 선택):", "");
-  if (focus === null) return;
-  const r = await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/image`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode: "analogy", focus }),
+function openImagePicker(focus) {
+  const dialog = openGenerationPicker("imageDialog");
+  if (!dialog || state.editMode) return;
+  dialog.querySelector("#imageFocus").value = focus;
+  dialog.showModal();
+}
+
+function submitImagePicker(form) {
+  const focus = String(new FormData(form).get("focus") || "").trim();
+  return runNoteGeneration(form, "image", {mode: "analogy", focus}, "비유 이미지 생성", async (result, itemId, canReveal) => {
+    const d = state.detail;
+    d.images = [...new Set([...(d.images || []), result.filename])];
+    d.image_alts = {...d.image_alts, [result.filename]: result.alt || focus || "비유 이미지"};
+    if (!canReveal()) return;
+    await renderMainContent();
+    if (!canReveal()) return;
+    const figure = document.querySelector(`[data-image="${CSS.escape(result.filename)}"]`);
+    figure?.focus({preventScroll: true});
+    figure?.scrollIntoView({block: "start"});
+  }, async (result, itemId) => {
+    if (!result?.filename) throw new Error("생성된 이미지 파일을 찾을 수 없습니다.");
+    const image = new Image();
+    image.src = noteAssetUrl(itemId, "images", result.filename);
+    try {
+      await image.decode();
+    } catch {
+      throw new Error("생성된 이미지 파일을 열 수 없습니다.");
+    }
   });
-  await pollJob(r.job_id, "비유 이미지 생성");
-  await openItem(state.currentId, state.activeView);
 }
 
 async function exportPdf() {
@@ -3098,21 +3275,107 @@ function copyCurrentMd() {
   navigator.clipboard.writeText(currentMarkdownText()).then(() => toast("마크다운 클립보드 복사 완료"));
 }
 
-// Highlight-to-Ask Popover & Side-Chat
-document.getElementById("readerCard").addEventListener("mouseup", () => {
-  const sel = window.getSelection();
-  const txt = (sel ? sel.toString() : "").trim();
-  const pop = document.getElementById("selPopover");
-  if (txt.length >= 4 && state.currentId) {
-    const rect = sel.getRangeAt(0).getBoundingClientRect();
-    state._selectedText = txt.slice(0, 600);
-    pop.style.left = `${Math.max(10, Math.min(window.innerWidth - 300, rect.left))}px`;
-    pop.style.top = `${Math.max(10, rect.top - 44)}px`;
-    pop.classList.add("show");
-  } else {
-    pop.classList.remove("show");
+// Note text selection and context menu
+const noteSelectionMenu = document.getElementById("selPopover");
+const noteSelectionOptions = [...noteSelectionMenu.querySelectorAll("button")];
+const noteReader = document.getElementById("readerCard");
+const noteSelectionSkip = "a, button, input, textarea, select, [contenteditable=true]";
+let noteSelectionTarget = null;
+let selectionTimer;
+
+function closeNoteSelection(restoreFocus = false) {
+  window.clearTimeout(selectionTimer);
+  const target = noteSelectionTarget;
+  noteSelectionTarget = null;
+  noteSelectionMenu.classList.remove("show");
+  if (restoreFocus && target?.body.isConnected) target.body.focus({preventScroll: true});
+}
+
+function selectedPassage(body) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed || !body.contains(selection.anchorNode) || !body.contains(selection.focusNode)) return null;
+  const text = selection.toString().trim();
+  return text.length >= 4 ? {text, rect: selection.getRangeAt(0).getBoundingClientRect()} : null;
+}
+
+function showNoteSelection(body, {text, rect}, focusMenu = false) {
+  noteSelectionTarget = {body, text: text.slice(0, 600), itemId: state.currentId, viewKey: state.activeView};
+  noteSelectionMenu.classList.add("show");
+  const {offsetWidth, offsetHeight} = noteSelectionMenu;
+  const above = rect.top - 8 - offsetHeight;
+  const below = rect.bottom + 8;
+  const preferredTop = focusMenu ? below : (matchMedia("(pointer: coarse)").matches || above < 8 ? below : above);
+  noteSelectionMenu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - offsetWidth - 8))}px`;
+  noteSelectionMenu.style.top = `${Math.max(8, Math.min(preferredTop, window.innerHeight - offsetHeight - 8))}px`;
+  if (focusMenu) noteSelectionOptions[0].focus({preventScroll: true});
+}
+
+function showSelectedPassage() {
+  if (!state.currentId || state.editMode || document.querySelector("dialog[open]")) return;
+  const body = noteReader.querySelector(".doc-content");
+  const selection = body && selectedPassage(body);
+  if (selection) showNoteSelection(body, selection);
+  else if (noteSelectionTarget?.body.isConnected && !noteSelectionMenu.contains(document.activeElement)) closeNoteSelection();
+}
+
+noteReader.addEventListener("mouseup", event => {
+  if (event.button === 0 && event.target.closest(".doc-content") && !event.target.closest(noteSelectionSkip)) showSelectedPassage();
+});
+document.addEventListener("selectionchange", () => {
+  if (!matchMedia("(pointer: coarse)").matches) return;
+  window.clearTimeout(selectionTimer);
+  selectionTimer = window.setTimeout(showSelectedPassage, 180);
+});
+
+function openPassageContext(event, keyboard = false) {
+  const body = event.target.closest(".doc-content");
+  if (!body || !state.currentId || state.editMode || event.target.closest(noteSelectionSkip)) return;
+  let passage = selectedPassage(body);
+  if (!passage) {
+    const block = event.target.closest("p, li, h2, h3, h4, blockquote, .spk-para")
+      || (keyboard && body.querySelector("p, li, h2, h3, h4, blockquote, .spk-para"));
+    const text = block?.textContent.trim();
+    if (!text || text.length < 4 || !body.contains(block)) return;
+    passage = {text, rect: block.getBoundingClientRect()};
+    if (!keyboard && (event.clientX || event.clientY)) {
+      passage.rect = {left: event.clientX, top: event.clientY, bottom: event.clientY};
+    }
+  }
+  event.preventDefault();
+  showNoteSelection(body, passage, !matchMedia("(pointer: coarse)").matches || keyboard);
+}
+
+noteReader.addEventListener("contextmenu", event => openPassageContext(event));
+noteReader.addEventListener("keydown", event => {
+  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openPassageContext(event, true);
+});
+noteSelectionMenu.addEventListener("mousedown", event => event.preventDefault());
+noteSelectionMenu.addEventListener("click", event => {
+  const action = event.target.closest("[data-selection-action]")?.dataset.selectionAction;
+  const target = noteSelectionTarget;
+  if (!action || !target || target.itemId !== state.currentId || target.viewKey !== state.activeView || !target.body.isConnected) return;
+  closeNoteSelection(true);
+  ({question: askSelection, diagram: openDiagramPicker, image: openImagePicker})[action](target.text);
+});
+noteSelectionMenu.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeNoteSelection(true);
+  } else if (event.key === "Tab") {
+    closeNoteSelection(true);
+  } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+    event.preventDefault();
+    const index = noteSelectionOptions.indexOf(document.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? noteSelectionOptions.length - 1
+      : (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : noteSelectionOptions.length - 1)) % noteSelectionOptions.length;
+    noteSelectionOptions[next].focus();
   }
 });
+document.addEventListener("pointerdown", event => {
+  if (!noteSelectionMenu.contains(event.target)) closeNoteSelection();
+});
+window.addEventListener("resize", () => closeNoteSelection(noteSelectionMenu.contains(document.activeElement)));
 
 function renderChatQuote() {
   const quote = activeChatThread()?.quote || "";
@@ -3126,26 +3389,14 @@ function clearQuote() {
   renderChatQuote();
 }
 
-async function askSelection(mode) {
-  document.getElementById("selPopover").classList.remove("show");
-  if (!state.currentId) return;
-  const prompts = {
-    analogy: "선택한 부분을 일상 비유로 쉽게 설명해 줘.",
-    work: "선택한 내용을 실무에 어떻게 적용하면 좋을지 알려 줘.",
-    evidence: "선택한 내용의 원문과 타임스탬프를 짚어 줘.",
-    quiz: "선택한 부분으로 복습 퀴즈 두 개를 만들어 줘.",
-  };
+function askSelection(text) {
   state.chatScopePreference = "note";
   setChatAction("question");
   const thread = activeChatThread();
-  thread.quote = state._selectedText || "";
-  thread.mode = mode;
-  thread.draft = prompts[mode] || "";
-  document.getElementById("chatMode").value = mode;
-  document.getElementById("chatInput").value = thread.draft;
+  thread.quote = text;
   renderChatQuote();
   toggleChat(true);
-  await sendChat();
+  document.getElementById("chatInput").focus();
 }
 
 function updateChatSubmit() {
@@ -3308,6 +3559,8 @@ document.addEventListener("keydown", event => {
 // Shared helper to enter non-item full-paper modes cleanly (zero broken IDs)
 function prepareWorkspaceMode(modeTitle) {
   closeViewTabMenu();
+  closeCreateMenu();
+  closeNoteSelection();
   document.getElementById("tocRail").classList.add("empty");
   document.getElementById("audioBar").classList.remove("show");
   state.pendingAudioSeek = null;
@@ -3336,6 +3589,18 @@ function showWorkspaceStatus(message, buttonLabel, action) {
   }
 }
 
+function showMaterialsWelcome() {
+  document.getElementById("readerCard").innerHTML = `<section class="materials-welcome" aria-labelledby="materialsWelcomeTitle">
+    <h1 id="materialsWelcomeTitle">자료 요약실</h1>
+    <p>아직 등록된 자료가 없습니다. 파일을 올리거나 링크를 붙여 넣어 자료를 모으세요.</p>
+    <div class="materials-welcome-actions">
+      <button type="button" class="btn btn-primary" onclick="openIngestModal('file')">파일 올리기</button>
+      <button type="button" class="btn" onclick="openIngestModal('url')">링크 추가</button>
+    </div>
+    <p>Markdown·TXT 원문은 API 키 없이 가져올 수 있습니다. AI 요약은 서버에 연결된 AI 모델을 사용합니다.</p>
+  </section>`;
+}
+
 async function triggerRagReindex() {
   const r = await settingsJson("/api/rag/reindex", { method: "POST", body: JSON.stringify({ limit: 0, force: false }) });
   const res = await pollJob(r.job_id, "검색 데이터 갱신", settingsJson);
@@ -3351,104 +3616,6 @@ async function jumpToRagHit(itemId, tsStr) {
   if (!opened) return;
   if (mobileLayout.matches && state.chatOpen) toggleChat(false);
   if (tsStr) jumpToTimestamp(tsStr);
-}
-
-// Actions View
-let actionRows = [];
-let actionGroup = null;
-let actionQuery = "";
-let actionLimit = 30;
-let actionRequest = 0;
-
-async function renderActionsView() {
-  const navRequest = state.navigationRequest;
-  const request = ++actionRequest;
-  prepareWorkspaceMode("액션");
-  const data = await reqJson("/api/actions");
-  if (state.nav !== "actions" || navRequest !== state.navigationRequest || request !== actionRequest) return;
-  actionRows = (data.actions || []).filter(a => !state.deletedItemIds.has(a.item_id));
-  if (!actionGroup) actionGroup = actionRows.some(a => a.saved && !a.done) ? "mine" : "found";
-  const card = document.getElementById("readerCard");
-  card.innerHTML = `
-    <header class="tasks-header"><h1>할 일</h1><p>노트의 체크리스트에서 직접 챙길 항목을 내 할 일에 담으세요.</p></header>
-    <div class="tasks-tabs" role="group" aria-label="할 일 보기"></div>
-    <input type="search" id="actionQuery" class="tasks-search" aria-label="할 일 또는 노트 제목 검색" placeholder="할 일 또는 노트 제목 검색"/>
-    <div class="tasks-list" id="actionList"></div>`;
-  const input = card.querySelector("#actionQuery");
-  input.value = actionQuery;
-  input.oninput = () => { actionQuery = input.value; actionLimit = 30; paintActions(); };
-  paintActions();
-}
-
-function paintActions() {
-  if (state.nav !== "actions") return;
-  const list = document.getElementById("actionList");
-  if (!list) return;
-  const groups = {
-    mine: {label: "내 할 일", rows: actionRows.filter(a => a.saved && !a.done)},
-    found: {label: "노트에서 찾은 일", rows: actionRows.filter(a => !a.saved && !a.done)},
-    done: {label: "완료", rows: actionRows.filter(a => a.done)},
-  };
-  const tabs = list.parentElement.querySelector(".tasks-tabs");
-  tabs.innerHTML = Object.entries(groups).map(([key, group]) =>
-    `<button type="button" aria-pressed="${key === actionGroup}" data-group="${key}">${group.label} <span>${group.rows.length}</span></button>`).join("");
-  tabs.onclick = event => {
-    const button = event.target.closest("[data-group]");
-    if (!button) return;
-    actionGroup = button.dataset.group;
-    actionLimit = 30;
-    paintActions();
-    tabs.querySelector('[aria-pressed="true"]').focus();
-  };
-  const query = actionQuery.trim().toLocaleLowerCase();
-  const filtered = groups[actionGroup].rows.filter(a => !query || (a.text + " " + a.title).toLocaleLowerCase().includes(query));
-  const visible = filtered.slice(0, actionLimit);
-  list.innerHTML = visible.map((a, i) =>
-    `<article class="task-row">
-      <input type="checkbox" data-done="${i}" aria-label="${escapeHtml(a.text)} 완료" ${a.done ? "checked" : ""}/>
-      <div class="task-body">
-        <div class="task-text${a.done ? " is-done" : ""}">${escapeHtml(a.text.replace(/\*\*([^*]+)\*\*/g, "$1"))}</div>
-        <a data-source="${i}" href="?id=${encodeURIComponent(a.item_id)}">${escapeHtml(a.title)}</a>
-      </div>
-      ${a.done ? "" : `<button type="button" data-save="${i}" class="btn btn-sm">${a.saved ? "빼기" : "담기"}</button>`}
-    </article>`).join("");
-  if (!visible.length) {
-    const empty = query ? "검색 결과가 없습니다." : {mine:"아직 담은 할 일이 없습니다.", found:"새로 담을 체크리스트 항목이 없습니다.", done:"완료한 할 일이 없습니다."}[actionGroup];
-    list.innerHTML = `<p class="tasks-empty">${empty}</p>`;
-  }
-  if (visible.length < filtered.length) list.insertAdjacentHTML("beforeend", '<button type="button" class="btn tasks-more" data-more>더 보기</button>');
-  list.onclick = async event => {
-    const button = event.target.closest("[data-more], [data-source], [data-save], [data-done]");
-    if (!button) return;
-    if ("more" in button.dataset) { actionLimit += 30; paintActions(); return; }
-    if ("source" in button.dataset) {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      const a = visible[Number(button.dataset.source)];
-      await switchNav(a.kind === "study" ? "study" : "transcript", a.item_id, a.view_key);
-      return;
-    }
-    const save = "save" in button.dataset;
-    const row = visible[Number(save ? button.dataset.save : button.dataset.done)];
-    if (row.pending) { if (!save) button.checked = row.done; return; }
-    row.pending = true;
-    const article = button.closest("article");
-    article.querySelectorAll("button, input").forEach(el => { el.disabled = true; });
-    const value = save ? !row.saved : button.checked;
-    try {
-      await reqJson(save ? "/api/actions/save" : "/api/actions/toggle", {
-        method: "POST", headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({item_id:row.item_id, view_key:row.view_key, text:row.text, [save ? "saved" : "done"]:value}),
-      });
-      const current = actionRows.find(a => a.item_id === row.item_id && a.text === row.text);
-      if (current) current[save ? "saved" : "done"] = value;
-    } catch (error) {
-      toast(error.message || "변경 사항을 저장하지 못했습니다.");
-    } finally {
-      row.pending = false;
-      if (state.nav === "actions") paintActions();
-    }
-  };
 }
 
 // Settings
@@ -3517,7 +3684,7 @@ async function showSettingsSection(section) {
   card.scrollTop = 0;
   if (section === "search") {
     renderSearchSettings();
-    return refreshSearchStatus();
+    return Promise.all([refreshSearchStatus(), refreshWorkspacePreferences()]);
   }
   card.innerHTML = '<p role="status">설정을 불러오는 중…</p>';
   try {
@@ -3853,7 +4020,69 @@ function renderSearchSettings() {
         <p class="settings-status" role="status" aria-live="polite"></p></div>
         <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
       </div>
+      <div class="settings-task">
+        <div>
+          <h4><label for="recommendRecordingTemplate">새 녹음에 추천 템플릿 추가</label></h4>
+          <p class="settings-note" id="recommendRecordingDescription">녹음 분류에 맞는 보조 탭 하나를 자동으로 만듭니다.</p>
+          <p class="settings-status" id="workspacePreferenceStatus" role="status"></p>
+          <button type="button" class="btn btn-sm" id="workspacePreferenceRetry" onclick="refreshWorkspacePreferences()" hidden>설정 다시 불러오기</button>
+        </div>
+        <input type="checkbox" id="recommendRecordingTemplate" aria-describedby="recommendRecordingDescription" disabled>
+      </div>
     </div>`;
+  document.getElementById("recommendRecordingTemplate").onchange = saveWorkspacePreferences;
+}
+
+let workspacePreferenceSave = null;
+
+async function refreshWorkspacePreferences() {
+  const checkbox = document.getElementById("recommendRecordingTemplate");
+  if (!checkbox) return;
+  const status = document.getElementById("workspacePreferenceStatus");
+  const retry = document.getElementById("workspacePreferenceRetry");
+  checkbox.disabled = true;
+  retry.hidden = true;
+  settingsMessage("설정을 불러오는 중…", false, status);
+  try {
+    if (workspacePreferenceSave) await workspacePreferenceSave.catch(() => {});
+    const data = await settingsJson("/api/settings/preferences");
+    if (!checkbox.isConnected) return;
+    checkbox.checked = data.recommend_recording_template === true;
+    checkbox.disabled = false;
+    settingsMessage("", false, status);
+  } catch (error) {
+    if (!checkbox.isConnected) return;
+    settingsMessage(error.message, true, status);
+    retry.hidden = false;
+  }
+}
+
+async function saveWorkspacePreferences(event) {
+  const checkbox = event.currentTarget;
+  if (workspacePreferenceSave) return;
+  const status = document.getElementById("workspacePreferenceStatus");
+  const retry = document.getElementById("workspacePreferenceRetry");
+  const enabled = checkbox.checked;
+  checkbox.disabled = true;
+  settingsMessage("저장 중…", false, status);
+  workspacePreferenceSave = settingsJson("/api/settings/preferences", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({recommend_recording_template: enabled}),
+  });
+  try {
+    const data = await workspacePreferenceSave;
+    if (!checkbox.isConnected) return;
+    checkbox.checked = data.recommend_recording_template === true;
+    checkbox.disabled = false;
+    settingsMessage("저장했습니다.", false, status);
+  } catch (error) {
+    if (!checkbox.isConnected) return;
+    checkbox.checked = !enabled;
+    settingsMessage(error.message, true, status);
+    retry.hidden = false;
+  } finally {
+    workspacePreferenceSave = null;
+  }
 }
 
 async function refreshSearchStatus() {
@@ -3999,7 +4228,12 @@ function updateIngestControls() {
   document.getElementById("ingestDifficultyField").hidden = !generate;
   document.getElementById("ingestDiff").disabled = !generate;
 }
-function openIngestModal() { updateIngestControls(); if (!ingest.open) ingest.showModal(); }
+function openIngestModal(source) {
+  if (source === "file" || source === "url") ingestSource = source;
+  updateIngestControls();
+  if (!ingest.open) ingest.showModal();
+  if (source === "url") document.getElementById("ingestUrl").focus();
+}
 function closeIngestModal() { ingest.close(); }
 for (const button of ingest.querySelectorAll("[data-source]")) {
   button.onclick = () => { ingestSource = button.dataset.source; updateIngestControls(); };
@@ -4103,11 +4337,12 @@ function escapeHtml(s) {
     }).observe(document.getElementById("readerCard"));
   }
   const params = new URLSearchParams(location.search);
-  const nav = params.get("nav");
+  const requestedNav = params.get("nav");
+  const nav = requestedNav === "actions" ? null : requestedNav;
   const id = params.get("id");
-  const selectedNav = nav === "actions" ? "actions" : ["study", "materials"].includes(nav) ? "study" : "transcript";
+  const selectedNav = ["study", "materials"].includes(nav) ? "study" : "transcript";
   if (!id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
-  const workspace = switchNav(selectedNav, id, null, !nav && !id);
+  const workspace = switchNav(selectedNav, id, null, !id && (!nav || selectedNav === "study"));
   if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
   if (nav === "settings") openSettings();
   try {

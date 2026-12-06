@@ -304,6 +304,9 @@ class NotesHandler(BaseHTTPRequestHandler):
         if path == "/api/rag/status":
             return self.send_settings_result("검색 상태 확인", ne.rag_status)
 
+        if path == "/api/settings/preferences":
+            return self.send_settings_result("작업공간 설정 불러오기", ne.get_workspace_preferences)
+
         if path == "/api/actions":
             return self.send_json(200, {"ok": True, "actions": ne.list_actions()})
 
@@ -343,7 +346,14 @@ class NotesHandler(BaseHTTPRequestHandler):
                 target = (expected_dir / fname).resolve()
                 if target.parent != expected_dir or not target.is_file() or not ne.item_available(item_id):
                     return self.send_json(404, {"ok": False, "error": "Asset not found"})
-                return self.send_bytes(200, target.read_bytes(), default_ctype)
+                content = target.read_bytes()
+                content_type = "image/svg+xml" if sub == "diagrams" and target.suffix == ".svg" and fname.startswith("view_") else default_ctype
+                if sub == "images":
+                    from pdf_export import raster_media_type
+                    content_type = raster_media_type(content)
+                    if not content_type:
+                        return self.send_json(404, {"ok": False, "error": "Image asset is unreadable"})
+                return self.send_bytes(200, content, content_type)
 
         if path.startswith("/api/items/"):
             item_id = unquote(path[len("/api/items/"):])
@@ -437,6 +447,12 @@ class NotesHandler(BaseHTTPRequestHandler):
             body = self.read_json_body()
         except Exception as e:
             return self.send_json(400, {"ok": False, "error": str(e)})
+
+        if path == "/api/settings/preferences":
+            value = body.get("recommend_recording_template") if isinstance(body, dict) else None
+            if not isinstance(value, bool):
+                return self.send_json(400, {"ok": False, "error": "추천 템플릿 설정 값을 확인하세요."})
+            return self.send_settings_result("작업공간 설정 저장", lambda: ne.set_workspace_preferences(value))
 
         if path == "/api/sync-index":
             if isinstance(body, dict) and body.get("async") is True:
@@ -604,6 +620,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             if action == "generate":
                 template_key = str(body.get("template_key") or "detailed")
                 difficulty = str(body.get("difficulty") or "standard")
+                visual = body.get("visual", "auto")
+                if visual not in ("auto", "none", "diagram", "image"):
+                    return self.send_json(400, {"ok": False, "error": "지원하지 않는 시각 자료 설정입니다."})
                 try:
                     view_key = ne.generation_view_key(template_key, difficulty)
                 except ValueError as e:
@@ -617,6 +636,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "model": body.get("model") or None,
                     "restore_deleted": True,
                     "expected_revision": ne.view_revision(item_id, view_key),
+                    "visual": visual,
                 }
                 jid = start_job("generate", lambda: _call_engine(ne.generate_view, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
@@ -630,6 +650,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "item_id": item_id,
                     "diagram_type": str(body.get("diagram_type") or "auto"),
                     "focus": str(body.get("focus") or ""),
+                    "view_key": str(body.get("view_key") or "") or None,
                 }
                 jid = start_job("diagram", lambda: _call_engine(ne.generate_diagram, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
@@ -639,6 +660,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "item_id": item_id,
                     "mode": str(body.get("mode") or "analogy"),
                     "focus": str(body.get("focus") or ""),
+                    "view_key": str(body.get("view_key") or "") or None,
                 }
                 jid = start_job("image", lambda: _call_engine(ne.generate_visual_image, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})

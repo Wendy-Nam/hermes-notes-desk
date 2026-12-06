@@ -1,0 +1,20 @@
+services:
+  notes-desk:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: ./notes-desk.env
+        required: false
+    environment:
+      NOTES_DESK_HOST: 0.0.0.0
+      NOTES_DESK_PORT: "8767"
+      NOTES_DESK_BASE_PATH: /notes
+      NOTES_DESK_ALLOW_LOCALHOST: "0"
+      NOTES_DESK_ALLOWED_LOGINS_FILE: /data/config/allowed_logins.txt
+    ports:
+      - "127.0.0.1:${NOTES_DESK_PUBLISH_PORT:-8767}:8767"
+    volumes:
+      - notes-data:/data
+volumes:
+  notes-data:

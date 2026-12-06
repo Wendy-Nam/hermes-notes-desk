@@ -16,7 +16,9 @@ export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
 NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 ```
 
-Open `http://127.0.0.1:8767/notes`. Select **+ 추가** and upload a Markdown or TXT file. Click **가져오기** and open the document in **자료**. Recordings appear in **전사**. Both lists share a title and content search field. Select **전체** to filter recordings by category or materials by source format. These filters work without API credentials. Open **액션** to browse checklists, save selected tasks to **내 할 일**, and complete or reopen them. The round **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates. Select **AI 교재도 생성** when you want generated study notes. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
+Open `http://127.0.0.1:8767/notes`. An empty library opens **자료 요약실**, where **파일 올리기** uploads a file and **링크 추가** adds a URL. Import and search Markdown or TXT source files without API credentials. To generate study notes, connect an AI model and select **AI 요약 교재도 생성**, or use **만들기 → 템플릿 탭 추가** after import. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
+
+Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. The **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates.
 
 For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
 
@@ -25,7 +27,29 @@ Optional format tools belong in the environment that runs note generation. Insta
 
 ### Create a note view or diagram
 
-Open a note and choose **템플릿 추가 생성** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Right-click a generated optional tab to regenerate or delete it. On mobile, select the tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. The detailed summary, refined transcript, original and imported legacy summary are protected from deletion. Choose **도해 생성** for a standalone SVG. Choose a system diagram, flowchart, layer stack, timeline, swimlane, before-and-after comparison, concept tree, feedback loop or quadrant. The generator uses the project’s `.diagram-design` palette and reads matching references from a Hermes `diagram-design` skill when installed. Set `NOTES_DESK_DIAGRAM_SKILL_DIR` in the engine environment for a custom skill location. **도구 → PDF 내보내기** prints the active view with a bundled Mermaid renderer. Audio plays in **원본**. Timestamp links open that view at the selected position.
+Open a note and choose **만들기 → 템플릿 탭 추가** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select the tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. The built-in **상세 노트** (detailed notes), **요약** (brief summary), and **스크립트** (refined transcript) appear on the right and are protected from deletion. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
+
+The default **자동** visual setting adds a diagram or image when it helps explain the note. You can also select no visual, a diagram, or an image. Choose **만들기 → 도해 만들기** for a standalone SVG. Select a passage in the note and choose **시각화 (그림)** for an analogy image or **시각화 (도식)** for a diagram based on that passage. Choose a system diagram, flowchart, layer stack, timeline, swimlane, before-and-after comparison, concept tree, feedback loop or quadrant. The generator uses the project’s `.diagram-design` palette and reads matching references from a Hermes `diagram-design` skill when installed. Set `NOTES_DESK_DIAGRAM_SKILL_DIR` in the engine environment for a custom skill location. **도구 → PDF 내보내기** prints the active view with a bundled Mermaid renderer.
+
+## Run a document workspace on your own server
+
+Clone the repository on a server with Docker Compose and start Notes Desk. Plaud is optional.
+
+```bash
+git clone https://github.com/Wendy-Nam/hermes-notes-desk.git
+cd hermes-notes-desk
+docker compose up -d --build
+```
+
+The app listens on the server’s loopback port 8767. Sign in to Tailscale on the server and on the device you use to access Notes Desk. Run this command on the server.
+
+```bash
+sudo tailscale serve --bg --set-path /notes http://127.0.0.1:8767
+```
+
+Open the printed HTTPS address ending in `/notes`. Tailscale users with access to the address share the same workspace. The library starts empty and stores imported documents and settings in a Docker volume on your server.
+
+For AI summaries, run `cp .env.example notes-desk.env` and configure a provider URL reachable from the container, provider credentials and model names in `notes-desk.env`. Run `docker compose up -d --build` again to apply the settings. Source-only imports work without these settings.
 
 ## Install on an existing Hermes Docker host
 
@@ -63,8 +87,11 @@ For a standalone deployment, schedule `python notes_engine.py retry-rag --limit 
 
 ### Optional Plaud connection
 
+The Notes Desk Plaud pipeline generates **상세 노트**, **요약**, and the refined **스크립트**. Use **만들기 → 템플릿 탭 추가** for optional formats such as timelines and lecture notes. The **새 녹음에 추천 템플릿 추가** option in **설정 → 검색·동기화** can generate one recommended tab for each new recording. It is off by default. For existing Markdown imported with `sync-index`, open **스크립트** and run refinement when the transcript tab is empty. The old Plaud summary tab has been retired.
+
 - **Existing Hermes Notes Desk producer.** Keep the current cron or gateway job that calls the Notes Desk `scripts/plaud_sync.py`. It passes new recordings to the note engine directly. Leave the existing token file, `PLAUD_STATE_DIR`, and note and audio directories in place.
 - **[Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe).** Run it inside Hermes with `PLAUD_OUTPUT_DIR=/opt/data/vaults/work-wiki/02_work/plaud-inbox` and `PLAUD_AUDIO_DIR=/opt/data/vaults/work-wiki/04_assets/plaud-audio`. Keep its current OAuth/Groq configuration and `PLAUD_STATE_DIR`. Run the command below once for existing Markdown. Add the same index step after the existing producer command succeeds to pick up new transcripts.
+- **Notes Desk processing from Plaud-Groq-transcribe.** Add `--notes-desk` to the existing pipeline command inside an environment with Notes Desk installed. Check the connection with `NOTES_DESK_APP_DIR=/opt/data/apps/notes-desk python3 plaud_sync.py --notes-desk --check`. Keep one Plaud scheduler per account. [Integration guide](https://github.com/Wendy-Nam/Plaud-Groq-transcribe/blob/main/README.en.md#3-optional-notes-desk-integration)
 - **Existing Markdown archive.** Place the exported recordings in the same inbox and run the index command. Its lightweight import uses the Plaud frontmatter and transcript from each note. Audio requires files accessible inside the shared mount.
 
 ```bash
@@ -86,20 +113,41 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
   - Pure-Python stdlib vector store in SQLite (`rag_chunks`, 768-dim `gemini-embedding-001` with optional OpenAI fallback) fused via RRF with SQLite FTS5 BM25
   - Semantic passage lookup + grounded cross-note synthesis with `[1]`, `[2]` citations linking directly to source notes and `[MM:SS]` audio offsets
 - **Editorial Multi-View Templates (`templates.yaml` v3)**
-  - **Transcripts**: `detailed`, `timeline` (clickable segment timestamps), `lecture` (super-detailed with analogies, glossary & collapsible quizzes), `coaching_in` (strictly separates career vs sales topics + Before/After scripts), `tutoring_out` (class log with student blockers and next lesson), `sales`, `meeting`
-  - **Study Materials**: `study_guide` (3-level difficulty toggle: Beginner / Standard / Deep), `paper_report` (Why → How → Results → So What), `executive`, `action_plan`, `lecture_outline`
+  - **Transcripts**: `detailed`, `brief`, `timeline` (clickable segment timestamps), `lecture` (super-detailed with analogies, glossary & collapsible quizzes), `coaching_in` (strictly separates career vs sales topics + Before/After scripts), `tutoring_out` (class log with student blockers and next lesson), `sales`, `meeting`
+  - **Study Materials**: `study_guide` (3-level difficulty toggle: Beginner / Standard / Deep), `paper_report` (research question, evidence, limitations), `executive`, `action_plan`, `lecture_outline`, `comparison`, `recall_cards`
   - **Custom Template Builder** in the web UI (section-by-section prompt builder)
 - **Universal Document & Media Ingestor (`doc_ingest.py`)**
   - PDF (hybrid text + `pdftoppm` + Vision diagram/table explanation), PPTX, DOCX, Markdown, YouTube (`yt-dlp` subtitles or Whisper fallback), GitHub repositories (`.ipynb` + key source files), and web articles
 - **Editorial Light Web UI (`server.py`, `index.html`)**
   - Tailscale Serve ready (`127.0.0.1:8767` → `/notes`) with HTTP `Range` (`206`) instant audio seeking
-  - 3-Way Sync: click any `[MM:SS]` badge to seek audio, open source pane, and highlight the exact segment
-  - Highlight-to-Ask floating popover (`💡 Analogy`, `💼 Work Example`, `🔍 Source Evidence`, `❓ Quiz`) → 1:1 Tutor Side-Chat + one-click Q&A pinning back to Obsidian Markdown
-  - Visual Studio: self-contained Editorial Light HTML/SVG diagram generator (`.diagram-design`), on-demand image generation, and headless Chromium editorial PDF export
-  - Multi-source series/document rollup + SQLite FTS5 full-text search + Action checklist hub
+  - Timestamp links: select an `[MM:SS]` badge to open **스크립트** and jump to the matching passage and audio position.
+  - Select a passage to ask the AI tutor with a quote or make a diagram or analogy image. Pin tutor Q&A to Obsidian Markdown.
+  - Visual Studio: self-contained Editorial Light HTML/SVG diagram generator (`.diagram-design`), inline visuals and standalone analogy images, and headless Chromium editorial PDF export
+  - Multi-source series/document rollup + SQLite FTS5 full-text search + persistent inline checklists
 
 ## Private data
 
 Keep vaults, audio, SQLite indexes, credentials, and app overlays in the private data root. Git ignores `.env`, `*.local.yaml`, `*.learned.yaml`, `templates.custom.yaml`, and the example local workspace `.notes-data/`.
 
 To remove a note, open its list menu (or right-click it), select **삭제**, and confirm the note title with **예**. Notes Desk removes the note from its index and skips it during future syncs. Source documents and audio stay in the private vault. Glossary entries have a delete control in both the list and editor.
+
+### Collect Google Meet documents
+
+A connected Google Workspace account or Hermes Composio MCP can import Gemini notes and available transcripts into **자료**. The importer reads nested Google Docs tabs and updates changed files by document ID. With Drive access only, it searches accessible Meet recording folders. In the Hermes container, use the following commands. Register the schedule once per account.
+
+```bash
+profile=${HERMES_HOME:-/opt/data}
+app="$profile/apps/notes-desk"
+python3 "$app/scripts/google_meet_sync.py" --check
+python3 "$app/scripts/google_meet_sync.py"
+install -m 755 "$app/scripts/hermes_job.py" "$profile/scripts/google_meet_sync.py"
+hermes cron create '*/30 * * * *' --name 'Notes Desk Google Meet' --script google_meet_sync.py --no-agent --deliver local
+```
+
+Use `--days 90` for a first import beyond the default 14-day window. Use `--dry-run` to check available document types without saving. Set `NOTES_DESK_GOOGLE_TOKEN_FILE` and `NOTES_DESK_GOOGLE_CLIENT_FILE` for nondefault OAuth file paths. Select an explicit connection with `--provider google` or `--provider composio`. Transcript availability depends on what Google generated and shared. [Google Meet artifacts](https://developers.google.com/workspace/meet/api/guides/artifacts)
+
+For an existing PLAUD job that calls `$profile/scripts/plaud_sync.py`, back up that script and install the same launcher under its name. Both jobs will use the installed app version on subsequent upgrades.
+
+### Optional JEV ranking
+
+Set `NOTES_DESK_JEV=1` in your private configuration to use your installed Hermes JEV client. It receives excerpts to select a recording template or promote a retrieved passage in search and tutor answers. The client must permit private text. If it is unavailable, Notes Desk uses its original classification and retrieval order.

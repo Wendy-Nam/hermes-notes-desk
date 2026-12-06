@@ -1,8 +1,11 @@
+import random
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from PIL import Image
 
 import pdf_export
 
@@ -42,13 +45,18 @@ class PrintMarkdownTest(unittest.TestCase):
             self.skipTest("Chromium required for PDF rendering")
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / "note.pdf"
+            image = Path(tmp) / "raster.png"
+            size = (1024, 768)
+            pixels = random.Random(123).randbytes(size[0] * size[1] * 3)
+            Image.frombytes("RGB", size, pixels).save(image)
             content = pdf_export.render_markdown(
                 "## 한국어 본문\n\n~~~mermaid\nflowchart LR\n A[\"시작노드\"] --> B[\"끝노드\"]\n"
                 "~~~\n\n~~~mermaid\nflowchart LR\n A -->>\n~~~"
             )
+            content += pdf_export.supplemental_visuals([], [image])
             failures = pdf_export.write_pdf(pdf, title="한국어 인쇄", category="강의", details=[], content=content)
             self.assertEqual(failures, 1)
-            self.assertGreater(pdf.stat().st_size, 1000)
+            self.assertGreater(pdf.stat().st_size, 100_000)
             extracted = subprocess.check_output(["pdftotext", str(pdf), "-"], encoding="utf-8")
             self.assertIn("한국어 본문", extracted)
             self.assertIn("시작노드", extracted)

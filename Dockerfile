@@ -1,0 +1,18 @@
+FROM python:3.12-slim-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    chromium ffmpeg fonts-noto-cjk git poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt pypdf python-docx python-pptx yt-dlp
+COPY notes_jev.py server.py notes_engine.py doc_ingest.py pdf_export.py diagram_design.py ./
+COPY index.html templates.yaml glossary.example.yaml persona.example.yaml .diagram-design ./
+COPY assets/ ./assets/
+COPY scripts/ ./scripts/
+RUN useradd --create-home --uid 10001 notes && install -d -o notes -g notes /data /data/config
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 NOTES_DESK_DATA_DIR=/data \
+    NOTES_DESK_CONFIG_DIR=/data/config NOTES_DESK_HOST=0.0.0.0 NOTES_DESK_ALLOW_LOCALHOST=0
+USER notes
+EXPOSE 8767
+CMD ["python", "server.py"]

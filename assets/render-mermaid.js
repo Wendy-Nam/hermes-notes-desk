@@ -1,10 +1,14 @@
 (async () => {
   const body = document.body;
   const figures = document.querySelectorAll("figure.mermaid-diagram");
+  const sourceImages = Array.from(document.images);
   let diagramFailures = document.querySelectorAll(".diagram-error").length;
   const typeface = '"Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 
   try {
+    if (document.readyState !== "complete") {
+      await new Promise((resolve) => window.addEventListener("load", resolve, { once: true }));
+    }
     await document.fonts.ready;
     if (figures.length) {
       window.mermaid.initialize({
@@ -40,7 +44,6 @@
         const image = new Image();
         image.alt = "Mermaid 도표";
         image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-        await image.decode();
         figure.replaceChildren(image);
       } catch {
         diagramFailures += 1;
@@ -54,10 +57,8 @@
       }
     }
 
-    for (const image of Array.from(document.images)) {
-      try {
-        await image.decode();
-      } catch {
+    for (const image of sourceImages) {
+      if (!image.complete || !image.naturalWidth) {
         diagramFailures += 1;
         const message = document.createElement("p");
         message.className = "diagram-error";

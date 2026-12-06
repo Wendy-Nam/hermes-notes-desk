@@ -16,11 +16,11 @@ export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
 NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 ```
 
-`http://127.0.0.1:8767/notes`에서 **+ 추가**를 누르고 Markdown 또는 TXT 파일을 올립니다. 자료 목록에서 문서를 열거나 키워드로 검색할 수 있습니다. 이 과정에는 API 키가 필요 없습니다. AI 생성본이 필요할 때 **AI 교재도 생성**을 선택하세요. 같은 환경에서 CLI로 가져오려면 `python doc_ingest.py file ./meeting.md --source-only`를 실행합니다.
+`http://127.0.0.1:8767/notes`를 열면 빈 보관함에 **자료 요약실**이 표시됩니다. **파일 올리기** 또는 **링크 추가**에서 시작하세요. Markdown·TXT 원문을 가져와 읽거나 키워드로 검색하는 데 API 키는 필요 없습니다. AI 모델을 연결했다면 **AI 요약 교재도 생성**을 선택하거나, 가져온 자료에서 **만들기 → 템플릿 탭 추가**를 누르세요. 같은 환경에서 CLI로 원문을 가져오려면 `python doc_ingest.py file ./meeting.md --source-only`를 실행합니다.
 
 일반 MP3나 M4A 녹음은 [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe)의 `groq_transcribe.py`와 Groq API 키로 전사한 뒤 결과 TXT를 올리면 됩니다. 녹음기 종류와 관계없이 쓸 수 있습니다.
 
-**전사**에는 녹음 노트가, **자료**에는 가져온 문서와 교재가 표시됩니다. 두 목록 모두 검색창의 **전체**를 눌러 분류를 고르고 제목·내용 검색과 함께 쓸 수 있습니다. 전사는 강의·코칭 같은 분류로, 자료는 PDF·웹·영상 같은 출처 형식으로 좁힙니다. **액션**에서 노트의 체크리스트를 살펴보고, 직접 챙길 항목을 **내 할 일**에 담으세요. 완료한 항목은 **완료**에서 다시 열 수 있습니다. 오른쪽 아래 **AI 튜터**의 **검색**에서 관련 구절을 찾거나 **질문**에서 현재 노트 또는 전체 노트에 질문하세요. 사이드바 아래 **설정**에서 사전과 맞춤 템플릿을 관리합니다. 오디오는 **원본** 탭에서 재생합니다. 검색 결과의 시간 표시를 선택하면 원본의 해당 구간으로 이동합니다.
+**전사**에는 녹음 노트가, **자료**에는 가져온 문서와 교재가 표시됩니다. 외부 고객과의 영업 미팅·통화는 **세일즈**, 내부 협업과 업무 논의는 **회의**로 분류합니다. 두 목록 모두 검색창의 **전체**를 눌러 분류를 고르고 제목·내용 검색과 함께 쓸 수 있습니다. 전사는 강의·코칭 같은 분류로, 자료는 PDF·웹·영상 같은 출처 형식으로 좁힙니다. 생성된 노트 본문의 체크리스트에서 할 일을 완료하거나 다시 열 수 있습니다. 오른쪽 아래 **AI 튜터**의 **검색**에서 관련 구절을 찾거나 **질문**에서 현재 노트 또는 전체 노트에 질문하세요. 사이드바 아래 **설정**에서 사전과 맞춤 템플릿을 관리합니다. 오디오는 **스크립트** 탭에서 재생합니다. 검색 결과의 시간 표시를 선택하면 스크립트의 해당 구간으로 이동합니다.
 
 파일 형식과 기능에 따라 노트 생성 환경에 도구를 설치합니다. PDF는 `pypdf`, PPTX는 `python-pptx`, DOCX는 `python-docx`, YouTube는 `yt-dlp`, PDF 슬라이드 렌더링은 Poppler의 `pdftoppm`, PDF 내보내기는 `chromium`을 사용합니다.
 
@@ -28,11 +28,33 @@ NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 
 ### 노트에서 템플릿과 도해 만들기
 
-노트를 열고 **템플릿 추가 생성**에서 정리 형식을 선택하세요. 처음에는 네 가지 선택지가 보입니다. **다른 템플릿**을 펼치면 나머지도 고를 수 있습니다. 생성된 보조 탭을 우클릭해 **다시 생성** 또는 **삭제**를 선택하세요. 모바일에서는 보조 탭을 선택하고 탭 옆의 **⋯**을 누르세요. 키보드에서는 탭에 포커스를 두고 `Shift+F10`을 누르면 메뉴가 열립니다. 삭제 전 확인창에 노트와 탭 이름이 표시됩니다. 상세 요약·정제 전사록·원본과 기존 보관함에서 가져온 기본 요약은 삭제할 수 없습니다.
+노트를 열고 **만들기 → 템플릿 탭 추가**에서 정리 형식을 선택하세요. 처음에는 네 가지 선택지가 보입니다. **다른 템플릿**을 펼치면 나머지도 고를 수 있습니다. 생성된 보조 탭은 왼쪽에 표시되며, 우클릭해 **다시 생성** 또는 **삭제**를 선택할 수 있습니다. 모바일에서는 보조 탭을 선택하고 탭 옆의 **⋯**을 누르세요. 키보드에서는 탭에 포커스를 두고 `Shift+F10`을 누르면 메뉴가 열립니다. 삭제 전 확인창에 노트와 탭 이름이 표시됩니다. 오른쪽의 기본 탭 **상세 노트**, **요약**, **스크립트**는 삭제할 수 없습니다.
 
-**도해 생성**에서는 구성도, 의사결정 흐름도, 계층도, 타임라인, 역할별 흐름도, 전후 비교, 개념 트리, 순환 구조, 사분면 중 하나를 선택하거나 자동 선택을 맡길 수 있습니다. 결과는 독립된 SVG 도해로 저장됩니다.
+본문 시각자료 기본값인 **자동**은 설명에 도움이 될 때 도해 또는 이미지를 넣습니다. **없음**, **도해**, **이미지**를 직접 선택할 수 있습니다.
+
+**만들기 → 도해 만들기**에서는 구성도, 의사결정 흐름도, 계층도, 타임라인, 역할별 흐름도, 전후 비교, 개념 트리, 순환 구조, 사분면 중 하나를 선택하거나 자동 선택을 맡길 수 있습니다. 결과는 독립된 SVG 도해로 저장됩니다. 본문을 선택해 **시각화 (그림)**이나 **시각화 (도식)**을 누르면 해당 구절을 바탕으로 이미지를 만들거나 도해로 정리할 수 있습니다.
 
 도해는 프로젝트의 `.diagram-design` 색상을 사용합니다. Hermes에 설치한 `diagram-design` 스킬의 유형별 가이드도 읽습니다. 별도 디렉터리에 설치했다면 도해 생성 프로세스에 `NOTES_DESK_DIAGRAM_SKILL_DIR`를 지정하세요. **도구 → PDF 내보내기**는 현재 보고 있는 노트를 인쇄용으로 조판하며, Mermaid 렌더러는 배포 파일에 포함됩니다.
+
+## 내 서버에 자료 요약실 열기
+
+Docker Compose를 사용할 수 있는 서버에서 저장소를 복제한 뒤 실행하세요. PLAUD 연동은 선택 사항입니다.
+
+```bash
+git clone https://github.com/Wendy-Nam/hermes-notes-desk.git
+cd hermes-notes-desk
+docker compose up -d --build
+```
+
+앱은 서버의 루프백 포트 8767에서 실행됩니다. 서버와 접속할 기기에서 Tailscale에 로그인한 후 서버에서 아래 명령을 실행합니다.
+
+```bash
+sudo tailscale serve --bg --set-path /notes http://127.0.0.1:8767
+```
+
+출력된 HTTPS 주소의 `/notes`를 엽니다. 이 주소에 접근할 수 있는 Tailscale 사용자는 같은 작업공간을 사용합니다. 처음에는 자료 목록이 비어 있고, 가져온 자료와 설정은 서버의 Docker 볼륨에 저장됩니다.
+
+AI 요약을 사용하려면 `cp .env.example notes-desk.env`를 실행한 뒤, `notes-desk.env`에 컨테이너에서 접속할 수 있는 `LLM_BASE_URL`, 제공자 인증 정보, 실제 모델 이름을 입력하세요. `docker compose up -d --build`를 다시 실행하면 Compose에 설정이 반영됩니다. 원문 가져오기는 이 설정 없이 시작할 수 있습니다.
 
 ## 기존 Hermes Docker 호스트에 설치
 
@@ -70,8 +92,11 @@ Hermes 설치기는 `notes-desk-rag-retry.timer`를 활성화합니다. 활성�
 
 ### Plaud 연결 방법
 
+Notes Desk의 PLAUD 처리 작업은 녹음을 정제한 **스크립트**, 자세한 **상세 노트**, 짧은 **요약**을 만듭니다. 타임라인이나 강의 등 다른 형식이 필요하면 **만들기 → 템플릿 탭 추가**에서 고르세요. **설정 → 검색·동기화**에서 **새 녹음에 추천 템플릿 추가**를 켜면 녹음 분류에 맞는 보조 탭을 하나 만듭니다. 기본값은 꺼짐입니다. `sync-index`로 가져온 녹음의 스크립트가 비어 있으면 해당 탭에서 정제를 실행하세요. 예전 PLAUD 요약 탭은 종료되었습니다.
+
 - **이미 Notes Desk 전사를 쓰는 Hermes.** 기존 cron이나 게이트웨이 작업이 Notes Desk의 `scripts/plaud_sync.py`를 호출한다면 그대로 사용하세요. 새 녹음을 노트 엔진에 바로 전달합니다. 기존 토큰 파일, `PLAUD_STATE_DIR`, 노트와 오디오 경로를 유지하세요.
 - **[Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe).** Hermes에서 실행하고 `PLAUD_OUTPUT_DIR=/opt/data/vaults/work-wiki/02_work/plaud-inbox`, `PLAUD_AUDIO_DIR=/opt/data/vaults/work-wiki/04_assets/plaud-audio`로 설정하세요. 기존 OAuth·Groq 설정과 `PLAUD_STATE_DIR`를 유지합니다. 기존 마크다운은 아래 명령으로 가져오고, 새 전사는 기존 작업 성공 후 같은 인덱싱 명령을 이어서 실행합니다.
+- **Plaud-Groq-transcribe에서 Notes Desk 처리 사용.** Notes Desk가 설치된 Hermes 환경에서 기존 동기화 실행에 `--notes-desk`를 붙이세요. 먼저 `NOTES_DESK_APP_DIR=/opt/data/apps/notes-desk python3 plaud_sync.py --notes-desk --check`로 연결을 확인합니다. 계정당 동기화 작업은 하나만 사용하세요. [연동 안내](https://github.com/Wendy-Nam/Plaud-Groq-transcribe/blob/main/README.ko.md#3-notes-desk-연동)
 - **기존 마크다운 보관함.** 내보낸 녹음 노트를 같은 인박스에 넣고 아래 명령을 실행하세요. Plaud 메타데이터와 전사본을 읽어 인덱스에 추가합니다. 오디오를 사용하려면 공유 마운트에서 파일에 접근할 수 있어야 합니다.
 
 ```bash
@@ -94,12 +119,11 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 - **순수 Python 표준라이브러리 + SQLite 벡터 저장소** (`gemini-embedding-001` 768차원 + SQLite FTS5 BM25 RRF 하이브리드 융합)
 - 키워드가 기억나지 않아도 의미·맥락으로 전체 전사본·교재·박제 Q&A를 검색하고, `[1]`, `[2]` 출처(노트·섹션·`[MM:SS]` 오디오 점프) 기반 근거 종합 답변 생성
 
-### 3. 상황별 초상세 템플릿 (`templates.yaml` v3)
-- **음성/전사 템플릿 (7종)**:
-  - `detailed` (상세 요약) · `timeline` (시간대별 타임라인 요약) · `lecture` (강의노트 초상세: 비유 콜아웃·용어사전·파라미터표·접이식 퀴즈) · `coaching_in` (코칭 받기: 주제별 강제 분리 + 화법 Before/After + 원문 인용) · `tutoring_out` (수업 일지: 수강생별 막힘 포인트 + 다음 회차 커리큘럼 + 복습 요약) · `sales` (세일즈콜 BANT/반론/회고) · `meeting` (미팅/커피챗)
-- **학습/자료 템플릿 (5종)**:
-  - `study_guide` (쉬운 상세 교재 + `입문 / 표준 / 심화` 3단 난이도 전환) · `paper_report` (논문·리포트 심층 해부) · `executive` (1페이지 핵심 요약 & 구조도) · `action_plan` (실무 적용 액션 플랜) · `lecture_outline` (1시간 강의안 변환)
-- **나만의 템플릿 빌더**: 웹 UI에서 섹션 단위로 커스텀 템플릿 생성 가능
+### 3. 노트 템플릿
+
+- 녹음은 **상세 노트**, 짧은 **요약**, 음성을 함께 듣는 **스크립트**로 시작합니다. 시간순 기록, 강의, 코칭, 수업 일지, 세일즈, 회의 노트는 필요할 때 추가합니다.
+- 자료는 **핵심 요약**, **교재 (표준·입문·심화)**, **논문 분석**, **실행 계획**, **강의안**, **비교 노트**, **복습 카드**로 정리할 수 있습니다. 교재 문제에는 답과 이유를, 비교 노트에는 조건과 근거를 담습니다.
+- 템플릿은 원본에 있는 시각이나 쪽수만 인용합니다. 회의·영업 노트에서는 결정과 제안을 구분하고 합의한 일만 체크박스로 정리합니다. **설정**에서 직접 만든 템플릿을 추가할 수 있습니다.
 
 ### 4. 통합 문서·영상·레포 인제스트 (`doc_ingest.py`)
 - **PDF** (`pypdf` + `pdftoppm` + Vision 모델 도표·슬라이드 해설), **PPTX**, **DOCX**, **Markdown**
@@ -109,11 +133,34 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 
 ### 5. 에디토리얼 라이트 UI & Visual Studio (`server.py`, `index.html`, `DESIGN.md`)
 - **Tailscale Serve 연동** (`127.0.0.1:8767` → `/notes`), HTTP `Range(206)` 오디오 즉시 탐색 지원
-- **3-Way 싱크**: 노트 속 `[MM:SS]` 배지를 클릭하면 오디오 점프 + 2분할 원문 패널 자동 오픈 + 해당 구간 하이라이트
-- **드래그 하이라이트 → 1:1 AI 튜터 사이드챗** (`쉽게 비유`, `실무 예시`, `원문 근거`, `퀴즈`) + **`노트에 Q&A 박제`**(Obsidian 마크다운 자동 동기화)
+- **시간 링크**: 노트 속 `[MM:SS]`를 누르면 스크립트가 열리고 해당 구간으로 이동합니다.
+- **본문 선택 → 질문하기·시각화**. 선택한 구절을 AI 튜터에 인용하거나 도식·그림을 요청할 수 있으며, 튜터 답변은 노트에 저장할 수 있습니다.
 - **읽기 편의 UX**: 상단 읽기 진행률 바, 플로팅 목차(TOC), 글자 크기(`-/+`), 집중(Zen) 모드, 인라인 마크다운 편집, SQLite FTS5 + Hybrid RAG 검색, 다중 소스 통합 노트
-- **Visual Studio**: Editorial Light HTML/SVG 도해 생성, 온디맨드 비유 이미지 생성, Headless Chromium PDF 출판
+- **Visual Studio**: Editorial Light HTML/SVG 도해 생성, 본문 시각자료와 독립 비유 이미지 생성, Headless Chromium PDF 출판
 
 ## 비공개 데이터
 
 보관함, 오디오, SQLite 인덱스, 자격 증명, 앱의 비공개 설정은 비공개 데이터 루트에 보관하세요. Git은 `.env`, `*.local.yaml`, `*.learned.yaml`, `templates.custom.yaml`, 로컬 작업공간 예시 `.notes-data/`를 무시합니다.
+
+### Google Meet 회의록과 전사록 자동 수집
+
+Google Workspace 또는 Hermes의 Composio MCP에 읽기 권한이 있으면 Gemini 회의록과 전사록를 **자료**에 저장할 수 있습니다. Google 문서의 탭과 하위 탭을 함께 읽고 같은 파일이 바뀌면 갱신합니다. Meet 기록을 조회할 수 없는 계정은 Drive의 Meet 녹화 폴더에서 접근 가능한 자료를 찾습니다. Google에서 아직 생성하지 않은 전사록는 회의록으로 추정해 만들지 않습니다.
+
+Hermes 컨테이너 **안에서** 다음을 실행하세요. 먼저 `--check`로 연결을 확인하고, 명령을 한 번 실행해 실제로 가져옵니다. 계정당 예약 작업은 한 번만 등록하세요.
+
+```bash
+profile=${HERMES_HOME:-/opt/data}
+app="$profile/apps/notes-desk"
+python3 "$app/scripts/google_meet_sync.py" --check
+python3 "$app/scripts/google_meet_sync.py"
+install -m 755 "$app/scripts/hermes_job.py" "$profile/scripts/google_meet_sync.py"
+hermes cron create '*/30 * * * *' --name 'Notes Desk Google Meet' --script google_meet_sync.py --no-agent --deliver local
+```
+
+기본 조회 기간은 최근 14일입니다. 처음에 더 오래된 자료까지 가져오려면 `--days 90`을 사용하세요. `--dry-run`은 본문을 읽어 자료 유형과 수량만 확인합니다. Google OAuth 토큰·클라이언트 파일이 기본 위치와 다르면 `NOTES_DESK_GOOGLE_TOKEN_FILE`, `NOTES_DESK_GOOGLE_CLIENT_FILE`을 지정하세요. 연결을 고정하려면 `--provider google` 또는 `--provider composio`를 사용합니다. [Google Meet 자료 안내](https://developers.google.com/workspace/meet/api/guides/artifacts)
+
+기존 PLAUD cron이 `$profile/scripts/plaud_sync.py`를 사용한다면 해당 스크립트를 백업한 후 같은 `hermes_job.py`를 그 이름으로 설치할 수 있습니다. 이후 앱을 업데이트하면 두 예약 작업이 설치된 버전의 수집기를 호출합니다.
+
+### JEV로 추천과 검색 보정
+
+Hermes의 JEV 클라이언트가 있는 서버에서는 비공개 데이터 설정의 `NOTES_DESK_JEV=1`로 추천과 검색 재정렬을 켤 수 있습니다. 기록의 일부와 사용 가능한 템플릿만으로 추천을 고르고, 검색에서는 이미 찾은 근거 구절의 순서만 조정합니다. 원문 일부가 구성된 JEV 서비스로 전달됩니다. 클라이언트의 비공개 텍스트 정책, 미설치, 호출 실패 시 기존 분류와 검색 순서를 따릅니다.
