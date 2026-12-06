@@ -340,6 +340,21 @@
 
   /* Editorial Document Header inside Reader Paper */
   .doc-header { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
+  .doc-header.with-source {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title source" "byline byline"; column-gap: 18px; align-items: start;
+  }
+  .doc-header.with-source .doc-headline { grid-area: title; }
+  .doc-header.with-source .doc-byline { grid-area: byline; }
+  .doc-source { grid-area: source; justify-self: end; margin-top: 2px; }
+  .doc-source-link {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 10px;
+    border: 1px solid var(--rule-strong); border-radius: 8px; color: var(--link);
+    font-size: var(--text-sm); font-weight: 650; line-height: 1.35; white-space: nowrap; text-decoration: none;
+  }
+  .doc-source-link:hover { background: var(--link-tint); }
+  .doc-source-link:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  .doc-source-name { color: var(--muted); font-size: var(--text-sm); }
   .doc-headline {
     width: 100%; border: 1px solid transparent; background: transparent; padding: 2px 4px; margin: 0 -4px;
     border-radius: 8px; font-size: clamp(1.55rem, 2.15vw, 1.98rem); font-weight: 750;
@@ -377,6 +392,9 @@
   }
   @container reader (max-width: 620px) {
     .reader-card { padding: 24px 20px; }
+    .doc-header.with-source { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "byline" "source"; }
+    .doc-header.with-source .doc-series-separator { display: none; }
+    .doc-source { justify-self: start; margin-top: 8px; }
   }
   .toc-title { font-weight: 700; color: var(--ink-strong); margin-bottom: 10px; }
   .toc-link {
@@ -2377,19 +2395,25 @@ function renderDocHeaderHtml(meta) {
   const dur = meta.duration ? ` · ${escapeHtml(meta.duration)}` : "";
   const meetSource = meta.source_type === "google_meet"
     ? (/^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]+\/edit$/.test(meta.source_ref || "")
-      ? `<a href="${escapeHtml(meta.source_ref)}" target="_blank" rel="noopener noreferrer">Google Meet 원문</a>`
-      : "<span>Google Meet</span>")
+      ? `<a class="doc-source-link" href="${escapeHtml(meta.source_ref)}" target="_blank" rel="noopener noreferrer"
+             aria-label="Google Meet 원문 (새 탭에서 열기)">
+           <span>Google Meet 원문</span>
+           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+             <path d="M14 4h6v6m0-6-9 9m-1-7H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+           </svg>
+         </a>`
+      : '<span class="doc-source-name">Google Meet</span>')
     : "";
   return `
-    <header class="doc-header">
+    <header class="doc-header${meetSource ? " with-source" : ""}">
       <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(meta.title || state.currentId || "")}</textarea>
       <div class="doc-byline">
         ${rec ? `<span>${escapeHtml(rec)}${dur}</span><span>·</span>` : ""}
         <select id="docCategory" class="doc-inline-select" onchange="saveItemMeta()">${catOpts}</select>
-        <span>·</span>
+        <span class="doc-series-separator" aria-hidden="true">·</span>
         <input id="docSeries" class="doc-inline-input" value="${escapeHtml(meta.series || "")}" placeholder="+ 시리즈 태그" onchange="saveItemMeta()"/>
-        ${meetSource ? `<span>·</span>${meetSource}` : ""}
       </div>
+      ${meetSource ? `<div class="doc-source">${meetSource}</div>` : ""}
     </header>`;
 }
 

@@ -1,4 +1,6 @@
 import json
+import os
+import sys
 import tempfile
 import threading
 import time
@@ -6,7 +8,8 @@ import unittest
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import notes_engine as engine
 import server
@@ -40,6 +43,9 @@ class TutorApiTest(unittest.TestCase):
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(thread.join, 3)
         self.addCleanup(self.httpd.shutdown)
+        default_backend = patch.dict(os.environ, {"NOTES_DESK_TUTOR_BACKEND": "model"})
+        default_backend.start()
+        self.addCleanup(default_backend.stop)
 
     def request(self, method, suffix="", payload=None, user="one@example.test", json_content=True):
         with closing(HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=6)) as client:
@@ -126,6 +132,84 @@ class TutorApiTest(unittest.TestCase):
             self.assertIn("첫 근거 [1]", [entry["content"] for entry in model.call_args.args[0]])
             citation = result["messages"][-1]["citations"][0]
             self.assertEqual((citation["item_id"], citation["timestamp"], citation["view_key"]), (self.note_id, "00:45", "refined"))
+
+    def test_hermes_both_scopes_resume_with_notes_evidence_and_profile_instructions(self):
+        note_session = self.create()
+        all_session = self.create("all")
+        note_path = f"/{note_session}/messages"
+        all_path = f"/{all_session}/messages"
+        hit = {
+            "item_id": self.note_id, "title": "사용자 노트", "category": "meeting", "recorded_at": "2026-12-06",
+            "section_hint": "[00:45]", "source_kind": "transcript", "snippet": "회의 근거", "text": "회의 근거",
+            "vec_score": 0.85, "match_type": "hybrid",
+        }
+        with patch.object(engine, "llm_chat", return_value=("예전 답변", "fixture")):
+            first = self.request("POST", note_path, {"question": "예전 질문", "request_id": "earlier"})
+            self.assertEqual(first[0], 200)
+
+        agent = Mock(side_effect=["Hermes 현재 노트 [1]", "Hermes 전체 노트 [1]", "Hermes 기억 답변"])
+        config = {"NOTES_DESK_TUTOR_BACKEND": "hermes", "NOTES_DESK_HERMES_TUTOR_LOGIN": "ONE@example.test"}
+        with (
+            patch.dict(os.environ, config),
+            patch.dict(sys.modules, {"hermes_tutor": SimpleNamespace(answer=agent)}),
+            patch.object(engine, "rag_search", side_effect=[[hit], []]),
+            patch.object(engine, "llm_chat", side_effect=AssertionError("Hermes must be the answer backend")) as direct_model,
+        ):
+            self.assertEqual(self.request("GET", f"/{note_session}")[0], 200)
+            status, reply = self.request("POST", note_path, {"question": "후속 질문", "request_id": "next"})
+            self.assertEqual(status, 200)
+            self.assertEqual(reply["messages"][-1]["content"], "Hermes 현재 노트 [1]")
+            self.assertEqual(reply["messages"][-1]["citations"][0]["view_key"], "custom_handout")
+            note_call = agent.call_args
+            self.assertIn("예전 답변", note_call.args[0][0]["content"])
+            self.assertIn("선택한 보기", note_call.args[0][0]["content"])
+            self.assertIn("프로필의 정체성, 기억과 말투", note_call.args[0][0]["content"])
+            self.assertEqual(note_call.args[0][-1]["content"], "후속 질문")
+            self.assertTrue(note_call.kwargs["session_id"].endswith(note_session))
+            self.assertEqual(note_call.kwargs["request_id"], "next")
+
+            status, reply = self.request("POST", all_path, {"question": "회의 결과", "request_id": "all-first"})
+            self.assertEqual(status, 200)
+            self.assertEqual(reply["messages"][-1]["citations"][0]["timestamp"], "00:45")
+            self.assertIn("회의 근거", agent.call_args.args[0][0]["content"])
+            all_key = agent.call_args.kwargs["session_id"]
+            self.assertNotEqual(all_key, note_call.kwargs["session_id"])
+            self.assertEqual(agent.call_args.kwargs["account_scope"], note_call.kwargs["account_scope"])
+
+            status, reply = self.request("POST", all_path, {"question": "네가 기억하는 건?", "request_id": "memory"})
+            self.assertEqual(status, 200)
+            self.assertEqual(reply["messages"][-1]["content"], "Hermes 기억 답변")
+            self.assertEqual(reply["messages"][-1]["citations"], [])
+            self.assertEqual(agent.call_args.kwargs["session_id"], all_key)
+            self.assertIn("Hermes 전체 노트 [1]", agent.call_args.args[0][0]["content"])
+            direct_model.assert_not_called()
+
+    def test_personal_hermes_backend_authorizes_bound_login_and_surfaces_service_failure(self):
+        session_id = self.create("all")
+        path = f"/{session_id}/messages"
+        payload = {"question": "기억에 대해", "request_id": "private"}
+        agent = Mock(side_effect=OSError("private internal provider detail"))
+        config = {"NOTES_DESK_TUTOR_BACKEND": "hermes", "NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test"}
+        with (
+            patch.dict(os.environ, config),
+            patch.dict(sys.modules, {"hermes_tutor": SimpleNamespace(answer=agent)}),
+            patch.object(engine, "rag_search", return_value=[]),
+            patch.object(engine, "llm_chat", side_effect=AssertionError("Hermes must not fall back")) as direct_model,
+        ):
+            self.assertEqual(self.request("POST", path, payload, user="two@example.test")[0], 403)
+            self.assertEqual(self.request("POST", path, payload, user=None)[0], 403)
+            agent.assert_not_called()
+
+            with patch.dict(os.environ, {"NOTES_DESK_HERMES_TUTOR_LOGIN": ""}):
+                self.assertEqual(self.request("POST", path, payload)[0], 503)
+                agent.assert_not_called()
+
+            status, response = self.request("POST", path, payload)
+            self.assertEqual(status, 503)
+            self.assertIn("Hermes", response["error"])
+            self.assertNotIn("private internal provider detail", response["error"])
+            direct_model.assert_not_called()
+            self.assertEqual(self.request("GET", f"/{session_id}")[1]["messages"], [])
 
 
 class TutorTurnLeaseTest(unittest.TestCase):

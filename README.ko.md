@@ -24,7 +24,23 @@ NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 
 튜터의 **기록**에서 이전 대화를 열고 이어서 질문할 수 있습니다. 같은 계정으로 접속하면 다른 기기에서도 대화와 답변 근거를 볼 수 있습니다. **새 대화**를 누르면 별도의 대화를 시작합니다. 노트에 공유할 답변은 **노트에 Q&A 저장**으로 따로 남기세요. 서버를 옮길 때는 상태 디렉터리의 `private-tutor/`도 백업하세요. SQLite 파일을 복사할 때는 서비스를 먼저 중지하세요.
 
-현재 노트에 질문하면 앱의 `persona.local.yaml`에 설정한 튜터 이름과 말투를 적용합니다. `persona.example.yaml`을 복사해 `NOTES_DESK_CONFIG_DIR`에 두세요. Compose의 기본 경로는 `/data/config`입니다. 답변은 앱이 설정한 모델 API에서 생성합니다. 전체 노트 모드에는 검색 근거를 인용하는 별도 지침을 사용합니다.
+### AI 튜터 연결 방식
+
+기본값 `NOTES_DESK_TUTOR_BACKEND=model`은 앱에 설정한 모델 API를 사용합니다. 현재 노트의 튜터 이름과 말투는 `persona.example.yaml`을 복사한 `persona.local.yaml`에서 설정하세요. 해당 파일은 `NOTES_DESK_CONFIG_DIR`에 두며 Compose에서는 `/data/config`입니다.
+
+자기 Hermes 에이전트에 연결하려면 사용할 프로필에서 인증된 **Hermes API Server**를 켜고 아래 값을 Notes Desk의 비공개 설정에 넣으세요. Hermes 설치에서는 데이터 루트의 `.env`, 독립 Compose 설치에서는 `notes-desk.env`를 사용합니다. Compose 환경 파일을 바꿨으면 `docker compose up -d`로 반영하세요.
+
+```dotenv
+NOTES_DESK_TUTOR_BACKEND=hermes
+NOTES_DESK_HERMES_TUTOR_LOGIN=owner@example.org
+NOTES_DESK_HERMES_BASE_URL=https://hermes.example.org/v1
+NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
+```
+
+로그인 값에는 Tailscale Serve에서 본인으로 인증되는 계정을, URL에는 Notes Desk 엔진에서 접근 가능한 프로필의 게이트웨이 주소를 넣으세요. 엔진이 같은 Hermes 컨테이너에서 기본 게이트웨이 `http://127.0.0.1:8642/v1`에 연결하면 해당 프로필의 `API_SERVER_KEY`를 재사용할 수 있습니다. 별도 컨테이너에서는 자체 루프백 대신 인증된 게이트웨이의 네트워크 주소를 사용하세요.
+
+현재 노트와 전체 노트 모두 해당 프로필의 말투와 기억을 사용합니다. 대화마다 별도 Hermes 세션을 열고, 이전 대화를 이어갈 때는 같은 세션을 사용합니다. 참고 구절은 질문과 함께 해당 에이전트로 전달됩니다. 개인 기억에 접근할 수 있는 계정은 지정한 로그인 하나이며, 에이전트의 도구 권한은 연결한 게이트웨이의 정책을 따릅니다. [Hermes API Server 설정](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
+
 
 파일 형식과 기능에 따라 노트 생성 환경에 도구를 설치합니다. PDF는 `pypdf`, PPTX는 `python-pptx`, DOCX는 `python-docx`, YouTube는 `yt-dlp`, PDF 슬라이드 렌더링은 Poppler의 `pdftoppm`, PDF 내보내기는 `chromium`을 사용합니다.
 

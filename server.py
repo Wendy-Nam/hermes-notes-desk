@@ -225,6 +225,21 @@ class NotesHandler(BaseHTTPRequestHandler):
         login = self.who().strip().casefold()
         return hashlib.sha256((f"tailscale:{login}" if login else "localhost").encode("utf-8")).hexdigest()
 
+    def tutor_hermes_context(self, *, owner: str, session_id: str, request_id: str) -> dict[str, str] | None:
+        config = ne.load_env_map()
+        backend = os.getenv("NOTES_DESK_TUTOR_BACKEND", config.get("NOTES_DESK_TUTOR_BACKEND", "model")).strip().lower()
+        if backend == "model":
+            return None
+        if backend != "hermes":
+            raise TutorSessionError(503, "AI 튜터 연결 설정을 확인해 주세요.")
+
+        bound_login = os.getenv("NOTES_DESK_HERMES_TUTOR_LOGIN", config.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "")).strip()
+        if not bound_login:
+            raise TutorSessionError(503, "Hermes 튜터에 연결할 로그인 계정을 설정해 주세요.")
+        if self.who().casefold() != bound_login.casefold():
+            raise TutorSessionError(403, "이 계정에는 Hermes 튜터 연결 권한이 없습니다.")
+        return {"session_id": f"notes-desk-{owner[:24]}-{session_id}", "request_id": request_id, "account_scope": owner}
+
     def tutor_get(self, session_id: str | None) -> dict:
         store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
         owner = self.tutor_owner()
@@ -276,6 +291,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                 or (quote is not None and (not isinstance(quote, str) or len(quote) > 12_000))):
             raise TutorSessionError(400, "질문과 대화 요청 값을 확인하세요.")
         owner = self.tutor_owner()
+        hermes = self.tutor_hermes_context(owner=owner, session_id=session_id, request_id=request_id)
         store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
         pending, lease = store.reserve(owner, session_id, request_id, question.strip(), mode, quote.strip() if quote is not None else None)
         session = pending["session"]
@@ -284,14 +300,15 @@ class NotesHandler(BaseHTTPRequestHandler):
             return pending
         history = pending["messages"]
         selected = pending["quote"]
+        backend = {"hermes": hermes} if hermes is not None else {}
         try:
             if session["scope"] == "note":
                 if not ne.item_available(session["item_id"]):
                     raise TutorSessionError(404, "이 대화에 연결된 노트를 찾을 수 없습니다.")
                 answer = _call_engine(ne.ask_tutor, session["item_id"], question.strip(), quote=selected,
-                                      mode=mode, history=history, view_key=session["view_key"], cite=True)
+                                      mode=mode, history=history, view_key=session["view_key"], cite=True, **backend)
             else:
-                answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected)
+                answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected, **backend)
             content = answer.get("answer") if isinstance(answer, dict) and answer.get("ok") else None
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("Empty tutor answer")
@@ -303,6 +320,8 @@ class NotesHandler(BaseHTTPRequestHandler):
             if isinstance(error, TutorSessionError):
                 raise
             self.log_message("Tutor answer unavailable (%s)", type(error).__name__)
+            if hermes is not None:
+                raise TutorSessionError(503, "Hermes에서 답변을 받지 못했습니다. 같은 질문을 다시 보내 주세요.") from error
             raise TutorSessionError(503, "답변을 받지 못했습니다. 같은 질문을 다시 보내 주세요.") from error
         result["session"]["note_available"] = not session["item_id"] or ne.item_available(session["item_id"])
         return result

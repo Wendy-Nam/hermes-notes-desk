@@ -22,7 +22,23 @@ Open documents in **자료** and recordings in **전사**. Customer sales meetin
 
 Open **기록** in the tutor to return to an earlier conversation, including its sources. Conversations follow the signed-in account across devices. **새 대화** starts a separate conversation. Use **노트에 Q&A 저장** to share a particular answer with the note. Include `private-tutor/` under the state directory in server backups. Stop the service before copying the SQLite files.
 
-For note conversations, copy `persona.example.yaml` to `persona.local.yaml` in `NOTES_DESK_CONFIG_DIR` to set the tutor’s name and tone. Compose uses `/data/config`. Notes Desk calls its configured model API directly. Library-wide conversations use a separate citation-focused prompt.
+### Choose a tutor backend
+
+The default, `NOTES_DESK_TUTOR_BACKEND=model`, calls the configured model API. Set the note tutor’s name and tone by copying `persona.example.yaml` to `persona.local.yaml` in `NOTES_DESK_CONFIG_DIR` (Compose uses `/data/config`).
+
+To use your own Hermes agent, enable the authenticated **Hermes API Server** for that profile. Put these settings in the private data-root `.env` on Hermes, or in `notes-desk.env` for a standalone Compose deployment. Run `docker compose up -d` after editing the Compose environment file.
+
+```dotenv
+NOTES_DESK_TUTOR_BACKEND=hermes
+NOTES_DESK_HERMES_TUTOR_LOGIN=owner@example.org
+NOTES_DESK_HERMES_BASE_URL=https://hermes.example.org/v1
+NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
+```
+
+Use your authenticated Tailscale Serve login and a gateway URL reachable from the Notes Desk engine. An engine running inside the same Hermes container can reuse the profile’s `API_SERVER_KEY` for the default local gateway at `http://127.0.0.1:8642/v1`. Standalone containers need a reachable gateway address.
+
+Both note and library conversations use that profile’s personality and memory. Each conversation has its own Hermes session and resumes in the same session. Selected passages and retrieved sources accompany questions. The configured login controls access to the profile’s memory, and the gateway controls the agent’s tool permissions. [Hermes API Server configuration](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
+
 
 For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
 
