@@ -35,6 +35,34 @@ class GoogleMeetSyncTest(unittest.TestCase):
         self.assertIn("The concise summary.", material.text)
         self.assertIn(original, material.text)
         self.assertIn("## Transcript", material.text)
+        self.assertEqual(material.brief, "The concise summary.")
+        self.assertEqual(material.script, original)
+
+    def test_single_merged_tab_with_korean_headings_keeps_real_script_and_ignores_mentions(self):
+        def heading(text):
+            value = paragraph(text)
+            value["paragraph"]["paragraphStyle"] = {"namedStyleType": "HEADING_2"}
+            return value
+        content = [heading("회의록\n"), paragraph("다음 이슈는 스크립트 접근권한입니다.\n"),
+                   heading("📖 스크립트\n"), paragraph("00:01:04 민정: 안녕하세요.\n00:01:58 민수: 다음 안건입니다.\n")]
+        source = {"title": "Sample meeting — Notes by Gemini", "tabs": [{
+            "tabProperties": {"title": "Tab 1"}, "documentTab": {"body": {"content": content}},
+        }]}
+        item = sync.fetch_material(lambda *_: source, sync.Candidate("merged", ""))
+        self.assertIn("00:01:58 민수:", item.script)
+        self.assertNotIn("접근권한", item.script)
+        self.assertIn("접근권한", item.brief)
+        del content[2:]
+        brief = sync.fetch_material(lambda *_: source, sync.Candidate("merged", ""))
+        self.assertEqual(brief.kinds, ("summary",))
+        self.assertFalse(brief.script)
+
+    def test_verified_single_artifact_without_headings_has_recoverable_archive(self):
+        def reader(*_):
+            return {"title": "Original Google Docs title", "body": {"content": [paragraph("Original recorded conversation.\n")]}}
+        material = sync.fetch_material(reader, sync.Candidate("solo", "", artifact="conferenceRecords/id/transcripts/id", kind="transcript"))
+        self.assertEqual(sync.split_archived_material(material.text), ("", material.script))
+        self.assertIn("## 스크립트", material.text)
 
     def test_meet_fallback_finds_official_drive_folders_and_de_duplicates_shortcuts(self):
         args = SimpleNamespace(source="auto", limit=5, drive_folder_id=[])
@@ -145,20 +173,22 @@ def get_client(timeout):
             with patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
                                 STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"):
                 candidate = sync.Candidate("example_doc", "2026-12-06T10:45:00Z", "conferenceRecords/example/smartNotes/first", "summary", "1")
-                old = sync.Material(candidate, "Google Meet example", "## Transcript\n\nVerbatimChronology", ("summary", "transcript"))
+                old = sync.Material(candidate, "Google Meet example", "## Summary\n\nDecisions\n\n## Transcript\n\nVerbatimChronology",
+                                    ("summary", "transcript"), "Decisions", "VerbatimChronology")
                 self.assertEqual(sync.save_material(ne, old), "imported")
-                row, = ne.search_items("VerbatimChronology", kind="study")
+                row, = ne.search_items("VerbatimChronology", kind="transcript")
                 item = row["id"]
-                self.assertEqual(ne.get_item_detail(item)["raw_text"], old.text)
+                self.assertEqual(ne.get_item_detail(item)["raw_text"], old.script)
                 self.assertEqual(row["recorded_at"], "2026-12-06 19:45 KST")
                 self.assertEqual(sync.saved_versions(ne.DB_PATH), {"example_doc": "1"})
                 self.assertEqual(sync.save_material(ne, old), "unchanged")
-                new = sync.Material(candidate, old.title, "## Transcript\n\nCorrectedChronology", old.kinds)
+                new = sync.Material(candidate, old.title, "## Summary\n\nDecisions\n\n## Transcript\n\nCorrectedChronology",
+                                    old.kinds, "Decisions", "CorrectedChronology")
                 self.assertEqual(sync.save_material(ne, new), "updated")
-                self.assertFalse(ne.search_items("VerbatimChronology", kind="study"))
-                self.assertEqual([r["id"] for r in ne.search_items("CorrectedChronology", kind="study")], [item])
+                self.assertFalse(ne.search_items("VerbatimChronology", kind="transcript"))
+                self.assertEqual([r["id"] for r in ne.search_items("CorrectedChronology", kind="transcript")], [item])
                 ne.sync_index()
-                self.assertEqual(ne.get_item_detail(item)["raw_text"], new.text)
+                self.assertEqual(ne.get_item_detail(item)["raw_text"], new.script)
                 self.assertEqual(len(list(ne.STUDY_DIR.glob("*.md"))), 1)
                 raw = ne.item_dir(item) / "raw.txt"
                 self.assertEqual(raw.stat().st_mode & 0o777, 0o600)
@@ -169,6 +199,70 @@ def get_client(timeout):
                 self.assertEqual(sync.save_material(ne, new), "removed")
                 self.assertFalse(ne.item_available(item))
                 self.assertEqual(sync.saved_versions(ne.DB_PATH), {"example_doc": None})
+
+    def test_offline_migration_keeps_legacy_id_and_preserves_edited_views(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"):
+                for num, complete in ((1, True), (2, False)):
+                    item = f"legacy_{num}"
+                    folder = ne.item_dir(item)
+                    doc = f"example_{num}"
+                    path = ne.STUDY_DIR / f"{item}.md"
+                    ne.ensure_dirs()
+                    reference = f"https://docs.google.com/document/d/{doc}/edit"
+                    body = ("## 📓 회의록\n\nGeminiActualSummary\n\n## 📖 스크립트\n\n### 00:01:20\n\nVerbatimSpeaker: Actual audio text"
+                            if complete else "Source archive without retained headings")
+                    path.write_text(f"---\nitem_id: {item}\nsource_type: google_meet\nsource_ref: {reference}\nkind: study\n---\n\n{body}\n", encoding="utf-8")
+                    (folder / "raw.txt").write_text(body, encoding="utf-8")
+                    ne.save_meta(item, {"kind": "study", "title": "Retained title", "source_type": "google_meet", "source_ref": reference, "md_path": str(path)})
+                    ne.index_item(item)
+                    if complete:
+                        (folder / "views/timeline.md").write_text("Existing extra view", encoding="utf-8")
+                        (folder / "refined.md").write_text("Existing local refinement", encoding="utf-8")
+                    with ne.get_db() as db:
+                        db.execute("CREATE TABLE IF NOT EXISTS google_meet_artifacts (document_id TEXT PRIMARY KEY,item_id TEXT UNIQUE,content_hash TEXT,source_version TEXT)")
+                        db.execute("INSERT INTO google_meet_artifacts VALUES(?,?,?,?)", (doc, item, sync.content_digest(body), "version"))
+                self.assertEqual(sync.migrate_existing(ne), {"migrated": 1, "requires_remote": 1})
+                self.assertEqual(sync.migrate_existing(ne), {"requires_remote": 1})
+                self.assertEqual(sync.saved_versions(ne.DB_PATH), {"example_1": "version", "example_2": ""})
+                result = ne.get_item_detail("legacy_1")
+                self.assertEqual(result["meta"]["kind"], "transcript")
+                self.assertEqual(result["meta"]["category"], "meeting")
+                self.assertEqual(result["views"]["brief"], "GeminiActualSummary")
+                self.assertEqual(result["views"]["timeline"], "Existing extra view")
+                self.assertEqual(result["refined_text"], "Existing local refinement")
+                original_script = (ne.item_dir("legacy_1") / "raw.txt").read_text(encoding="utf-8")
+                self.assertIn("00:01:20", original_script)
+                self.assertNotIn("GeminiActualSummary", original_script)
+                self.assertIn('kind: "transcript"', (ne.STUDY_DIR / "legacy_1.md").read_text(encoding="utf8"))
+                ne.sync_index()
+                self.assertEqual(ne.get_item_detail("legacy_1")["meta"]["kind"], "transcript")
+
+    def test_complete_revision_clears_removed_provider_views_but_preserves_local_edits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"):
+                for retained in ("summary", "transcript"):
+                    for local_edit in (True, False):
+                        doc = sync.Candidate(f"edit_{retained}_{local_edit}", "", version="1")
+                        item = "meet_" + sync.content_digest(doc.document)[:32]
+                        both = sync.Material(doc, "A meeting", "## 회의록\n\nBrief\n\n## 스크립트\n\nScript", ("summary", "transcript"), "Brief", "Script")
+                        self.assertEqual(sync.save_material(ne, both), "imported")
+                        folder = ne.item_dir(item)
+                        path = folder / ("refined.md" if retained == "summary" else "views/brief.md")
+                        if local_edit:
+                            path.write_text("Preserve local editor text", encoding="utf-8")
+                        current = sync.Material(sync.replace(doc, version="2"), both.title,
+                                                "## 회의록\n\nBrief" if retained == "summary" else "## 스크립트\n\nScript", (retained,),
+                                                "Brief" if retained == "summary" else "", "Script" if retained == "transcript" else "")
+                        self.assertEqual(sync.save_material(ne, current), "updated")
+                        self.assertEqual(path.is_file(), local_edit)
+                        if local_edit:
+                            self.assertEqual(path.read_text(encoding="utf-8"), "Preserve local editor text")
+                        self.assertEqual((folder / "raw.txt").is_file(), retained == "transcript")
 
     def test_small_poll_limit_eventually_reaches_older_docs_without_reading_cached_bodies(self):
         candidates = [sync.Candidate(f"doc_{i}", "", version="1") for i in range(3)]
@@ -188,6 +282,29 @@ def get_client(timeout):
                 self.assertEqual(sync.main(["--limit", "1"]), 0)
                 self.assertEqual(fetch.call_args.args[1].version, "2")
                 self.assertEqual(sync.saved_versions(ne.DB_PATH)["doc_0"], "2")
+
+    def test_poll_rotates_unavailable_and_versionless_documents_at_a_small_limit(self):
+        candidates = [sync.Candidate(doc, "", version=version) for doc, version in (
+            ("forbidden", "1"), ("unrelated", "1"), ("versionless_new", ""), ("versionless_old", ""),
+        )]
+        fetched = []
+        def fetch(reader, candidate):
+            fetched.append(candidate.document)
+            if candidate.document == "forbidden":
+                raise sync.RemoteError("Fixture Docs", 403)
+            if candidate.document == "unrelated":
+                return None
+            return sync.Material(candidate, "Captured meeting", "## 회의록\n\nActual summary", ("summary",), "Actual summary")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"), \
+                 patch.object(sync, "google_oauth_reader", return_value=object()), \
+                 patch.object(sync, "discover", return_value=candidates), \
+                 patch.object(sync, "fetch_material", side_effect=fetch), patch("builtins.print"):
+                for expected in (1, 0, 0, 0, 1, 0):
+                    self.assertEqual(sync.main(["--provider", "google", "--limit", "1"]), expected)
+        self.assertEqual(fetched, ["forbidden", "unrelated", "versionless_new", "versionless_old", "forbidden", "versionless_new"])
 
     def test_dry_run_fetches_document_and_never_writes_to_notes_desk(self):
         with patch("scripts.google_meet_sync.google_oauth_reader", return_value=object()), \

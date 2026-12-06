@@ -248,6 +248,7 @@
   .rec-dot { font-size: 11px; color: var(--accent); font-weight: 700; }
 
   .viewbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  #splitBtn[hidden] { display: none; }
 
   /* Buttons */
   .btn {
@@ -310,10 +311,10 @@
   /* Workspace Body: Split Pane + Editorial Paper + Floating TOC */
   .workspace-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
   .split-source {
-    width: 0; overflow: hidden; border-right: 0 solid var(--rule);
+    width: 0; overflow: hidden; visibility: hidden; border-right: 0 solid var(--rule);
     background: #FAF9F6; transition: width 180ms var(--ease); display: flex; flex-direction: column;
   }
-  .workspace-body.split .split-source { width: 44%; min-width: 0; border-right-width: 1px; }
+  .workspace-body.split .split-source { width: 44%; min-width: 0; visibility: visible; border-right-width: 1px; }
   .split-header {
     padding: 8px 16px; border-bottom: 1px solid var(--rule);
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -339,7 +340,6 @@
 
   /* Editorial Document Header inside Reader Paper */
   .doc-header { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
-  .doc-mobile-levels { display: none; }
   .doc-headline {
     width: 100%; border: 1px solid transparent; background: transparent; padding: 2px 4px; margin: 0 -4px;
     border-radius: 8px; font-size: clamp(1.55rem, 2.15vw, 1.98rem); font-weight: 750;
@@ -865,6 +865,12 @@
   @media (max-width: 1200px) {
     .app { --sidebar-width: 268px; }
   }
+  @media (min-width: 921px) {
+    .viewbar { column-gap: clamp(24px, 2.25vw, 34px); }
+    .view-tabs > .first-protected { margin-inline-start: 0; }
+    .view-tabs > .view-tab-control:first-child { margin-inline-start: auto; }
+    .reader-wrap { padding-block-start: 36px; }
+  }
   @media (max-width: 920px) {
     .app, .app.sidebar-collapsed, .app.zen { grid-template-columns: minmax(0, 1fr); }
     .sidebar {
@@ -903,8 +909,6 @@
     .viewbar-right { grid-row: 1; grid-column: 2; }
     .view-tabs { grid-row: 2; grid-column: 1 / -1; width: 100%; height: 33px; }
     .view-tabs:empty { display: none; }
-    #diffToggle { display: none !important; }
-    .doc-mobile-levels { display: inline-flex; margin-top: 10px; }
   }
 
   select:not([multiple]) {
@@ -989,11 +993,6 @@
           <span>접기</span>
         </button>
         <div class="view-tabs" id="viewTabs"></div>
-        <div class="seg-group" id="diffToggle" style="display:none;margin-left:8px;">
-          <button class="seg-btn" data-d="beginner" onclick="switchDifficulty('beginner')">입문</button>
-          <button class="seg-btn active" data-d="standard" onclick="switchDifficulty('standard')">표준</button>
-          <button class="seg-btn" data-d="deep" onclick="switchDifficulty('deep')">심화</button>
-        </div>
       </div>
 
       <div class="viewbar-right" id="itemControls" style="display:none">
@@ -1024,7 +1023,7 @@
                 스크립트 정제·화자 구분
               </span>
             </button>
-            <button class="tm-row" onclick="closeToolsMenu();toggleEditMode();">
+            <button class="tm-row" id="editNoteBtn" onclick="closeToolsMenu();toggleEditMode();">
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
                 노트 직접 편집
@@ -1356,7 +1355,7 @@ const CAT_NAMES = {
 };
 const MATERIAL_TYPES = {
   document: "문서", slides: "슬라이드", pdf: "PDF", text: "텍스트", video: "영상",
-  repo: "저장소", web: "웹 글", google_meet: "Google Meet", rollup: "통합 노트",
+  repo: "저장소", web: "웹 글", rollup: "통합 노트",
 };
 const DIAGRAM_TYPES = {
   auto: "자동 선택", architecture: "구성도", flowchart: "의사결정 흐름도", layers: "계층도",
@@ -1634,6 +1633,7 @@ function renderItemList() {
     const categoryLabel = it.kind === "study" ? MATERIAL_TYPES[it.source_category] || "자료" : CAT_NAMES[it.category] || it.category;
     const metaParts = [
       `<span class="cat-txt">${escapeHtml(categoryLabel)}</span>`,
+      (it.source_type === "google_meet" || it.source_category === "google_meet") ? "Google Meet" : "",
       it.series ? escapeHtml(it.series) : "",
       dt ? escapeHtml(dt) : "",
       it.duration ? escapeHtml(it.duration) : "",
@@ -1894,16 +1894,22 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
     setLibraryNav(kind);
     loadItems();
   }
+  const url = new URL(location.href);
+  if (url.searchParams.get("id") === itemId && kind === "transcript" && ["study", "materials"].includes(url.searchParams.get("nav"))) {
+    url.searchParams.delete("nav");
+    history.replaceState(null, "", url);
+  }
   updateChatScope();
   document.getElementById("itemControls").style.display = "flex";
   renderItemList();
   const meta = data.meta || {};
 
   state.activeView = defaultViewKey(data, preferredView);
-  document.getElementById("splitLabel").textContent = kind === "transcript" ? "스크립트 비교" : "원본 비교";
+  document.getElementById("splitLabel").textContent = kind === "transcript" ? "원문 비교" : "원본 비교";
+  document.getElementById("splitBtn").hidden = isGoogleMeet(data) && !viewExists(data, "refined");
 
   updateAudioView();
-  document.getElementById("refineBtn").style.display = meta.kind === "transcript" ? "flex" : "none";
+  document.getElementById("refineBtn").style.display = meta.kind === "transcript" && !isGoogleMeet(data) ? "flex" : "none";
   renderViewTabs();
   renderMainContent();
   renderSplitSource();
@@ -1921,6 +1927,10 @@ function viewBaseKey(key) { return key.split("__")[0].toLowerCase(); }
 
 function isRetiredView(key) { return viewBaseKey(key) === "legacy_summary"; }
 
+function isGoogleMeet(detail) { return detail?.meta?.source_type === "google_meet"; }
+
+function isGoogleMeetSourceView(detail, key) { return isGoogleMeet(detail) && ["brief", "refined"].includes(key); }
+
 function templateDefinition(key) {
   return [state.templates.transcript, state.templates.study, state.templates.custom]
     .find(group => group && Object.hasOwn(group, key))?.[key];
@@ -1929,7 +1939,7 @@ function templateDefinition(key) {
 function templateForView(key) {
   const level = key.match(/^study_guide__(beginner|deep)$/)?.[1];
   const templateKey = level ? "study_guide" : key;
-  if (isRetiredView(key) || ["raw", "refined"].includes(viewBaseKey(key))) return null;
+  if (isRetiredView(key) || isGoogleMeetSourceView(state.detail, key) || ["raw", "refined"].includes(viewBaseKey(key))) return null;
   if (!templateDefinition(templateKey)) return null;
   return { template_key: templateKey, difficulty: level || "standard" };
 }
@@ -1949,6 +1959,9 @@ function viewLabel(key) {
 
 function viewExists(detail, key) {
   if (isRetiredView(key)) return false;
+  if (isGoogleMeetSourceView(detail, key)) {
+    return Boolean((key === "brief" ? detail.views?.brief : detail.refined_text)?.trim());
+  }
   if (detail.meta?.kind === "transcript") {
     if (viewBaseKey(key) === "raw") return false;
     if (key === "refined") return true;
@@ -1960,14 +1973,8 @@ function viewExists(detail, key) {
 function defaultViewKey(detail, preferred = "") {
   const { recommended_template, category } = detail.meta || {};
   return [preferred, "detailed", "brief", recommended_template, category, "study_guide", ...Object.keys(detail.views || {}), "refined"]
-    .find(key => key && viewExists(detail, key)) || "raw";
+    .find(key => key && viewExists(detail, key)) || (isGoogleMeet(detail) ? "" : "raw");
 }
-
-function viewHasStudyLevels() {
-  return state.detail?.meta?.kind === "study" || /^study_guide(?:__(?:beginner|deep))?$/.test(state.activeView);
-}
-
-function activeStudyLevel() { return state.activeView.match(/^study_guide__(beginner|deep)$/)?.[1] || "standard"; }
 
 function canDeleteView(key) {
   const detail = state.detail;
@@ -2006,9 +2013,7 @@ function renderViewTabs() {
   box.scrollLeft = previousScroll;
   if (previousKey) focusViewTab(previousKey, Boolean(previousFocus.dataset.viewMore));
 
-  document.getElementById("diffToggle").style.display = viewHasStudyLevels() ? "inline-flex" : "none";
-  const curDiff = activeStudyLevel();
-  document.querySelectorAll("#diffToggle .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.d === curDiff));
+  document.getElementById("editNoteBtn").hidden = !state.activeView || isGoogleMeetSourceView(d, state.activeView);
 }
 
 function selectView(k) {
@@ -2130,7 +2135,7 @@ function renderFormattedTranscript(rawText) {
 
   const hasSpeakers = turns.some(t => !!t.speaker);
   let banner = "";
-  if (!hasSpeakers && state.detail?.meta?.kind === "transcript") {
+  if (!hasSpeakers && state.detail?.meta?.kind === "transcript" && !isGoogleMeet(state.detail)) {
     banner = `
       <div class="callout callout-tip" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:0;">
         <span>화자 구분과 문단 정제를 실행하면 대화 흐름대로 더 읽기 쉽게 정리됩니다.</span>
@@ -2162,7 +2167,7 @@ function noteAssetUrl(itemId, group, filename) {
   return api(`/api/${group}/${encodeURIComponent(itemId)}/${encodeURIComponent(filename)}`);
 }
 
-function formatEditorialMarkdown(mdText, itemId = "", viewKey = "") {
+function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = true) {
   if (!window.marked || !window.DOMPurify) return `<pre>${escapeHtml(mdText)}</pre>`;
   // Handle inline math tokens cleanly outside code fences before Marked runs
   const fenceParts = mdText.split(/(```[\s\S]*?```)/g);
@@ -2196,9 +2201,11 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "") {
   html = html.split(/(<code[\s\S]*?<\/code>|<pre[\s\S]*?<\/pre>)/gi).map((seg, idx) =>
     idx % 2 === 1 ? seg : seg.replace(/\*\*([^<*\n]+?)\*\*/g, "<strong>$1</strong>")
   ).join("");
-  html = html.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
-    `<button class="ts-badge" data-timestamp="${ts}">${ts}</button>`
-  );
+  if (timeLinks) {
+    html = html.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
+      `<button class="ts-badge" data-timestamp="${ts}">${ts}</button>`
+    );
+  }
   html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
   const options = { ADD_TAGS: ["details", "summary"], ADD_ATTR: ["open"] };
   if (!itemId) return DOMPurify.sanitize(html, options);
@@ -2337,6 +2344,11 @@ function renderDocHeaderHtml(meta) {
   const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");
   const rec = (meta.recorded_at || "").slice(0, 16);
   const dur = meta.duration ? ` · ${escapeHtml(meta.duration)}` : "";
+  const meetSource = meta.source_type === "google_meet"
+    ? (/^https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]+\/edit$/.test(meta.source_ref || "")
+      ? `<a href="${escapeHtml(meta.source_ref)}" target="_blank" rel="noopener noreferrer">Google Meet 원문</a>`
+      : "<span>Google Meet</span>")
+    : "";
   return `
     <header class="doc-header">
       <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(meta.title || state.currentId || "")}</textarea>
@@ -2345,10 +2357,8 @@ function renderDocHeaderHtml(meta) {
         <select id="docCategory" class="doc-inline-select" onchange="saveItemMeta()">${catOpts}</select>
         <span>·</span>
         <input id="docSeries" class="doc-inline-input" value="${escapeHtml(meta.series || "")}" placeholder="+ 시리즈 태그" onchange="saveItemMeta()"/>
+        ${meetSource ? `<span>·</span>${meetSource}` : ""}
       </div>
-      ${!state.editMode && viewHasStudyLevels() ? `<div class="seg-group doc-mobile-levels" role="group" aria-label="교재 난이도">
-        ${["beginner", "standard", "deep"].map(level => `<button type="button" class="seg-btn ${activeStudyLevel() === level ? "active" : ""}" onclick="switchDifficulty('${level}')">${VIEW_LEVELS[level]}</button>`).join("")}
-      </div>` : ""}
     </header>`;
 }
 
@@ -2359,7 +2369,7 @@ async function renderMainContent() {
   if (!d) return;
   const meta = d.meta || {};
   const headerHtml = renderDocHeaderHtml(meta);
-  createButton.disabled = state.editMode;
+  createButton.disabled = state.editMode || !state.activeView;
 
   if (state.editMode) {
     const raw = currentMarkdownText();
@@ -2377,14 +2387,20 @@ async function renderMainContent() {
   }
 
   let bodyHtml = "";
-  if (meta.kind === "study" && state.activeView === "raw") {
+  if (!state.activeView) {
+    bodyHtml = '<p class="reader-status">아직 가져온 Google Meet 요약이나 스크립트가 없습니다.</p>';
+  } else if (meta.kind === "study" && state.activeView === "raw") {
     bodyHtml = meta.source_type === "txt"
       ? `<div style="white-space:pre-wrap">${escapeHtml(currentMarkdownText())}</div>`
       : `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText())}</div>`;
   } else if (state.activeView === "refined") {
-    bodyHtml = renderFormattedTranscript(currentMarkdownText());
+    bodyHtml = isGoogleMeet(d)
+      ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), "", "", Boolean(d.has_audio))}</div>`
+      : renderFormattedTranscript(currentMarkdownText());
   } else {
-    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, state.activeView)}</div>`;
+    const taskView = isGoogleMeetSourceView(d, state.activeView) ? "" : state.activeView;
+    const timeLinks = !isGoogleMeet(d) || Boolean(d.has_audio);
+    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, taskView, timeLinks)}</div>`;
   }
 
   let html = headerHtml + `<div class="doc-content" tabindex="0" aria-label="노트 본문" aria-haspopup="menu">${bodyHtml}</div>`;
@@ -2492,7 +2508,9 @@ function renderSplitSource() {
 
   if (d.meta?.kind === "transcript") {
     titleEl.textContent = "스크립트";
-    box.innerHTML = renderFormattedTranscript(d.refined_text);
+    box.innerHTML = isGoogleMeet(d)
+      ? `<div class="md-body">${formatEditorialMarkdown(d.refined_text || "", "", "", Boolean(d.has_audio))}</div>`
+      : renderFormattedTranscript(d.refined_text);
     return;
   }
   if (d.pages && d.pages.length) {
@@ -2577,6 +2595,7 @@ function adjustFont(delta) {
   document.documentElement.style.setProperty("--reader-size", state.fontSize + "px");
 }
 function toggleSplit() {
+  if (document.getElementById("splitBtn").hidden) return;
   const on = document.getElementById("workspaceBody").classList.toggle("split");
   document.getElementById("splitBtn").classList.toggle("active-toggle", on);
 }
@@ -2744,6 +2763,7 @@ window.addEventListener("beforeunload", event => {
 });
 
 function toggleEditMode() {
+  if (!state.activeView || isGoogleMeetSourceView(state.detail, state.activeView)) return;
   if (state.editMode && !confirmLeaveInlineEdit()) return;
   if (!state.editMode && pendingViewChanges.has(viewChangeKey(state.currentId, state.activeView))) {
     return toast("현재 보기를 갱신 중입니다.");
@@ -2779,17 +2799,6 @@ async function saveInlineEdit() {
   }
 }
 
-function switchDifficulty(diff) {
-  if (!state.currentId || !Object.hasOwn(VIEW_LEVELS, diff)) return;
-  const targetKey = diff === "standard" ? "study_guide" : `study_guide__${diff}`;
-  if (viewExists(state.detail, targetKey)) return selectView(targetKey);
-  if (state.editMode) return toast("편집을 마친 뒤 보기를 생성하세요.");
-  const payload = templateForView(targetKey);
-  if (!payload) return toast("교재 템플릿을 찾을 수 없습니다.");
-  runViewChange({itemId: state.currentId, viewKey: targetKey, payload, kind: "generate"})
-    .catch(error => toast(error.message, 6000));
-}
-
 function openGenerationPicker(dialogId) {
   if (!state.detail || !state.currentId) return null;
   const dialog = document.getElementById(dialogId);
@@ -2814,7 +2823,7 @@ function templateOptions() {
   const recommended = state.detail.meta.recommended_template || (isStudy ? "study_guide" : state.detail.meta.category);
   const keys = new Set([...sameKind, ...Object.keys(isStudy ? transcript || {} : study || {}), ...Object.keys(custom || {})]);
   return [...keys]
-    .filter(key => !isRetiredView(key) && !["raw", "refined"].includes(viewBaseKey(key)))
+    .filter(key => !isRetiredView(key) && !isGoogleMeetSourceView(state.detail, key) && !["raw", "refined"].includes(viewBaseKey(key)))
     .map(key => ({
       key, definition: templateDefinition(key), recommended: key === recommended,
       levels: key === "study_guide" ? Object.keys(VIEW_LEVELS).filter(level => Object.hasOwn(views, templateTargetKey(key, level))) : [],
@@ -3188,7 +3197,7 @@ async function runViewChange(action, accepted = () => {}) {
 }
 
 function refineTranscript() {
-  if (!state.currentId || state.editMode) return;
+  if (!state.currentId || state.editMode || isGoogleMeet(state.detail)) return;
   runViewChange({ itemId: state.currentId, viewKey: "refined", kind: "refine" })
     .catch(error => toast(error.message, 6000));
 }
@@ -3572,7 +3581,6 @@ function prepareWorkspaceMode(modeTitle) {
   }
   document.getElementById("workspaceBody").classList.remove("split");
   document.getElementById("splitBtn").classList.remove("active-toggle");
-  document.getElementById("diffToggle").style.display = "none";
   document.getElementById("itemControls").style.display = "none";
   document.getElementById("viewTabs").innerHTML = modeTitle ? `<span class="vtab active">${escapeHtml(modeTitle)}</span>` : "";
 }

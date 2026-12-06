@@ -591,7 +591,10 @@ class NotesHandler(BaseHTTPRequestHandler):
                 meta = ne.load_meta(item_id)
                 for k in ("title", "category", "series"):
                     if k in body and body[k] is not None:
-                        meta[k] = str(body[k]).strip()
+                        value = str(body[k]).strip()
+                        if k == "category" and value != meta.get("category"):
+                            meta["category_source"] = "manual"
+                        meta[k] = value
                 ne.save_meta(item_id, meta)
                 ne.index_item(item_id)
                 return self.send_json(200, {"ok": True, "meta": meta})
@@ -627,6 +630,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                     view_key = ne.generation_view_key(template_key, difficulty)
                 except ValueError as e:
                     return self.send_json(400, {"ok": False, "error": str(e)})
+                if ne.google_meet_managed_view(ne.load_meta(item_id), view_key):
+                    return self.send_json(409, {"ok": False, "error": "Google Meet가 제공한 요약은 Google 문서에서 동기화됩니다."})
                 if not ne.get_template_def(template_key):
                     return self.send_json(400, {"ok": False, "error": "템플릿을 찾을 수 없습니다."})
                 payload = {
@@ -642,6 +647,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "refine":
+                if ne.google_meet_managed_view(ne.load_meta(item_id), "refined"):
+                    return self.send_json(409, {"ok": False, "error": "Google Meet가 제공한 스크립트를 사용합니다."})
                 jid = start_job("refine", lambda: _call_engine(ne.re_refine_item, item_id))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 

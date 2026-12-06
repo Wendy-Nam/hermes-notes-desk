@@ -565,10 +565,11 @@ def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
     cat = str(meta.get("category") or "")
     rec = str(meta.get("recorded_at") or meta.get("updated_at") or "")[:10] or datetime.now(KST).strftime("%Y-%m-%d")
     snippets: list[str] = [f"제목: {title} | 분류: {cat} | 날짜: {rec}"]
-    summary = _existing_view(d, (cat, "study_guide", "detailed", "executive"))
+    google_meet = _is_google_meet(meta)
+    summary = _existing_view(d, ("brief",) if google_meet else (cat, "study_guide", "detailed", "executive"))
     if summary:
         snippets.append("[요약 노트]\n" + summary.read_text(encoding="utf-8", errors="ignore")[:3500])
-    for fn in ("refined.md", "raw.txt"):
+    for fn in (("refined.md",) if google_meet else ("refined.md", "raw.txt")):
         tp = d / fn
         if tp.is_file() and tp.stat().st_size > 20:
             snippets.append("[전사·원문 발췌]\n" + tp.read_text(encoding="utf-8", errors="ignore")[:4500])
@@ -1060,6 +1061,14 @@ def _legacy_summary_view(view_key: str) -> bool:
     return view_key.casefold().split("__", 1)[0] == "legacy_summary"
 
 
+def _is_google_meet(meta: dict[str, Any]) -> bool:
+    return meta.get("source_type") == "google_meet"
+
+
+def google_meet_managed_view(meta: dict[str, Any], view_key: str) -> bool:
+    return _is_google_meet(meta) and view_key.casefold().split("__", 1)[0] in {"raw", "refined", "brief"}
+
+
 def _visible_view_files(directory: Path) -> list[Path]:
     return sorted(path for path in (directory / "views").glob("*.md") if not _legacy_summary_view(path.stem))
 
@@ -1200,8 +1209,8 @@ def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str
         qa_p = d / "qa.json"
         qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
 
-        raw_txt = (d / "raw.txt").read_text(encoding="utf-8", errors="ignore") if (d / "raw.txt").is_file() else ""
         ref_txt = (d / "refined.md").read_text(encoding="utf-8", errors="ignore") if (d / "refined.md").is_file() else ""
+        raw_txt = "" if _is_google_meet(meta) else _read_transcript(d / "raw.txt")
         views_txt = "\n\n".join(path.read_text(encoding="utf-8", errors="ignore") for path in view_files)
         qa_txt = "\n".join(f"{q.get('question','')} {q.get('answer','')}" for q in qas)
 
@@ -1527,6 +1536,8 @@ def sync_index() -> dict[str, int]:
                 continue
             raw_md = md_path.read_text(encoding="utf-8", errors="ignore")
             fm, body = _parse_frontmatter(raw_md)
+            if _is_google_meet(fm):
+                continue
             item_id = _make_plaud_item_id(fm, md_path)
             if _item_deleted(conn, item_id):
                 skipped += 1
@@ -1585,6 +1596,57 @@ def sync_index() -> dict[str, int]:
                 continue
             d = item_dir(item_id)
             meta = load_meta(item_id)
+            if _is_google_meet(fm) or _is_google_meet(meta):
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    meta = load_meta(item_id)
+                    if _item_deleted(conn, item_id) or "transcript" not in (fm.get("kind"), meta.get("kind")):
+                        # Older Google archives are migrated by their source importer.
+                        skipped += 1
+                        continue
+                    old_path = Path(meta["md_path"]) if meta.get("md_path") else None
+                    if old_path and old_path.is_file() and old_path.resolve() != md_path.resolve():
+                        skipped += 1
+                        continue
+                    if meta.get("source_ref") and fm.get("source_ref") and meta["source_ref"] != fm["source_ref"]:
+                        skipped += 1
+                        continue
+                    previously_transcript = meta.get("kind") == "transcript"
+                    title = meta.get("title") or fm.get("title") or md_path.stem
+                    category = meta.get("category") if previously_transcript else fm.get("category")
+                    script_path = d / "refined.md"
+                    brief_path = d / "views" / "brief.md"
+                    raw_path = d / "raw.txt"
+                    if fm.get("kind") == "transcript" and not all(path.is_file() for path in (script_path, brief_path, raw_path)):
+                        from scripts.google_meet_sync import split_archived_material
+
+                        # The parser requires source headings and never treats the entire archive as a script.
+                        brief, script = split_archived_material(body)
+                        for path, content in ((brief_path, brief), (script_path, script), (raw_path, script)):
+                            if content and not path.exists() and not path.is_symlink():
+                                _write_note_file(path, content.encode("utf-8"), mode=0o600)
+                    meta.update({
+                        "kind": "transcript",
+                        "category": category if category in CATEGORY_LABELS and category != "study" else (
+                            "sales" if _explicit_customer_sales_title(title) else "meeting"
+                        ),
+                        "title": title,
+                        "orig_title": meta.get("orig_title") or fm.get("title") or title,
+                        "recorded_at": meta.get("recorded_at") or fm.get("created") or "",
+                        "source_ref": meta.get("source_ref") or fm.get("source_ref") or "",
+                        "source_type": "google_meet",
+                        "chars": len(_read_transcript(script_path)),
+                        "md_path": str(md_path),
+                        "series": meta.get("series") or fm.get("series") or "",
+                    })
+                    save_meta(item_id, meta)
+                    index_item(item_id, conn=conn)
+                    if previously_transcript:
+                        conn.execute("DELETE FROM rag_chunks WHERE item_id = ? AND source_kind = 'source'", (item_id,))
+                    else:
+                        conn.execute("DELETE FROM rag_chunks WHERE item_id = ?", (item_id,))
+                imported += 1
+                continue
             raw_file = d / "raw.txt"
             if body.strip() and not raw_file.is_file():
                 raw_file.write_text(body.strip(), encoding="utf-8")
@@ -1890,13 +1952,15 @@ def refine_transcript_text(
 def re_refine_item(item_id: str) -> dict[str, Any]:
     """Re-run glossary & speaker-diarized transcript refinement on an existing item."""
     d = item_dir(item_id)
+    meta = load_meta(item_id)
+    if _is_google_meet(meta):
+        raise ValueError("Google Meet가 제공한 스크립트를 사용합니다.")
     raw_p = d / "raw.txt"
     if not raw_p.is_file():
         raise FileNotFoundError(f"raw.txt missing for {item_id}")
     raw_txt = raw_p.read_text(encoding="utf-8", errors="ignore")
     seg_p = d / "segments.json"
     segs = json.loads(seg_p.read_text(encoding="utf-8")) if seg_p.is_file() else None
-    meta = load_meta(item_id)
     refined = refine_transcript_text(
         raw_txt,
         segments=segs,
@@ -1968,6 +2032,8 @@ def _related_series_context(item_id: str, meta: dict[str, Any]) -> str:
 
 
 def _sync_obsidian_note(item_id: str, meta: dict[str, Any], primary_md: str, qas: list[dict[str, Any]]) -> None:
+    if _is_google_meet(meta):
+        return
     md_path_str = meta.get("md_path")
     if not md_path_str:
         return
@@ -2068,6 +2134,9 @@ def generate_view(
         return {"ok": True, "item_id": item_id, "view_key": view_key, "skipped": True}
     d = item_dir(item_id)
     meta = load_meta(item_id)
+    from_google = _is_google_meet(meta)
+    if google_meet_managed_view(meta, view_key):
+        raise ValueError("Google Meet가 제공한 요약과 스크립트는 원본에서 동기화됩니다.")
     tpl = get_template_def(template_key)
     if not tpl:
         raise ValueError(f"Unknown template: {template_key}")
@@ -2076,7 +2145,13 @@ def generate_view(
     ref_p = d / "refined.md"
     seg_p = d / "segments.json"
     source_text = ""
-    if ref_p.is_file() and ref_p.stat().st_size > 20:
+    summary_only = False
+    if from_google:
+        source_text = _read_transcript(ref_p)
+        if not source_text.strip():
+            source_text = _read_transcript(d / "views" / "brief.md")
+            summary_only = bool(source_text.strip())
+    elif ref_p.is_file() and ref_p.stat().st_size > 20:
         source_text = ref_p.read_text(encoding="utf-8", errors="ignore")
     elif raw_p.is_file():
         raw_txt = raw_p.read_text(encoding="utf-8", errors="ignore")
@@ -2090,6 +2165,8 @@ def generate_view(
             source_text = raw_txt
 
     if not source_text.strip():
+        if from_google:
+            raise ValueError("동기화된 Google Meet 요약이나 스크립트가 없습니다.")
         raise ValueError("Source text is empty for item " + item_id)
 
     prepared = _map_reduce_prepare(source_text, f"{tpl['name']}: {tpl.get('description','')}")
@@ -2124,6 +2201,8 @@ def generate_view(
             "[[VISUAL: image | 한국어로 구체적인 초점]] 표시를 최대 하나 넣어라. "
             "유익한 시각 자료가 없으면 표시를 생략하고 본문은 그림 없이도 이해되게 완성해라."
         )
+    if summary_only:
+        sys_msg += "\n이 자료는 Google Meet가 제공한 요약이다. 발화, 스크립트, 참석자, 시각 또는 근거를 새로 만들어내지 마라."
     user_msg = f"제목: {meta.get('title','')}\n일시: {meta.get('recorded_at','')}\n"
     if series_ctx:
         user_msg += f"\n<previous_series_context>\n{series_ctx}\n</previous_series_context>\n"
@@ -2219,6 +2298,8 @@ def process_plaud_note(
     ensure_dirs()
     note_p = Path(note_path)
     fm, _ = _parse_frontmatter(note_p.read_text(encoding="utf-8", errors="ignore")) if note_p.is_file() else ({}, "")
+    if _is_google_meet(fm):
+        raise ValueError("Google Meet 자료는 Google Meet 동기화에서 가져올 수 있습니다.")
     plaud_id = str(meta_raw.get("id") or fm.get("plaud_id") or "")
     item_id = _make_plaud_item_id({"plaud_id": plaud_id}, note_p)
     d = item_dir(item_id)
@@ -2344,7 +2425,8 @@ def _seed_brief_from_detail(item_id: str) -> bool:
     brief = directory / "views" / "brief.md"
     with closing(get_db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        if _item_deleted(conn, item_id) or brief.is_symlink() or _read_transcript(brief).strip():
+        if (_item_deleted(conn, item_id) or _is_google_meet(load_meta(item_id))
+                or brief.is_symlink() or _read_transcript(brief).strip()):
             return False
         detailed = _existing_view(directory, ("detailed",))
         if detailed is None:
@@ -2398,6 +2480,9 @@ def backfill_notes(limit: int = 10, min_chars: int = 1, force: bool = False) -> 
         item_id = row["id"]
         directory = item_dir(item_id)
         meta = load_meta(item_id)
+        if _is_google_meet(meta):
+            skipped += 1
+            continue
         raw_path = directory / "raw.txt"
         raw = _read_transcript(raw_path)
         recover_raw = not raw.strip()
@@ -2480,6 +2565,8 @@ def reprocess_existing_file(md_path: str | Path, *, force_model: str | None = No
         raise FileNotFoundError(str(p))
     raw_md = p.read_text(encoding="utf-8", errors="ignore")
     fm, body = _parse_frontmatter(raw_md)
+    if _is_google_meet(fm):
+        raise ValueError("Google Meet 자료는 Google Meet 동기화에서 가져올 수 있습니다.")
     _, trans_part = _extract_sections_from_plaud_md(body)
     item_id = _make_plaud_item_id(fm, p)
     segs = _load_plaud_segments(item_dir(item_id))
@@ -2507,7 +2594,7 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None) 
     for i, r in enumerate(rows, 1):
         d = item_dir(r["id"])
         txt = ""
-        summary = _existing_view(d, (r["category"], "detailed", "study_guide"))
+        summary = _existing_view(d, (r["category"], "detailed", "study_guide", "brief"))
         if summary:
             txt = summary.read_text(encoding="utf-8", errors="ignore")
         if not txt and (d / "refined.md").is_file():
@@ -2615,9 +2702,9 @@ def _view_visual_prefix(view_key: str) -> str:
     return "view_" + hashlib.sha256(view_key.encode()).hexdigest()[:12] + "_"
 
 
-def _visual_context(directory: Path, view_key: str | None, limit: int) -> str:
+def _visual_context(directory: Path, view_key: str | None, limit: int, *, google_meet: bool = False) -> str:
     if view_key == "raw":
-        selected = directory / "raw.txt"
+        selected = directory / ("refined.md" if google_meet else "raw.txt")
     elif view_key == "refined":
         selected = directory / "refined.md"
     elif view_key:
@@ -2627,7 +2714,8 @@ def _visual_context(directory: Path, view_key: str | None, limit: int) -> str:
         if selected is None:
             selected = next(iter(_visible_view_files(directory)), None)
         if selected is None or not _read_transcript(selected).strip():
-            selected = next((path for path in (directory / "refined.md", directory / "raw.txt") if _read_transcript(path).strip()), None)
+            candidates = ("refined.md",) if google_meet else ("refined.md", "raw.txt")
+            selected = next((directory / name for name in candidates if _read_transcript(directory / name).strip()), None)
     text = _read_transcript(selected) if selected else ""
     if not text.strip():
         raise ValueError("선택한 보기의 본문을 찾을 수 없습니다.")
@@ -2667,7 +2755,7 @@ def generate_diagram(
 ) -> dict[str, Any]:
     d = item_dir(item_id)
     meta = load_meta(item_id)
-    src = _content[:16000] if _content else _visual_context(d, view_key, 16000)
+    src = _content[:16000] if _content else _visual_context(d, view_key, 16000, google_meet=_is_google_meet(meta))
 
     import diagram_design
 
@@ -2841,7 +2929,7 @@ def generate_visual_image(
 ) -> dict[str, Any]:
     directory = item_dir(item_id)
     meta = load_meta(item_id)
-    source = _content[:6000] if _content else _visual_context(directory, view_key, 6000)
+    source = _content[:6000] if _content else _visual_context(directory, view_key, 6000, google_meet=_is_google_meet(meta))
     purpose = "a grounded visual metaphor" if mode == "analogy" else "a clean conceptual illustration"
     ask = (
         f"Write a concise English image prompt for {purpose}. Use only the topic and facts from the note below. "
@@ -2871,19 +2959,25 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
 
     directory = item_dir(item_id)
     meta = load_meta(item_id)
+    google_meet = _is_google_meet(meta)
     if view_key and (not _valid_view_key(view_key) or _legacy_summary_view(view_key)):
         raise ValueError("PDF로 내보낼 보기 이름이 올바르지 않습니다.")
-    summary = _existing_view(directory, (view_key,) if view_key else ("detailed", "study_guide", meta.get("category"), "executive"))
+    summary = _existing_view(directory, (view_key,) if view_key else ("detailed", "study_guide", meta.get("category"), "executive", "brief"))
     chosen_key = view_key or (summary.stem if summary else None)
     source = {
-        "raw": directory / "raw.txt",
+        "raw": directory / ("refined.md" if google_meet else "raw.txt"),
         "refined": directory / "refined.md",
     }.get(chosen_key, summary)
     if not source or not source.is_file():
-        source = next((path for path in (directory / "refined.md", directory / "raw.txt") if path.is_file()), None)
-    if not source or not source.resolve().is_relative_to(directory.resolve()):
+        if google_meet:
+            source = directory / "refined.md" if view_key is None else None
+        else:
+            source = next((path for path in (directory / "refined.md", directory / "raw.txt") if path.is_file()), None)
+    if not source or not source.is_file() or not source.resolve().is_relative_to(directory.resolve()):
         raise ValueError("PDF로 내보낼 노트 본문이 없습니다.")
     markdown = source.read_text(encoding="utf-8", errors="replace")
+    if google_meet and not markdown.strip():
+        raise ValueError("PDF로 내보낼 Google Meet 본문이 없습니다.")
 
     qa_path = directory / "qa.json"
     questions = json.loads(qa_path.read_text(encoding="utf-8")) if qa_path.is_file() else []
@@ -2926,12 +3020,12 @@ def ask_tutor(
     persona = load_persona()
 
     context_chunks: list[str] = []
-    summary = _existing_view(d, (meta.get("category"), "study_guide", "detailed"))
+    summary = _existing_view(d, ("brief",) if _is_google_meet(meta) else (meta.get("category"), "study_guide", "detailed"))
     if summary:
         context_chunks.append(f"## [노트 요약 ({summary.name})]\n" + summary.read_text(encoding="utf-8", errors="ignore")[:10000])
     if (d / "refined.md").is_file():
         context_chunks.append("## [정제 원문]\n" + (d / "refined.md").read_text(encoding="utf-8", errors="ignore")[:14000])
-    elif (d / "raw.txt").is_file():
+    elif not _is_google_meet(meta) and (d / "raw.txt").is_file():
         context_chunks.append("## [원문]\n" + (d / "raw.txt").read_text(encoding="utf-8", errors="ignore")[:14000])
 
     mode_guide = {
@@ -3016,6 +3110,8 @@ def save_view_edit(item_id: str, view_key: str, new_content: str) -> dict[str, A
         raise ValueError("Invalid view_key")
     if _legacy_summary_view(safe_key):
         return {"ok": False, "error": "기존 요약은 편집할 수 없습니다."}
+    if google_meet_managed_view(meta, safe_key):
+        return {"ok": False, "error": "Google Meet가 제공한 요약과 스크립트는 Google 문서에서 관리합니다."}
     content = new_content.rstrip() + "\n"
     result = {"ok": True, "item_id": item_id, "view_key": safe_key, "chars": len(content)}
     if safe_key == "raw":
@@ -3216,7 +3312,8 @@ def _chunk_document_for_rag(item_id: str) -> list[dict[str, Any]]:
                 "content_hash": chash,
             })
 
-    summary = _existing_view(d, (cat, "study_guide", "detailed", "executive"))
+    google_meet = _is_google_meet(meta)
+    summary = _existing_view(d, ("brief",) if google_meet else (cat, "study_guide", "detailed", "executive"))
     if summary:
         _add_source(f"view:{summary.stem}", summary.read_text(encoding="utf-8", errors="ignore"))
 
@@ -3224,7 +3321,7 @@ def _chunk_document_for_rag(item_id: str) -> list[dict[str, Any]]:
     raw_p = d / "raw.txt"
     if ref_p.is_file() and ref_p.stat().st_size > 40:
         _add_source("transcript", ref_p.read_text(encoding="utf-8", errors="ignore"))
-    elif raw_p.is_file() and raw_p.stat().st_size > 40:
+    elif not google_meet and raw_p.is_file() and raw_p.stat().st_size > 40:
         _add_source("source", raw_p.read_text(encoding="utf-8", errors="ignore"))
 
     qa_p = d / "qa.json"
@@ -3868,8 +3965,8 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
         except FileNotFoundError:
             continue
     meta["views"] = list(views_content)
-    raw_txt = (d / "raw.txt").read_text(encoding="utf-8", errors="ignore") if (d / "raw.txt").is_file() else ""
     refined_txt = (d / "refined.md").read_text(encoding="utf-8", errors="ignore") if (d / "refined.md").is_file() else ""
+    raw_txt = refined_txt if _is_google_meet(meta) else _read_transcript(d / "raw.txt")
     segs = json.loads((d / "segments.json").read_text(encoding="utf-8")) if (d / "segments.json").is_file() else []
     qas = json.loads((d / "qa.json").read_text(encoding="utf-8")) if (d / "qa.json").is_file() else []
     pages = sorted(p.name for p in (d / "pages").glob("*.png"))
@@ -3925,11 +4022,14 @@ def list_actions() -> list[dict[str, Any]]:
     actions = []
     for row in rows:
         directory = ITEMS_DIR / row["id"]
+        meta = load_meta(row["id"])
         sources = [(p.stem, p) for p in _visible_view_files(directory)]
-        if row["kind"] == "study" and (directory / "raw.txt").is_file():
+        if row["kind"] == "study" and not _is_google_meet(meta) and (directory / "raw.txt").is_file():
             sources.insert(0, ("raw", directory / "raw.txt"))
         seen = set()
         for view_key, path in sources:
+            if google_meet_managed_view(meta, view_key):
+                continue
             try:
                 content = path.read_text(encoding="utf-8", errors="replace")
             except FileNotFoundError:
@@ -3975,6 +4075,8 @@ def _change_action(item_id: str, view_key: str, text: str, *, saved=None, done=N
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT kind FROM items WHERE id = ?", (item_id,)).fetchone()
         if row is None or _legacy_summary_view(view_key) or not re.fullmatch(r"[\w-][\w.-]{0,119}", view_key):
+            return False
+        if google_meet_managed_view(load_meta(item_id), view_key):
             return False
         directory = ITEMS_DIR / item_id
         raw = view_key == "raw" and row["kind"] == "study"

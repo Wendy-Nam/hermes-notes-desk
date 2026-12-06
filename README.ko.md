@@ -144,7 +144,7 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 
 ### Google Meet 회의록과 전사록 자동 수집
 
-Google Workspace 또는 Hermes의 Composio MCP에 읽기 권한이 있으면 Gemini 회의록과 전사록를 **자료**에 저장할 수 있습니다. Google 문서의 탭과 하위 탭을 함께 읽고 같은 파일이 바뀌면 갱신합니다. Meet 기록을 조회할 수 없는 계정은 Drive의 Meet 녹화 폴더에서 접근 가능한 자료를 찾습니다. Google에서 아직 생성하지 않은 전사록는 회의록으로 추정해 만들지 않습니다.
+Google Workspace 또는 Hermes의 Composio MCP에 읽기 권한이 있으면 Gemini 회의록과 전사록을 **전사**에서 볼 수 있습니다. 가져온 회의록 요약은 **요약**, 전사록은 **스크립트** 탭에 표시됩니다. **Google Meet 원문**을 누르면 Google 문서가 열립니다. 같은 문서의 탭과 하위 탭도 함께 읽으며, 문서가 바뀌면 갱신합니다. Meet 기록을 조회할 수 없는 계정은 Drive의 Meet 녹화 폴더에서 접근 가능한 자료를 찾습니다.
 
 Hermes 컨테이너 **안에서** 다음을 실행하세요. 먼저 `--check`로 연결을 확인하고, 명령을 한 번 실행해 실제로 가져옵니다. 계정당 예약 작업은 한 번만 등록하세요.
 
@@ -156,6 +156,8 @@ python3 "$app/scripts/google_meet_sync.py"
 install -m 755 "$app/scripts/hermes_job.py" "$profile/scripts/google_meet_sync.py"
 hermes cron create '*/30 * * * *' --name 'Notes Desk Google Meet' --script google_meet_sync.py --no-agent --deliver local
 ```
+
+이전 버전에서 Meet 기록이 **자료**에 들어갔다면, 업데이트 후 앱 디렉터리에서 `python3 scripts/google_meet_sync.py --migrate-existing`을 실행하세요. 보관된 문서에서 회의록과 스크립트를 구분할 수 있는 기록을 기존 링크 그대로 **전사**로 옮깁니다. 결과에 `requires_remote`가 있으면 해당 회의 날짜를 포함하도록 `--days`를 지정해 다시 동기화하세요.
 
 기본 조회 기간은 최근 14일입니다. 처음에 더 오래된 자료까지 가져오려면 `--days 90`을 사용하세요. `--dry-run`은 본문을 읽어 자료 유형과 수량만 확인합니다. Google OAuth 토큰·클라이언트 파일이 기본 위치와 다르면 `NOTES_DESK_GOOGLE_TOKEN_FILE`, `NOTES_DESK_GOOGLE_CLIENT_FILE`을 지정하세요. 연결을 고정하려면 `--provider google` 또는 `--provider composio`를 사용합니다. [Google Meet 자료 안내](https://developers.google.com/workspace/meet/api/guides/artifacts)
 

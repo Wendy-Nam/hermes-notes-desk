@@ -114,7 +114,7 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
   - Semantic passage lookup + grounded cross-note synthesis with `[1]`, `[2]` citations linking directly to source notes and `[MM:SS]` audio offsets
 - **Editorial Multi-View Templates (`templates.yaml` v3)**
   - **Transcripts**: `detailed`, `brief`, `timeline` (clickable segment timestamps), `lecture` (super-detailed with analogies, glossary & collapsible quizzes), `coaching_in` (strictly separates career vs sales topics + Before/After scripts), `tutoring_out` (class log with student blockers and next lesson), `sales`, `meeting`
-  - **Study Materials**: `study_guide` (3-level difficulty toggle: Beginner / Standard / Deep), `paper_report` (research question, evidence, limitations), `executive`, `action_plan`, `lecture_outline`, `comparison`, `recall_cards`
+  - **Study Materials**: `study_guide` (template picker with Beginner, Standard, and Deep levels), `paper_report` (research question, evidence, limitations), `executive`, `action_plan`, `lecture_outline`, `comparison`, `recall_cards`
   - **Custom Template Builder** in the web UI (section-by-section prompt builder)
 - **Universal Document & Media Ingestor (`doc_ingest.py`)**
   - PDF (hybrid text + `pdftoppm` + Vision diagram/table explanation), PPTX, DOCX, Markdown, YouTube (`yt-dlp` subtitles or Whisper fallback), GitHub repositories (`.ipynb` + key source files), and web articles
@@ -133,7 +133,7 @@ To remove a note, open its list menu (or right-click it), select **삭제**, and
 
 ### Collect Google Meet documents
 
-A connected Google Workspace account or Hermes Composio MCP can import Gemini notes and available transcripts into **자료**. The importer reads nested Google Docs tabs and updates changed files by document ID. With Drive access only, it searches accessible Meet recording folders. In the Hermes container, use the following commands. Register the schedule once per account.
+A connected Google Workspace account or Hermes Composio MCP can import Gemini notes and available transcripts into **전사**. Notes Desk shows an imported summary under **요약** and an imported transcript under **스크립트**. Open **Google Meet 원문** to see the Google document. The importer reads nested Google Docs tabs and updates changed files by document ID. With Drive access only, it searches accessible Meet recording folders. In the Hermes container, use the following commands. Register the schedule once per account.
 
 ```bash
 profile=${HERMES_HOME:-/opt/data}
@@ -143,6 +143,8 @@ python3 "$app/scripts/google_meet_sync.py"
 install -m 755 "$app/scripts/hermes_job.py" "$profile/scripts/google_meet_sync.py"
 hermes cron create '*/30 * * * *' --name 'Notes Desk Google Meet' --script google_meet_sync.py --no-agent --deliver local
 ```
+
+If an earlier release imported Meet recordings into the materials library, run `python3 scripts/google_meet_sync.py --migrate-existing` from the updated app directory. The command restores separate summary and script tabs from recognizable sections of the saved document, keeping each recording’s link. If the result reports `requires_remote`, run the sync with a `--days` window covering those meetings.
 
 Use `--days 90` for a first import beyond the default 14-day window. Use `--dry-run` to check available document types without saving. Set `NOTES_DESK_GOOGLE_TOKEN_FILE` and `NOTES_DESK_GOOGLE_CLIENT_FILE` for nondefault OAuth file paths. Select an explicit connection with `--provider google` or `--provider composio`. Transcript availability depends on what Google generated and shared. [Google Meet artifacts](https://developers.google.com/workspace/meet/api/guides/artifacts)
 

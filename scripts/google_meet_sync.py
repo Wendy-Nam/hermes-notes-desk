@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect already-generated Google Meet documents as Notes Desk materials."""
+"""Collect already-generated Google Meet summaries and scripts in Notes Desk."""
 
 from __future__ import annotations
 
@@ -31,8 +31,12 @@ GOOGLE_SHORTCUT = "application/vnd.google-apps.shortcut"
 FOLDER_QUERY = "(name = 'Google Meet' or name = 'Meet Recordings' or name = 'Legacy Meet Recordings')"
 DOCUMENT_ID = re.compile(r"[A-Za-z0-9_-]{1,200}\Z")
 CONFERENCE_NAME = re.compile(r"conferenceRecords/[A-Za-z0-9_-]{1,200}\Z")
-TRANSCRIPT_LABEL = re.compile(r"transcripts?|transcripci[oó]n|transcri[çc][aã]o|전사|녹취|文字起こし|转录|轉錄", re.I)
+TRANSCRIPT_LABEL = re.compile(r"transcripts?|transcripci[oó]n|transcri[çc][aã]o|스크립트|전사|녹취|文字起こし|转录|轉錄", re.I)
 SUMMARY_LABEL = re.compile(r"gemini|제미나이|\bnotes?\b|\bsummary\b|요약|회의록|회의\s*(?:노트|메모)|會議記錄|会議メモ", re.I)
+SCRIPT_SECTION = re.compile(r"(?:스크립트|원본\s*스크립트|회의\s*스크립트|전사(?:록|본)?|녹취(?:록|본)?|(?:meeting\s+)?(?:transcripts?|script)|transcripci[oó]n|transcri[çc][aã]o|文字起こし|转录|轉錄)", re.I)
+SUMMARY_SECTION = re.compile(r"(?:회의록|회의\s*(?:메모|노트|요약)|요약|(?:meeting\s+)?notes?|summary|notes?\s+by\s+gemini|gemini\s+notes?|제미나이\s*회의록|會議記錄|会議メモ)", re.I)
+HEADINGS = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$", re.M)
+PROJECTION_VERSION = 1
 
 
 class SyncError(Exception):
@@ -308,6 +312,44 @@ class Material:
     title: str
     text: str
     kinds: tuple[str, ...]
+    brief: str = ""
+    script: str = ""
+
+
+def section_kind(label):
+    label = re.sub(r"^[^\w]+|[*_`]+", "", label).strip()
+    if SCRIPT_SECTION.fullmatch(label):
+        return "transcript"
+    if SUMMARY_SECTION.fullmatch(label):
+        return "summary"
+    return ""
+
+
+def split_archived_material(text, kind_hint=""):
+    """Find real section boundaries. Child headings such as time markers stay intact."""
+    boundaries = []
+    for heading in HEADINGS.finditer(text):
+        role = section_kind(heading[2])
+        if not role:
+            continue
+        if boundaries and (boundaries[-1][0] == role or (
+            boundaries[-1][0] == "transcript" and len(heading[1]) > len(boundaries[-1][1][1])
+        )):
+            continue
+        boundaries.append((role, heading))
+    sections = {"summary": [], "transcript": []}
+    for idx, (role, heading) in enumerate(boundaries):
+        end = boundaries[idx + 1][1].start() if idx + 1 < len(boundaries) else len(text)
+        content = text[heading.end():end].strip()
+        if not content:
+            continue
+        # Meet sometimes generates an empty tab with an availability explanation.
+        if role == "transcript" and re.search(r"(?i)^(?:스크립트가 생성되지 않았습니다|전사록이 없습니다|transcript (?:is unavailable|was not generated))\b", content.lstrip("# ")):
+            continue
+        sections[role].append(content)
+    if not boundaries and kind_hint in sections and text.strip():
+        sections[kind_hint].append(text.strip())
+    return "\n\n".join(sections["summary"]), "\n\n".join(sections["transcript"])
 
 
 def fetch_material(reader, candidate):
@@ -321,17 +363,19 @@ def fetch_material(reader, candidate):
             sections = [("", body)]
     if not sections:
         return None
-    kinds = {candidate.kind} if candidate.kind else set()
-    structural_labels = [line for _, content in sections for line in content.splitlines() if line.startswith("#")]
-    for label in [title, *(label for label, _ in sections), *structural_labels]:
-        if TRANSCRIPT_LABEL.search(label):
-            kinds.add("transcript")
-        if SUMMARY_LABEL.search(label):
-            kinds.add("summary")
-    if not kinds:
-        return None
-    text = "\n\n".join(f"## {' '.join(label.split())}\n\n{content}" if label else content for label, content in sections)
-    return Material(candidate, title, text, tuple(sorted(kinds)))
+    captured_sections = [f"## {' '.join(label.split())}\n\n{content}" if label else content for label, content in sections]
+    text = "\n\n".join(captured_sections)
+    title_role = section_kind(re.split(r"\s+[-—–]\s+", title)[-1])
+    document_hint = title_role or (candidate.kind if candidate.artifact else "")
+    projection = [split_archived_material(section, document_hint if len(sections) == 1 else "")
+                  for section in captured_sections]
+    brief = "\n\n".join(summary for summary, _ in projection if summary)
+    script = "\n\n".join(transcript for _, transcript in projection if transcript)
+    if len(sections) == 1 and document_hint and not any(section_kind(heading[2]) for heading in HEADINGS.finditer(text)):
+        role_label = "회의록" if document_hint == "summary" else "스크립트"
+        text = f"## {role_label}\n\n{text}"
+    kinds = tuple(kind for kind, value in (("summary", brief), ("transcript", script)) if value)
+    return Material(candidate, title, text, kinds, brief, script) if kinds else None
 
 
 def content_digest(text):
@@ -343,23 +387,43 @@ def saved_versions(db_path):
         return {}
     with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(google_meet_artifacts)")}
-        if "source_version" not in columns:
+        if "projection_version" not in columns:
             return {}
-        return {row[0]: row[1] for row in conn.execute("""
+        return dict(conn.execute("""
             SELECT a.document_id, CASE WHEN EXISTS (SELECT 1 FROM deleted_items d WHERE d.id=a.item_id)
-                THEN NULL ELSE a.source_version END FROM google_meet_artifacts a
+                THEN NULL WHEN a.projection_version >= ? THEN a.source_version ELSE '' END
+            FROM google_meet_artifacts a
             WHERE EXISTS (SELECT 1 FROM items i WHERE i.id=a.item_id)
                OR EXISTS (SELECT 1 FROM deleted_items d WHERE d.id=a.item_id)
-        """)}
+        """, (PROJECTION_VERSION,)))
+
+
+def ensure_artifact_table(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS google_meet_artifacts (
+        document_id TEXT PRIMARY KEY, item_id TEXT NOT NULL UNIQUE, content_hash TEXT NOT NULL,
+        source_version TEXT NOT NULL DEFAULT '', projection_version INTEGER NOT NULL DEFAULT 0,
+        brief_hash TEXT NOT NULL DEFAULT '', script_hash TEXT NOT NULL DEFAULT ''
+    )""")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(google_meet_artifacts)")}
+    for name, definition in (
+        ("source_version", "TEXT NOT NULL DEFAULT ''"), ("projection_version", "INTEGER NOT NULL DEFAULT 0"),
+        ("brief_hash", "TEXT NOT NULL DEFAULT ''"), ("script_hash", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE google_meet_artifacts ADD COLUMN {name} {definition}")
+
+
+def file_digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
 
 def save_material(ne, material):
     doc = material.candidate.document
-    item_id = "meet_" + content_digest(doc)[:32]
-    text = material.text
-    title = material.title
+    doc_item_id = "meet_" + content_digest(doc)[:32]
+    text, title = material.text, material.title
     source_ref = f"https://docs.google.com/document/d/{doc}/edit"
     hash_value = content_digest(text)
+    brief, script = material.brief, material.script
     try:
         moment = datetime.fromisoformat(material.candidate.created_at.replace("Z", "+00:00"))
         recorded_at = moment.astimezone(ne.KST).strftime("%Y-%m-%d %H:%M KST")
@@ -367,76 +431,145 @@ def save_material(ne, material):
         recorded_at = ""
     with closing(ne.get_db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
+        ensure_artifact_table(conn)
+        previous = conn.execute("SELECT * FROM google_meet_artifacts WHERE document_id=?", (doc,)).fetchone()
+        item_id = previous["item_id"] if previous else doc_item_id
         if ne._item_deleted(conn, item_id):
             return "removed"
-        conn.execute("""CREATE TABLE IF NOT EXISTS google_meet_artifacts (
-            document_id TEXT PRIMARY KEY, item_id TEXT NOT NULL UNIQUE, content_hash TEXT NOT NULL,
-            source_version TEXT NOT NULL DEFAULT ''
-        )""")
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(google_meet_artifacts)")}
-        if "source_version" not in columns:
-            conn.execute("ALTER TABLE google_meet_artifacts ADD COLUMN source_version TEXT NOT NULL DEFAULT ''")
-        previous = conn.execute("SELECT content_hash FROM google_meet_artifacts WHERE document_id=?", (doc,)).fetchone()
         directory = ne.item_dir(item_id)
         meta = ne.load_meta(item_id)
         raw_path = directory / "raw.txt"
+        brief_path = directory / "views/brief.md"
+        refined_path = directory / "refined.md"
         md_path = ne.STUDY_DIR / f"{item_id}.md"
         meta_path = directory / "meta.json"
         if meta.get("source_ref") not in (None, "", source_ref):
             return "conflict"
-        local_hash = content_digest(raw_path.read_text(encoding="utf-8")) if raw_path.is_file() else ""
+        if any(path.is_symlink() for path in (raw_path, brief_path, refined_path, md_path, meta_path)):
+            return "conflict"
         md_hash = ""
         if md_path.is_file():
             _, existing_text = ne._parse_frontmatter(md_path.read_text(encoding="utf-8"))
             md_hash = content_digest(existing_text.strip())
-        expected_hashes = {"", hash_value, previous[0] if previous else ""}
-        if local_hash not in expected_hashes or md_hash not in expected_hashes:
+        expected_hashes = {"", hash_value, previous["content_hash"] if previous else ""}
+        if md_hash not in expected_hashes:
+            return "conflict"
+        old_brief_hash = previous["brief_hash"] if previous else ""
+        old_script_hash = previous["script_hash"] if previous else ""
+        old_projection = previous["projection_version"] if previous else 0
+        raw_hash = file_digest(raw_path)
+        if old_projection and raw_hash not in {"", old_script_hash, content_digest(script) if script else ""}:
+            return "conflict"
+        if not old_projection and raw_hash not in expected_hashes:
             return "conflict"
         indexed = conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone()
-        if previous and indexed and local_hash == md_hash == hash_value and meta.get("orig_title") == title:
+        projection_present = (not brief or brief_path.is_file()) and (not script or (raw_path.is_file() and refined_path.is_file()))
+        if previous and indexed and old_projection >= PROJECTION_VERSION and md_hash == hash_value and meta.get("orig_title") == title and projection_present:
             if material.candidate.version:
                 conn.execute("UPDATE google_meet_artifacts SET source_version=? WHERE document_id=?",
                              (material.candidate.version, doc))
             return "unchanged"
         recorded_at = recorded_at or meta.get("recorded_at") or datetime.now(ne.KST).strftime("%Y-%m-%d %H:%M KST")
+        note_title = meta.get("title") if previous and meta.get("title") and meta.get("title") != meta.get("orig_title") else title
+        category = meta.get("category") if meta.get("kind") == "transcript" else ""
+        category = category or ("sales" if ne._explicit_customer_sales_title(note_title) else "meeting")
+        saved_brief_hash = old_brief_hash
+        saved_script_hash = old_script_hash
+        raw_content = script
         meta.update({
-            "kind": "study", "category": meta.get("category") or "study",
-            "title": meta.get("title") if previous and meta.get("title") and meta.get("title") != meta.get("orig_title") else title,
-            "orig_title": title, "recorded_at": recorded_at, "chars": len(text), "md_path": str(md_path),
-            "source_ref": source_ref, "source_type": "google_meet", "google_meet_artifact": material.candidate.artifact,
+            "kind": "transcript", "category": category, "title": note_title,
+            "orig_title": title, "recorded_at": recorded_at, "chars": len(raw_content), "md_path": str(md_path),
+            "source_ref": source_ref, "source_type": "google_meet", "google_meet_artifact": material.candidate.artifact or meta.get("google_meet_artifact", ""),
             "google_meet_kinds": list(material.kinds),
         })
-        header = {"item_id": item_id, "title": meta["title"], "kind": "study", "category": meta["category"],
+        header = {"item_id": item_id, "title": meta["title"], "kind": "transcript", "category": category,
                   "source_type": "google_meet", "source_ref": source_ref, "created": recorded_at}
         if meta.get("series"):
             header["series"] = meta["series"]
         frontmatter = "\n".join(f"{name}: {json.dumps(value, ensure_ascii=False)}" for name, value in header.items())
-        files = [(raw_path, text.encode("utf-8")), (md_path, f"---\n{frontmatter}\n---\n\n{text}\n".encode("utf-8"))]
-        backups = {path: path.read_bytes() if path.is_file() else None for path in (raw_path, md_path, meta_path)}
+        files = [(md_path, f"---\n{frontmatter}\n---\n\n{text}\n".encode("utf-8"))]
+        if raw_content:
+            files.append((raw_path, raw_content.encode("utf-8")))
+            saved_script_hash = content_digest(raw_content)
+        else:
+            if raw_path.is_file():
+                files.append((raw_path, None))
+            saved_script_hash = ""
+        current_brief = file_digest(brief_path)
+        if brief and current_brief in {"", old_brief_hash}:
+            files.append((brief_path, brief.encode("utf-8")))
+            saved_brief_hash = content_digest(brief)
+        elif not brief and current_brief and current_brief == old_brief_hash:
+            files.append((brief_path, None))
+            saved_brief_hash = ""
+        current_refined = file_digest(refined_path)
+        if script and current_refined in {"", old_script_hash}:
+            files.append((refined_path, script.encode("utf-8")))
+        elif not script and current_refined and current_refined == old_script_hash:
+            files.append((refined_path, None))
+        backups = {path: (path.read_bytes(), path.stat().st_mode & 0o777) if path.is_file() else None
+                   for path in [meta_path, *(path for path, _ in files)]}
         try:
             for path, data in files:
-                ne._write_note_file(path, data, mode=0o600)
+                if data is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    ne._write_note_file(path, data, mode=0o600)
             ne.save_meta(item_id, meta)
             ne.index_item(item_id, conn=conn)
-            if previous and previous[0] != hash_value:
+            if previous and (previous["content_hash"] != hash_value or old_projection < PROJECTION_VERSION):
                 conn.execute("DELETE FROM rag_chunks WHERE item_id=?", (item_id,))
-            conn.execute("""INSERT INTO google_meet_artifacts VALUES (?, ?, ?, ?)
+            conn.execute("""INSERT INTO google_meet_artifacts VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(document_id) DO UPDATE SET content_hash=excluded.content_hash,
-                source_version=CASE WHEN excluded.source_version='' THEN google_meet_artifacts.source_version ELSE excluded.source_version END""",
-                         (doc, item_id, hash_value, material.candidate.version))
+                source_version=CASE WHEN excluded.source_version='' THEN google_meet_artifacts.source_version ELSE excluded.source_version END,
+                projection_version=excluded.projection_version, brief_hash=excluded.brief_hash, script_hash=excluded.script_hash""",
+                         (doc, item_id, hash_value, material.candidate.version, PROJECTION_VERSION,
+                          saved_brief_hash, saved_script_hash))
             conn.commit()
         except Exception:
             try:
-                for path, data in backups.items():
-                    if data is None:
+                for path, previous_file in backups.items():
+                    if previous_file is None:
                         path.unlink(missing_ok=True)
                     else:
-                        ne._write_note_file(path, data)
+                        old_data, old_mode = previous_file
+                        ne._write_note_file(path, old_data, mode=old_mode)
             finally:
                 conn.rollback()
             raise
-        return "updated" if previous else "imported"
+        return "migrated" if previous and old_projection < PROJECTION_VERSION else "updated" if previous else "imported"
 
+
+def migrate_existing(ne):
+    """Project existing private captures offline; uncached rows are retried remotely."""
+    stats = Counter()
+    if not ne.DB_PATH.is_file():
+        return stats
+    with closing(sqlite3.connect(ne.DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(google_meet_artifacts)")}
+        if not columns:
+            return stats
+        version = "a.source_version" if "source_version" in columns else "''"
+        pending = "AND a.projection_version < ?" if "projection_version" in columns else ""
+        rows = conn.execute(f"""
+            SELECT a.document_id, a.item_id, i.md_path, i.title, {version} FROM google_meet_artifacts a
+            JOIN items i ON i.id=a.item_id WHERE i.kind='study' {pending}
+        """, (PROJECTION_VERSION,) if pending else ()).fetchall()
+    for doc, item_id, path, title, src_version in rows:
+        archive = Path(path or "")
+        if not archive.is_file() or not archive.resolve().is_relative_to(ne.STUDY_DIR.resolve()):
+            stats["requires_remote"] += 1
+            continue
+        _, body = ne._parse_frontmatter(archive.read_text(encoding="utf-8"))
+        body = body.strip()
+        brief, script = split_archived_material(body)
+        if not (brief and script):
+            stats["requires_remote"] += 1
+            continue
+        title = ne.load_meta(item_id).get("orig_title") or title
+        candidate = Candidate(doc, "", version=src_version)
+        stats[save_material(ne, Material(candidate, title, body, ("summary", "transcript"), brief, script))] += 1
+    return stats
 
 def discover(reader, args, since, stats):
     documents = {}
@@ -462,14 +595,42 @@ def discover(reader, args, since, stats):
     return list(documents.values())
 
 
-def collect(ne, reader, args, since, stats):
+def poll_history(db_path, provider):
+    if not db_path.is_file():
+        return {}
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='google_meet_poll'").fetchone():
+            return {}
+        return {row[0]: row[1:] for row in conn.execute("""
+            SELECT document_id, source_version, outcome, checked_at FROM google_meet_poll WHERE provider=?
+        """, (provider,))}
+
+
+def record_poll(ne, provider, candidate, outcome):
+    with closing(ne.get_db()) as conn, conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS google_meet_poll (
+            provider TEXT NOT NULL, document_id TEXT NOT NULL, source_version TEXT NOT NULL,
+            outcome TEXT NOT NULL, checked_at REAL NOT NULL, PRIMARY KEY(provider, document_id)
+        )""")
+        conn.execute("INSERT OR REPLACE INTO google_meet_poll VALUES (?, ?, ?, ?, ?)", (
+            provider, candidate.document, candidate.version, outcome, datetime.now(timezone.utc).timestamp(),
+        ))
+
+
+def collect(ne, reader, args, since, stats, provider):
     candidates = discover(reader, args, since, stats)
     stats["candidates"] = len(candidates)
     if args.check:
         return
     known = {} if args.dry_run else saved_versions(ne.DB_PATH)
+    history = {} if args.dry_run else poll_history(ne.DB_PATH, provider)
     pending = [candidate for candidate in candidates if known.get(candidate.document, "") is not None
                and (not candidate.version or known.get(candidate.document) != candidate.version)]
+    today = datetime.now(timezone.utc).timestamp() - 86400
+    pending = [candidate for candidate in pending if not (candidate.version
+               and candidate.document in history and history[candidate.document][:2] == (candidate.version, "unclassified")
+               and history[candidate.document][2] > today)]
+    pending.sort(key=lambda candidate: history.get(candidate.document, ("", "", 0))[2])
     stats["cached"] = len(candidates) - len(pending)
     stats["deferred"] = max(0, len(pending) - args.limit)
     attempted = pending[:args.limit]
@@ -482,16 +643,22 @@ def collect(ne, reader, args, since, stats):
                 raise
             stats["inaccessible_documents"] += 1
             unauthorized += exc.status in (401, 403)
+            if not args.dry_run:
+                record_poll(ne, provider, candidate, "inaccessible")
             continue
         if not material:
             stats["unclassified_or_empty"] += 1
+            if not args.dry_run:
+                record_poll(ne, provider, candidate, "unclassified")
             continue
         stats["documents"] += 1
         for kind in material.kinds:
             stats[kind] += 1
         stats["combined_summary_transcript"] += len(material.kinds) == 2
         if not args.dry_run:
-            stats[save_material(ne, material)] += 1
+            outcome = save_material(ne, material)
+            stats[outcome] += 1
+            record_poll(ne, provider, candidate, outcome)
     if attempted and unauthorized == len(attempted) and not stats["cached"]:
         raise RemoteError("Google Docs authorization", 403)
 
@@ -506,12 +673,22 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Check discovery without fetching Google Docs text or writing data.")
     mode.add_argument("--dry-run", action="store_true", help="Count complete Google Docs artifacts without writing data.")
+    mode.add_argument("--migrate-existing", action="store_true", help="Split previously captured Meet notes offline, preserving IDs and source files.")
     args = parser.parse_args(argv)
     if any(not DOCUMENT_ID.fullmatch(folder) for folder in args.drive_folder_id):
         parser.error("--drive-folder-id must be a valid Google Drive file ID")
     app = Path(os.environ.get("NOTES_DESK_APP_DIR") or Path(__file__).resolve().parents[1])
     sys.path.insert(0, str(app))
     import notes_engine as ne
+
+    if args.migrate_existing:
+        try:
+            stats = migrate_existing(ne)
+        except (OSError, sqlite3.Error, UnicodeError):
+            print("Could not migrate saved Google Meet originals.", file=sys.stderr)
+            return 1
+        print(json.dumps({"mode": "migrate-existing", **stats}, sort_keys=True))
+        return int(bool(stats["conflict"]))
 
     home = Path(os.environ.get("HERMES_HOME") or ne.DATA_DIR)
     config = {**ne.load_env_map(), **os.environ}
@@ -533,7 +710,7 @@ def main(argv=None):
         try:
             factory = google_oauth_reader if provider == "google" else composio_reader
             reader = factory(config, home)
-            collect(ne, reader, args, since, stats)
+            collect(ne, reader, args, since, stats, provider)
         except SyncError as exc:
             unauthorized = isinstance(exc, ConfigurationError) or (isinstance(exc, RemoteError) and (
                 exc.status in (401, 403) or (exc.service == "Google OAuth" and exc.status == 400)
