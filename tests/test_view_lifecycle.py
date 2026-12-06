@@ -174,7 +174,8 @@ class ViewLifecycleTest(unittest.TestCase):
                     with urlopen(request, timeout=5) as response:
                         return response.status, json.load(response)
                 except HTTPError as e:
-                    return e.code, json.load(e)
+                    with e:
+                        return e.code, json.load(e)
 
             try:
                 item = f"/api/items/{self.id}"

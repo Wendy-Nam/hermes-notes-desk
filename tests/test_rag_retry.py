@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from email.message import Message
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -77,6 +78,54 @@ class RagRetryTest(unittest.TestCase):
             self.assertEqual((result["failed"], result["indexed"]), (1, 1))
             self.assertEqual(engine.retry_missing_rag_index()["attempted"], 0)
             self.assertEqual(embed.call_count, 2)
+
+    def test_edit_429_keeps_other_chunks_and_retries_partial_index(self):
+        item_id = "edited"
+        self.add_note(item_id, "Recording original retained for unaffected script context.")
+        note = engine.item_dir(item_id)
+        (note / "views" / "detailed.md").write_text("Previously indexed detailed note with older terminology.")
+        engine.index_item(item_id)
+        with patch.object(engine, "embed_texts", side_effect=self.embeddings):
+            self.assertEqual(engine.index_item_embeddings(item_id)["chunks"], 2)
+
+        limited = HTTPError("https://example.test", 429, "Rate limited", {}, None)
+        with patch.object(engine, "embed_texts", side_effect=limited):
+            self.assertTrue(engine.save_view_edit(item_id, "detailed", "Edited detailed note includes updated terminology.")["ok"])
+            self.assertEqual(engine.rag_status()["pending_refresh_items"], 1)
+            with closing(engine.get_db()) as db:
+                self.assertEqual(
+                    [row["source_kind"] for row in db.execute("SELECT source_kind FROM rag_chunks WHERE item_id = ?", (item_id,))],
+                    ["source"],
+                )
+            self.assertEqual(engine.retry_missing_rag_index()["status"], "rate_limited")
+
+        with patch.object(engine.time, "time", return_value=10**12), patch.object(
+            engine, "embed_texts", side_effect=self.embeddings,
+        ) as embed:
+            self.assertEqual(engine.retry_missing_rag_index(limit=1)["indexed"], 1)
+            self.assertTrue(embed.call_args.kwargs["scheduled_retry"])
+            self.assertEqual(engine.rag_status()["pending_refresh_items"], 0)
+            self.assertEqual(engine.retry_missing_rag_index()["attempted"], 0)
+        with closing(engine.get_db()) as db:
+            indexed = dict(db.execute("SELECT source_kind, text FROM rag_chunks WHERE item_id = ?", (item_id,)))
+        self.assertIn("updated terminology", indexed["view:detailed"])
+        self.assertIn("Recording original", indexed["source"])
+
+    def test_reindex_does_not_clear_a_newer_dirty_generation(self):
+        item_id = "edited-again"
+        self.add_note(item_id, "Sufficient dialogue to survive concurrent index refresh.")
+        self.assertTrue(engine.mark_rag_dirty(item_id))
+        self.assertFalse(engine.mark_rag_dirty("missing"))
+
+        def requeue(batch, **kwargs):
+            self.assertTrue(engine.mark_rag_dirty(item_id))
+            return self.embeddings(batch, **kwargs)
+
+        with patch.object(engine, "embed_texts", side_effect=requeue):
+            self.assertTrue(engine.index_item_embeddings(item_id)["skipped"])
+        self.assertEqual(engine.rag_status()["pending_refresh_items"], 1)
+        self.assertTrue(engine.delete_item(item_id))
+        self.assertEqual(engine.rag_status()["pending_refresh_items"], 0)
 
     def test_source_only_study_requires_an_explicit_build(self):
         self.add_note("source-only", "This study document was imported for local keyword search.", kind="study")

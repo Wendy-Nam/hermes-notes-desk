@@ -24,7 +24,9 @@ Use the **대화** (chat) and **검색** (search) tabs at the top of the tutor. 
 
 ### Provider settings
 
-Open **설정**, then **연결**, to set the API URL, key and model names for the shared workspace. The same form configures Hermes, embeddings, JEV, Groq transcription, Google Meet sync and Composio. After switching embedding providers or models, click **검색 데이터 갱신** under **검색·동기화** to use vectors for older notes. Indexes created with an OpenAI-compatible endpoint in earlier releases also need one refresh to record the provider address. Fields start with your installation settings. Leaving a key blank keeps it. To change a provider address, enter its new key or explicitly remove the old one. Click **연결 테스트** (test connection) under the model API or Hermes to send a short prompt using the values in the form. For the model API, choose which configured model to test. Click **연결 설정 저장** (save connection settings) to apply the changes to future requests and jobs.
+Open **설정 → 연결**, choose the model API or Hermes, and enter its address and API key. Use **모델 목록 불러오기** to select a base model, or enter an ID manually. Test the connection with **연결 테스트** before saving. A blank key field keeps the stored key. Changing its address requires replacing or removing the key. Expand **고급 설정** for per-task models, embeddings, transcription and sync. After switching embedding providers or models, use **검색 데이터 갱신** under **검색·동기화** to refresh existing notes.
+
+Select a citation number in a tutor answer to preview its excerpt. **본문에서 보기** locates the passage in the source note. Choose **노트 편집** in the tutor or on a text selection to request a change to the active tab. Review the proposed edits and apply them to save the note.
 
 On a shared installation, set `NOTES_DESK_SETTINGS_ADMIN_LOGIN` to the operator’s Tailscale login in the server environment or private data-root `.env`. An existing `NOTES_DESK_HERMES_TUTOR_LOGIN` is used when the admin login is unset. **설정**, **AI 튜터** still controls the signed-in user’s preferred provider. Include the private `connection-settings.json` in your state-directory backup. It can contain API keys. If you set a custom `NOTES_DESK_STATE_DIR`, set its container-side path in the Plaud and Meet scheduled jobs as well.
 
@@ -80,6 +82,8 @@ sudo tailscale serve --bg --set-path /notes http://127.0.0.1:8767
 Open the printed HTTPS address ending in `/notes`. Tailscale users with access to the address share the same workspace. The library starts empty and stores imported documents and settings in a Docker volume on your server.
 
 For AI summaries, copy `.env.example` to `notes-desk.env`, set `NOTES_DESK_SETTINGS_ADMIN_LOGIN` and run `docker compose up -d`. Sign in as that operator and open **설정**, **연결** to enter a provider URL reachable from the container, its key and model names. Source-only imports work without a provider.
+
+If a custom reverse proxy rewrites the Host header, set `NOTES_DESK_PUBLIC_ORIGIN` to the browser-facing origin in the web service environment (for example, `https://notes.example.org`). The standard Tailscale setup works without this setting.
 
 ## Install on an existing Hermes Docker host
 

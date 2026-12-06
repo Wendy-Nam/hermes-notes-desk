@@ -24,7 +24,7 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import yaml
 
@@ -70,12 +70,43 @@ ALLOWED_LOGINS_FILE = Path(os.environ.get("NOTES_DESK_ALLOWED_LOGINS_FILE", "/va
 ALLOW_LOCALHOST = os.environ.get("NOTES_DESK_ALLOW_LOCALHOST", "1" if IN_CONTAINER and not CONTAINER_NAME else "0") == "1"
 SAFE_NAME_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._가-힣-]{1,180}\Z")
 SAFE_ID_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._-]{1,120}\Z")
+DIAGRAM_CSP = (
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+)
+DIAGRAM_MEDIA_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".mmd": "text/plain; charset=utf-8",
+}
+BROWSER_FORM_TYPES = {"application/x-www-form-urlencoded", "multipart/form-data", "text/plain"}
 
 TUTOR_SESSION_ROUTE = re.compile(r"/api/tutor/sessions(?:/([a-f0-9]{32})(/messages)?)?\Z")
 TUTOR_REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
 
 JOBS_LOCK = threading.Lock()
 JOBS: dict[str, dict[str, Any]] = {}
+
+
+def _http_origin(value: str, *, from_referrer: bool = False) -> tuple[str, str, int] | None:
+    if not value or re.search(r"[\s,\\\x00-\x1f\x7f]", value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None or "%" in parsed.netloc
+                or not from_referrer and (parsed.path or "?" in value or "#" in value)):
+            return None
+        port = parsed.port
+    except ValueError:
+        return None
+    return parsed.scheme, parsed.hostname, port if port is not None else (443 if parsed.scheme == "https" else 80)
+
+
+_public_origin = os.environ.get("NOTES_DESK_PUBLIC_ORIGIN", "").strip().rstrip("/")
+PUBLIC_ORIGIN = _http_origin(_public_origin) if _public_origin else None
+if _public_origin and PUBLIC_ORIGIN is None:
+    raise SystemExit("NOTES_DESK_PUBLIC_ORIGIN must be an HTTP(S) origin such as https://notes.example.org.")
 
 
 def _call_engine(func, *args, **kwargs) -> Any:
@@ -176,6 +207,41 @@ class NotesHandler(BaseHTTPRequestHandler):
         self.send_json(403, {"ok": False, "error": "Tailscale Serve auth required (Tailscale-User-Login missing)"})
         return False
 
+    def guard_write(self) -> bool:
+        if not self.guard():
+            return False
+        if self._same_origin_write():
+            return True
+        self.send_json(403, {"ok": False, "error": "같은 Notes Desk 주소에서 요청해 주세요."})
+        return False
+
+    def _same_origin_write(self) -> bool:
+        fields = [self.headers.get_all(name, []) for name in ("Sec-Fetch-Site", "Origin", "Referer", "Host")]
+        if any(len(values) > 1 for values in fields):
+            return False
+        fetch_site, origin, referrer, host = (values[0] if values else None for values in fields)
+        if fetch_site is not None and fetch_site.casefold() != "same-origin":
+            return False
+        if origin is None and referrer is None:
+            if fetch_site is not None:
+                return True
+            # Origin-free clients can still use the API. Browser form media types require provenance.
+            return not self.headers.get("Content-Type") or self.headers.get_content_type() not in BROWSER_FORM_TYPES
+        source = _http_origin(origin if origin is not None else referrer, from_referrer=origin is None)
+        if source is None:
+            return False
+        if PUBLIC_ORIGIN is not None:
+            return source == PUBLIC_ORIGIN
+
+        # Tailscale TCP Serve and other host-preserving proxies send the public Host. Fetch Metadata
+        # confirms the browser's scheme when HTTPS terminates upstream. Without it, expect local
+        # HTTP or the Tailscale HTTPS service. Rewriting proxies can configure a public origin.
+        request_host = _http_origin(f"http://{host}") if host else None
+        if request_host is None:
+            return False
+        scheme = source[0] if fetch_site is not None else ("https" if request_host[1].endswith(".ts.net") else "http")
+        return source == _http_origin(f"{scheme}://{host}")
+
     def norm_path(self) -> tuple[str, dict[str, list[str]]]:
         raw_path, _, qs = self.path.partition("?")
         if BASE_PATH:
@@ -216,11 +282,11 @@ class NotesHandler(BaseHTTPRequestHandler):
             )
         return self.send_json(200, {"ok": True, **result})
 
-    def connection_settings(self, *, write: bool = False, probe: bool = False) -> None:
+    def connection_settings(self, *, write: bool = False, probe: bool = False, discover: bool = False) -> None:
         login = self.who()
         local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
         payload = None
-        if write or probe:
+        if write or probe or discover:
             if self.headers.get_content_type() != "application/json":
                 return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
             try:
@@ -229,14 +295,14 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"ok": False, "error": "연결 설정 요청 형식을 확인해 주세요."})
         try:
             status, result = _call_engine(connection_settings.service_settings, login, local_admin,
-                                          payload=payload, write=write, probe=probe)
+                                          payload=payload, write=write, probe=probe, discover=discover)
         except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
             self.log_message("Connection settings unavailable (%s)", type(error).__name__)
             status, result = 503, {"ok": False, "error": "연결 설정을 열지 못했습니다. 잠시 후 다시 시도해 주세요."}
         try:
             return self.send_json(status, result)
         except (BrokenPipeError, ConnectionResetError):
-            if not probe:
+            if not (probe or discover):
                 raise
 
     def tutor_result(self, operation, *, status: int = 200) -> None:
@@ -248,6 +314,36 @@ class NotesHandler(BaseHTTPRequestHandler):
             self.log_message("Tutor storage unavailable (%s)", type(error).__name__)
             return self.send_json(503, {"ok": False, "error": "대화를 저장소에서 열지 못했습니다. 잠시 후 다시 시도해 주세요."})
         return self.send_json(status, {"ok": True, **result})
+
+    def note_edit_proposal(self, item_id: str, *, apply: bool) -> None:
+        if not SAFE_ID_RE.fullmatch(item_id):
+            return self.send_json(400, {"ok": False, "error": "수정할 노트를 확인해 주세요."})
+        if self.headers.get_content_type() != "application/json":
+            return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
+        try:
+            data = self.read_json_body(limit=512 * 1024)
+            if not isinstance(data, dict):
+                raise ValueError()
+        except (UnicodeError, ValueError):
+            return self.send_json(400, {"ok": False, "error": "노트 수정 요청 형식을 확인해 주세요."})
+        try:
+            if apply:
+                result = _call_engine(ne.apply_note_edit, item_id, data.get("view_key"),
+                                      data.get("base_hash"), data.get("edits"))
+            else:
+                attempt = os.urandom(16).hex()
+                hermes = self.tutor_hermes_context(owner=self.tutor_owner(), session_id=f"edit-{attempt}", request_id=attempt)
+                if hermes is not None:
+                    hermes.pop("account_scope", None)
+                result = _call_engine(ne.propose_note_edit, item_id, data.get("view_key"), data.get("instruction"),
+                                      selection=data.get("selection", ""), selection_occurrence=data.get("selection_occurrence"),
+                                      expected_text=data.get("expected_text"), hermes=hermes)
+        except TutorSessionError as error:
+            return self.send_json(error.status, {"ok": False, "error": str(error)})
+        except (RuntimeError, OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
+            self.log_message("Note edit unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "노트 수정 요청을 완료하지 못했습니다. 다시 시도해 주세요."})
+        return self.send_json(200 if result.get("ok") else result.pop("status", 409), result)
 
     def tutor_owner(self) -> str:
         login = self.who().strip().casefold()
@@ -388,12 +484,15 @@ class NotesHandler(BaseHTTPRequestHandler):
         result["session"]["note_available"] = not session["item_id"] or ne.item_available(session["item_id"])
         return result
 
-    def send_bytes(self, code: int, data: bytes, ctype: str, *, cache: str = "no-store") -> None:
+    def send_bytes(self, code: int, data: bytes, ctype: str, *, cache: str = "no-store", csp: str = "") -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        if csp:
+            self.send_header("Content-Security-Policy", csp)
+            self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(data)
 
@@ -528,7 +627,7 @@ class NotesHandler(BaseHTTPRequestHandler):
 
         for prefix, sub, default_ctype in (
             ("/api/pages/", "pages", "image/png"),
-            ("/api/diagrams/", "diagrams", "text/html; charset=utf-8"),
+            ("/api/diagrams/", "diagrams", ""),
             ("/api/images/", "images", "image/png"),
             ("/api/exports/", "exports", "application/pdf"),
         ):
@@ -539,20 +638,25 @@ class NotesHandler(BaseHTTPRequestHandler):
                 item_id, fname = unquote(rest[0]), unquote(rest[1])
                 if not SAFE_ID_RE.match(item_id) or not SAFE_NAME_RE.match(fname):
                     return self.send_json(400, {"ok": False, "error": "Invalid asset path"})
-                expected_dir = (ne.ITEMS_DIR / item_id / sub).resolve()
+                folder = ne.ITEMS_DIR / item_id / sub
+                expected_dir = folder.resolve()
                 target = (expected_dir / fname).resolve()
-                if target.parent != expected_dir or not target.is_file() or not ne.item_available(item_id):
+                if folder.is_symlink() or target.parent != expected_dir or not target.is_file() or not ne.item_available(item_id):
                     return self.send_json(404, {"ok": False, "error": "Asset not found"})
                 content = target.read_bytes()
-                content_type = "image/svg+xml" if sub == "diagrams" and target.suffix == ".svg" and fname.startswith("view_") else default_ctype
-                if sub == "diagrams" and target.suffix == ".mmd":
-                    content_type = "text/plain; charset=utf-8"
+                content_type = default_ctype
+                csp = ""
+                if sub == "diagrams":
+                    content_type = DIAGRAM_MEDIA_TYPES.get(target.suffix.lower())
+                    if not content_type:
+                        return self.send_json(404, {"ok": False, "error": "Unsupported diagram file"})
+                    csp = DIAGRAM_CSP
                 if sub == "images":
                     from pdf_export import raster_media_type
                     content_type = raster_media_type(content)
                     if not content_type:
                         return self.send_json(404, {"ok": False, "error": "Image asset is unreadable"})
-                return self.send_bytes(200, content, content_type)
+                return self.send_bytes(200, content, content_type, csp=csp)
 
         if path.startswith("/api/items/"):
             item_id = unquote(path[len("/api/items/"):])
@@ -567,7 +671,7 @@ class NotesHandler(BaseHTTPRequestHandler):
         return self.send_json(404, {"ok": False, "error": "Not found"})
 
     def do_PUT(self) -> None:
-        if not self.guard():
+        if not self.guard_write():
             return
         path, _ = self.norm_path()
         if path == "/api/settings/connections":
@@ -617,7 +721,7 @@ class NotesHandler(BaseHTTPRequestHandler):
         return self.send_json(404, {"ok": False, "error": "Not found"})
 
     def do_DELETE(self) -> None:
-        if not self.guard():
+        if not self.guard_write():
             return
         path, _ = self.norm_path()
         visual = re.fullmatch(r"/api/items/([^/]+)/(diagrams|images)", path)
@@ -657,11 +761,16 @@ class NotesHandler(BaseHTTPRequestHandler):
         return self.send_json(404, {"ok": False, "error": "Not found"})
 
     def do_POST(self) -> None:
-        if not self.guard():
+        if not self.guard_write():
             return
         path, _ = self.norm_path()
         if path == "/api/settings/connections/test":
             return self.connection_settings(probe=True)
+        if path == "/api/settings/connections/models":
+            return self.connection_settings(discover=True)
+        edit_proposal = re.fullmatch(r"/api/items/([^/]+)/edit-proposals(/apply)?", path)
+        if edit_proposal:
+            return self.note_edit_proposal(unquote(edit_proposal[1]), apply=bool(edit_proposal[2]))
         tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
         if tutor_route and self.headers.get_content_type() != "application/json":
             return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})

@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 try:
     import fcntl
@@ -68,6 +68,10 @@ _PROBE_TIMEOUT = 60
 _HERMES_PROBE_TIMEOUT = 90
 _PROBE_MAX_BYTES = 128 * 1024
 _STREAM_DONE = re.compile(rb"(?m)^data:[ \t]*\[DONE\][ \t]*\r?$")
+_MODELS_TIMEOUT = 20
+_MODELS_MAX_BYTES = 1024 * 1024
+_MODELS_MAX_PAGES = 5
+_MODELS_MAX_RESULTS = 2048
 
 
 class ConnectionConflict(ValueError):
@@ -122,6 +126,10 @@ def _resolve(baseline: Mapping[str, str], overrides: Mapping[str, str]) -> dict[
     for name, default in DEFAULTS.items():
         if name not in overrides and not config[name]:
             config[name] = default
+    if overrides.get("NOTES_DESK_FAST_MODEL", "").strip():
+        for tier in ("NOTES_DESK_DETAIL_MODEL", "NOTES_DESK_DEEP_MODEL"):
+            if not overrides.get(tier, "").strip() and not baseline.get(tier, "").strip():
+                config[tier] = config["NOTES_DESK_FAST_MODEL"]
     if "LLM_API_KEY" not in overrides:
         config["LLM_API_KEY"] = next((config[name] for name in ("LLM_API_KEY", "OMNIROUTE_API_KEY", "OPENAI_API_KEY")
                                       if config.get(name)), "")
@@ -166,6 +174,7 @@ def _write_overrides(state_dir: Path, overrides: Mapping[str, str]) -> None:
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=state_dir, delete=False) as stream:
         temporary = Path(stream.name)
         try:
+            os.fchmod(stream.fileno(), 0o600)
             json.dump(overrides, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
             stream.flush()
@@ -238,21 +247,21 @@ def _patch_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict)
         return _public_settings(_resolve(baseline, overrides))
 
 
-def _probe_chunks(response, sock, deadline: float) -> bytes:
+def _provider_body(response, sock, deadline: float, *, stream: bool, max_bytes: int) -> bytes:
     raw = bytearray()
-    while len(raw) <= _PROBE_MAX_BYTES:
+    while len(raw) <= max_bytes:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError
         if sock is not None and sock.fileno() >= 0:
             sock.settimeout(remaining)
-        chunk = response.read1(min(8192, _PROBE_MAX_BYTES + 1 - len(raw)))
+        chunk = response.read1(min(8192, max_bytes + 1 - len(raw)))
         if not chunk:
             return bytes(raw)
         raw.extend(chunk)
-        if len(raw) <= _PROBE_MAX_BYTES and _STREAM_DONE.search(raw):
+        if stream and len(raw) <= max_bytes and _STREAM_DONE.search(raw):
             return bytes(raw)
-    raise ProbeFailure(502, "모델의 테스트 응답이 너무 큽니다.")
+    raise ProbeFailure(502, "모델 API 응답이 너무 큽니다.")
 
 
 def _probe_text(raw: bytes, provider: str, content_type: str) -> tuple[str, str]:
@@ -294,25 +303,22 @@ def _probe_text(raw: bytes, provider: str, content_type: str) -> tuple[str, str]
     return reply, response_model
 
 
-def _request_probe(endpoint: str, key: str, model: str, provider: str) -> tuple[str, str]:
+def _provider_request(endpoint: str, key: str, suffix: str, *, deadline: float, max_bytes: int,
+                      body: dict | None = None, headers: dict | None = None) -> tuple[bytes, str]:
     scheme, host, port, path = _base_address(endpoint)
     if key and not re.fullmatch(r"[!-~]+", key):
-        raise ValueError("테스트에 사용할 API 키 형식을 확인해 주세요.")
+        raise ValueError("연결에 사용할 API 키 형식을 확인해 주세요.")
     connection = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
-    messages = [{"role": "user", "content": "Notes Desk 연결 테스트입니다. 연결 테스트에 응답했다는 짧은 한국어 문장 하나만 답해 주세요."}]
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream, application/json"}
-    payload = {"model": model, "messages": messages, "stream": provider != "hermes"}
-    if provider == "hermes":
-        headers["X-Hermes-Session-Id"] = "notes-desk-probe-" + uuid.uuid4().hex
-        messages.insert(0, {"role": "system", "content": "독립 연결 테스트입니다. 도구와 기억을 사용하지 않고 첫 질문에 짧게 답하세요."})
-        payload.update(store=False, tool_choice="none")
+    headers = {"Accept": "application/json", **(headers or {})}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    timeout = _HERMES_PROBE_TIMEOUT if provider == "hermes" else _PROBE_TIMEOUT
-    deadline = time.monotonic() + timeout
     try:
+        timeout = deadline - time.monotonic()
+        if timeout <= 0:
+            raise TimeoutError
         with closing(connection(host, port, timeout=timeout)) as client:
-            client.request("POST", path + "/chat/completions", body=json.dumps(payload).encode("utf-8"), headers=headers)
+            payload = json.dumps(body).encode("utf-8") if body is not None else None
+            client.request("POST" if body is not None else "GET", path + suffix, body=payload, headers=headers)
             sock = client.sock
             if sock is not None:
                 sock.settimeout(max(0.001, deadline - time.monotonic()))
@@ -320,17 +326,57 @@ def _request_probe(endpoint: str, key: str, model: str, provider: str) -> tuple[
                 if not 200 <= response.status < 300:
                     if response.status in (401, 403):
                         raise ProbeFailure(502, f"API 인증에 실패했습니다 (HTTP {response.status}).")
-                    raise ProbeFailure(502, f"모델 연결 테스트에 실패했습니다 (HTTP {response.status}).")
+                    raise ProbeFailure(502, f"모델 API가 요청에 응답하지 못했습니다 (HTTP {response.status}).")
                 if (response.getheader("X-Hermes-Completed", "").casefold() == "false"
                         or response.getheader("X-Hermes-Error")):
                     raise ProbeFailure(502, "Hermes가 테스트 답변을 완료하지 못했습니다.")
                 content_type = response.getheader("Content-Type", "").partition(";")[0].strip().casefold()
-                raw = _probe_chunks(response, client.sock or getattr(getattr(response.fp, "raw", None), "_sock", None), deadline)
-        return _probe_text(raw, provider, content_type)
+                raw = _provider_body(response, client.sock or getattr(getattr(response.fp, "raw", None), "_sock", None),
+                                     deadline, stream=bool(body and body.get("stream")), max_bytes=max_bytes)
+        return raw, content_type
     except TimeoutError:
         raise ProbeFailure(504, "모델 응답 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요.") from None
     except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError):
         raise ProbeFailure(502, "모델 API에 연결하지 못했거나 유효한 응답을 받지 못했습니다.") from None
+
+
+def _request_probe(endpoint: str, key: str, model: str, provider: str) -> tuple[str, str]:
+    messages = [{"role": "user", "content": "Notes Desk 연결 테스트입니다. 연결 테스트에 응답했다는 짧은 한국어 문장 하나만 답해 주세요."}]
+    headers = {"Content-Type": "application/json", "Accept": "text/event-stream, application/json"}
+    payload = {"model": model, "messages": messages, "stream": provider != "hermes"}
+    if provider == "hermes":
+        headers["X-Hermes-Session-Id"] = "notes-desk-probe-" + uuid.uuid4().hex
+        messages.insert(0, {"role": "system", "content": "독립 연결 테스트입니다. 도구와 기억을 사용하지 않고 첫 질문에 짧게 답하세요."})
+        payload.update(store=False, tool_choice="none")
+    timeout = _HERMES_PROBE_TIMEOUT if provider == "hermes" else _PROBE_TIMEOUT
+    raw, content_type = _provider_request(endpoint, key, "/chat/completions", deadline=time.monotonic() + timeout,
+                                         max_bytes=_PROBE_MAX_BYTES, body=payload, headers=headers)
+    try:
+        return _probe_text(raw, provider, content_type)
+    except (ValueError, TypeError, AttributeError):
+        raise ProbeFailure(502, "모델 API가 유효한 응답을 반환하지 않았습니다.") from None
+
+
+def _draft_connection(state_dir: Path, baseline: Mapping[str, str], payload: dict, *, provider: str,
+                      model_field: str | None, login: str, local_admin: bool) -> tuple[str, str, str, set[str]]:
+    endpoint_field = "NOTES_DESK_HERMES_BASE_URL" if provider == "hermes" else "LLM_BASE_URL"
+    key_field = ENDPOINTS[endpoint_field]
+    updates = _validated_patch({"values": payload.get("values", {}), "clear": payload.get("clear", [])})
+    if endpoint_field not in updates or updates.keys() - {endpoint_field, key_field, model_field}:
+        raise ValueError("연결 주소와 키를 확인해 주세요.")
+    hermes_owner = baseline.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "").strip().casefold()
+    if provider == "hermes" and hermes_owner and login.strip().casefold() != hermes_owner and not local_admin and not updates.get(key_field):
+        raise ProbeFailure(403, "다른 계정의 Hermes 연결을 확인하려면 API 키를 직접 입력해 주세요.")
+
+    # Resolve a single snapshot, so this draft never sends a stored key to a different endpoint.
+    overrides = _read_overrides(state_dir)
+    config = _resolve(baseline, _apply_patch(baseline, overrides, updates))
+    key = config.get(key_field, "")
+    if provider == "hermes" and not key:
+        raise ValueError("Hermes 연결을 확인하려면 API 키를 입력해 주세요.")
+    credentials = {values[name] for values in (baseline, overrides, config, updates)
+                   for name in (*SECRETS, *_LEGACY_KEYS) if values.get(name)}
+    return config[endpoint_field], key, config[model_field] if model_field else "", credentials
 
 
 def _probe_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict, *, login: str, local_admin: bool) -> dict:
@@ -339,28 +385,14 @@ def _probe_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict,
     provider = payload.get("provider")
     model_field = payload.get("model_field")
     if provider == "model" and (model_field is None or model_field in _PROBE_MODELS):
-        endpoint_field, model_field = "LLM_BASE_URL", model_field or _PROBE_MODELS[0]
+        model_field = model_field or _PROBE_MODELS[0]
     elif provider == "hermes" and model_field in (None, "NOTES_DESK_HERMES_MODEL"):
-        endpoint_field, model_field = "NOTES_DESK_HERMES_BASE_URL", "NOTES_DESK_HERMES_MODEL"
+        model_field = "NOTES_DESK_HERMES_MODEL"
     else:
         raise ValueError("테스트할 튜터 연결과 모델을 선택해 주세요.")
-    key_field = ENDPOINTS[endpoint_field]
-    updates = _validated_patch({"values": payload.get("values", {}), "clear": payload.get("clear", [])})
-    if endpoint_field not in updates or updates.keys() - {endpoint_field, key_field, model_field}:
-        raise ValueError("테스트할 연결 주소와 모델을 확인해 주세요.")
-    hermes_owner = baseline.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "").strip().casefold()
-    if provider == "hermes" and hermes_owner and login.strip().casefold() != hermes_owner and not local_admin and not updates.get(key_field):
-        raise ProbeFailure(403, "다른 계정의 Hermes 연결을 테스트하려면 API 키를 직접 입력해 주세요.")
-
-    # Resolve the draft against one source snapshot. Never write or reuse a key on a different address.
-    overrides = _read_overrides(state_dir)
-    config = _resolve(baseline, _apply_patch(baseline, overrides, updates))
-    key, model = config.get(key_field, ""), config[model_field]
-    if provider == "hermes" and not key:
-        raise ValueError("Hermes 연결을 테스트하려면 API 키를 입력해 주세요.")
-    reply, response_model = _request_probe(config[endpoint_field], key, model, provider)
-    credentials = {values[name] for values in (baseline, overrides, config, updates)
-                   for name in (*SECRETS, *_LEGACY_KEYS) if values.get(name)}
+    endpoint, key, model, credentials = _draft_connection(state_dir, baseline, payload, provider=provider,
+                                                           model_field=model_field, login=login, local_admin=local_admin)
+    reply, response_model = _request_probe(endpoint, key, model, provider)
 
     def safe_text(value: str, limit: int) -> str:
         for secret in sorted(credentials, key=len, reverse=True):
@@ -373,8 +405,51 @@ def _probe_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict,
     return result
 
 
+def _discover_models(state_dir: Path, baseline: Mapping[str, str], payload: dict, *, login: str, local_admin: bool) -> dict:
+    if not isinstance(payload, dict) or payload.keys() - {"provider", "values", "clear"}:
+        raise ValueError("모델 목록 요청 형식을 확인해 주세요.")
+    provider = payload.get("provider")
+    if provider not in ("model", "hermes"):
+        raise ValueError("모델 목록을 불러올 연결을 선택해 주세요.")
+    endpoint, key, _, credentials = _draft_connection(
+        state_dir, baseline, payload, provider=provider, model_field=None, login=login, local_admin=local_admin,
+    )
+
+    def model_id(value) -> str:
+        value = value.strip() if isinstance(value, str) else ""
+        return value if (0 < len(value) <= 500 and value.isprintable()
+                         and not any(secret in value for secret in credentials)) else ""
+
+    models: dict[str, None] = {}
+    cursors = set()
+    suffix = "/models"
+    deadline = time.monotonic() + _MODELS_TIMEOUT
+    for _ in range(_MODELS_MAX_PAGES):
+        try:
+            raw, _ = _provider_request(endpoint, key, suffix, deadline=deadline, max_bytes=_MODELS_MAX_BYTES)
+            page = json.loads(raw)
+            rows = page.get("data") if isinstance(page, dict) else None
+            if not isinstance(rows, list) or page.get("error"):
+                raise ValueError()
+        except ProbeFailure as error:
+            raise ProbeFailure(error.status, f"{error} 모델 이름을 직접 입력할 수 있습니다.") from None
+        except ValueError:
+            raise ProbeFailure(502, "모델 API가 목록을 제공하지 않습니다. 모델 이름을 직접 입력할 수 있습니다.") from None
+        ids = [value for row in rows if isinstance(row, dict) and (value := model_id(row.get("id")))]
+        models.update(dict.fromkeys(ids))
+        if page.get("has_more") is not True or len(models) >= _MODELS_MAX_RESULTS:
+            break
+        # Only an opaque cursor becomes a query parameter on the same /models endpoint.
+        cursor = model_id(page.get("last_id") or page.get("next_cursor") or (ids[-1] if ids else ""))
+        if not cursor or cursor in cursors or cursor.casefold().startswith(("//", "http://", "https://")):
+            break
+        cursors.add(cursor)
+        suffix = "/models?" + urlencode({"after": cursor})
+    return {"provider": provider, "models": list(models)[:_MODELS_MAX_RESULTS]}
+
+
 def service_settings(login: str, local_admin: bool, *, payload: dict | None = None,
-                     write: bool = False, probe: bool = False) -> tuple[int, dict]:
+                     write: bool = False, probe: bool = False, discover: bool = False) -> tuple[int, dict]:
     """Run inside the worker environment so status reflects the same runtime configuration."""
     import notes_engine as engine
 
@@ -384,7 +459,9 @@ def service_settings(login: str, local_admin: bool, *, payload: dict | None = No
     if not local_admin and not (admin and login.strip().casefold() == admin.casefold()):
         return 403, {"ok": False, "error": "연결 설정을 변경할 관리자 권한이 없습니다."}
     try:
-        if probe:
+        if discover:
+            result = _discover_models(engine.STATE_DIR, baseline, payload, login=login, local_admin=local_admin)
+        elif probe:
             result = _probe_settings(engine.STATE_DIR, baseline, payload, login=login, local_admin=local_admin)
         elif write:
             result = _patch_settings(engine.STATE_DIR, baseline, payload)

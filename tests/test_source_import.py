@@ -1,10 +1,18 @@
 import json
+import io
 import os
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
+
+import doc_ingest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,3 +66,130 @@ assert "<mark>Quasar</mark>" in matched[0]["raw_snip"]
 assert not engine.search_items("missing", kind="study", source_category="pdf")
 '''
             subprocess.run([sys.executable, "-c", fixture], cwd=ROOT, env=env, check=True, timeout=10)
+
+
+class PublicUrlImportTest(unittest.TestCase):
+    @staticmethod
+    def dns_record(address, port=443):
+        return (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port))
+
+    def test_public_connection_uses_the_validated_numeric_sockaddr(self):
+        socket_obj = Mock()
+        target = self.dns_record("93.184.216.34")
+        with (
+            patch.object(doc_ingest.socket, "getaddrinfo", return_value=[target]) as resolve,
+            patch.object(doc_ingest.socket, "socket", return_value=socket_obj),
+        ):
+            self.assertIs(doc_ingest._connect_public("www.example.test", 443, doc_ingest.time.monotonic() + 10),
+                          socket_obj)
+        resolve.assert_called_once_with("www.example.test", 443, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        socket_obj.connect.assert_called_once_with(target[4])
+
+    def test_dns_validation_rejects_any_nonpublic_record_before_connecting(self):
+        records = [self.dns_record("93.184.216.34"), self.dns_record("192.0.2.40")]
+        with (
+            patch.object(doc_ingest.socket, "getaddrinfo", return_value=records),
+            patch.object(doc_ingest.socket, "socket") as create,
+        ):
+            with self.assertRaises(ValueError):
+                doc_ingest._connect_public("mixed.example.test", 443, doc_ingest.time.monotonic() + 10)
+        create.assert_not_called()
+
+    def test_https_redirect_pins_each_connection_and_keeps_original_tls_hostname(self):
+        first = Mock(status=302)
+        first.getheader.return_value = "https://docs.example.test/final?lang=ko"
+        second = Mock(status=200, length=10, fp=None)
+        second.read1.side_effect = [b"hello page", b""]
+        responses = [first, second]
+
+        def connection(*_args):
+            result = Mock()
+            result.getresponse.return_value.__enter__ = Mock(return_value=responses.pop(0))
+            result.getresponse.return_value.__exit__ = Mock(return_value=False)
+            return result
+
+        sockets = [Mock(), Mock()]
+        context = Mock()
+        context.wrap_socket.return_value.fileno.return_value = 5
+        with (
+            patch.object(doc_ingest.http.client, "HTTPConnection", side_effect=connection) as http,
+            patch.object(doc_ingest, "_connect_public", side_effect=sockets) as dial,
+            patch.object(doc_ingest.ssl, "create_default_context", return_value=context),
+        ):
+            self.assertEqual(doc_ingest._fetch_public("https://example.test/page", max_bytes=20), b"hello page")
+        self.assertEqual([args[:2] for args, _ in dial.call_args_list], [("example.test", 443), ("docs.example.test", 443)])
+        self.assertEqual(http.call_args_list, [call("example.test", 443), call("docs.example.test", 443)])
+        self.assertEqual(context.wrap_socket.call_args_list,
+                         [call(sockets[0], server_hostname="example.test"),
+                          call(sockets[1], server_hostname="docs.example.test")])
+
+    def test_url_dispatch_uses_exact_host_names_and_rejects_credentials(self):
+        fixture = ("Example", "Reference body", {"source_type": "web"})
+        with (
+            patch.object(doc_ingest.ne, "ensure_dirs"),
+            patch.object(doc_ingest, "_finalize_study_item", return_value={"ok": True}),
+            patch.object(doc_ingest, "extract_web_article", return_value=fixture) as article,
+            patch.object(doc_ingest, "extract_youtube") as youtube,
+            patch.object(doc_ingest, "extract_github") as github,
+        ):
+            article_url = "https://www.example.test/reading/youtube.com/guide"
+            doc_ingest.ingest_url(article_url)
+            article.assert_called_once_with(article_url)
+            with self.assertRaises(ValueError):
+                doc_ingest.ingest_url("https://account@example.test/notes")
+            youtube.assert_not_called()
+            github.assert_not_called()
+        self.assertEqual(doc_ingest._youtube_watch("https://youtu.be/UCs7ABCD123?t=42"),
+                         "https://www.youtube.com/watch?v=UCs7ABCD123")
+        with self.assertRaises(ValueError):
+            doc_ingest._youtube_watch("https://example.test/UCs7ABCD123")
+
+    def test_github_uses_public_archive_without_git_or_link_traversal(self):
+        blob = io.BytesIO()
+        with zipfile.ZipFile(blob, "w") as archive:
+            archive.writestr("owner-project-main/README.md", "# 공개 문서")
+            link = zipfile.ZipInfo("owner-project-main/docs/linked.md")
+            link.create_system = 3
+            link.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(link, "README.md")
+        with (
+            patch.object(doc_ingest, "_fetch_public", return_value=blob.getvalue()) as fetch,
+            patch.object(doc_ingest.subprocess, "run") as execute,
+        ):
+            repo, body, meta = doc_ingest.extract_github("https://github.com/owner/project/tree/main")
+            with self.assertRaises(ValueError):
+                doc_ingest.extract_github("https://example.test/owner/project")
+            with self.assertRaises(ValueError):
+                doc_ingest.extract_github("https://github.com/owner/project/issues/1")
+        execute.assert_not_called()
+        self.assertEqual(fetch.call_args.args[0], "https://api.github.com/repos/owner/project/zipball")
+        self.assertEqual(fetch.call_args.kwargs["hosts"], {"api.github.com", "codeload.github.com"})
+        self.assertEqual((repo, meta["files"]), ("owner/project", 1))
+        self.assertIn("공개 문서", body)
+        self.assertNotIn("linked.md", body)
+
+    def test_youtube_subtitles_use_only_canonical_video_and_protected_subprocess_flags(self):
+        def run(args, **kwargs):
+            if "--dump-single-json" in args:
+                return SimpleNamespace(stdout=json.dumps({"title": "교육 영상 fixture", "duration": 20}))
+            out = Path(args[args.index("-o") + 1]).parent / "sub.ko.vtt"
+            out.write_text("WEBVTT\n00:01.000 --> 00:20.000\n" + "공개 교육 자막 fixture. " * 16)
+            return SimpleNamespace(stdout="")
+
+        with (
+            patch.object(doc_ingest.shutil, "which", return_value="/bin/sh"),
+            patch.object(doc_ingest, "_youtube_proxy") as proxy,
+            patch.object(doc_ingest.subprocess, "run", side_effect=run) as execute,
+            patch.dict(os.environ, {"TEST_SECRET": "preserve outside yt-dlp"}),
+        ):
+            proxy.return_value.__enter__.return_value = "http://127.0.0.1:20180"
+            title, body, meta = doc_ingest.extract_youtube("https://youtu.be/UCs7ABCD123?t=1", transcribe_audio=False)
+        self.assertEqual((title, meta["method"]), ("교육 영상 fixture", "subtitles"))
+        self.assertIn("공개 교육 자막 fixture", body)
+        self.assertEqual(execute.call_count, 2)
+        for args, kwargs in execute.call_args_list:
+            argv = args[0]
+            self.assertEqual(argv[-2:], ["--", "https://www.youtube.com/watch?v=UCs7ABCD123"])
+            self.assertEqual(argv[argv.index("--proxy") + 1], "http://127.0.0.1:20180")
+            self.assertTrue({"--ignore-config", "--no-plugin-dirs", "--no-playlist"} <= set(argv))
+            self.assertNotIn("TEST_SECRET", kwargs["env"])

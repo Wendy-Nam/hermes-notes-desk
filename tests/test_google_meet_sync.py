@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -221,7 +222,7 @@ def get_client(timeout):
                     if complete:
                         (folder / "views/timeline.md").write_text("Existing extra view", encoding="utf-8")
                         (folder / "refined.md").write_text("Existing local refinement", encoding="utf-8")
-                    with ne.get_db() as db:
+                    with closing(ne.get_db()) as db, db:
                         db.execute("CREATE TABLE IF NOT EXISTS google_meet_artifacts (document_id TEXT PRIMARY KEY,item_id TEXT UNIQUE,content_hash TEXT,source_version TEXT)")
                         db.execute("INSERT INTO google_meet_artifacts VALUES(?,?,?,?)", (doc, item, sync.content_digest(body), "version"))
                 self.assertEqual(sync.migrate_existing(ne), {"migrated": 1, "requires_remote": 1})

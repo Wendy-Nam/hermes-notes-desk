@@ -1,3 +1,4 @@
+from contextlib import closing
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -33,7 +34,7 @@ class RagSearchTest(TestCase):
         engine.index_item("source_document")
         self.add_source("embedded_other", "Other recording", "Long transcript of an unrelated recording. " * 90,
                         kind="transcript", category="lecture")
-        with engine.get_db() as conn:
+        with closing(engine.get_db()) as conn, conn:
             for idx in range(4):
                 conn.execute("INSERT INTO rag_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
                     f"original_chunk_{idx}", "embedded_other", "qa", "", idx,
@@ -68,3 +69,11 @@ class RagSearchTest(TestCase):
         hit, = engine.rag_search("SpecificUniqueTitle", top_k=1)
         self.assertEqual((hit["section_hint"], hit["snippet"], hit["item_id"]), ("제목", "SpecificUniqueTitle", "reference"))
         self.assertEqual(engine.rag_search("WhollyAbsentToken"), [])
+
+    def test_chunk_hints_never_use_the_next_passage_timestamp(self):
+        text = "## 배경\n첫 구간과 이어지는 설명입니다.\n[00:13] 발표자가 다음 주제를 소개했다.\n[00:42] 끝 설명입니다."
+        chunks = engine._split_chunks_with_hints(text, max_chars=36, overlap=0)
+        self.assertEqual([hint for hint, _ in chunks], ["배경", "[00:13]", "[00:42]"])
+        for hint, content in chunks:
+            if hint.startswith("["):
+                self.assertIn(hint, content)

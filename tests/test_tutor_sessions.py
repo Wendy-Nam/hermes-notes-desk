@@ -53,6 +53,8 @@ class TutorApiTest(unittest.TestCase):
             headers = {} if user is None else {"Tailscale-User-Login": user}
             if payload is not None:
                 headers["Content-Type"] = "application/json" if json_content else "text/plain"
+                if not json_content:
+                    headers["Sec-Fetch-Site"] = "same-origin"
                 payload = json.dumps(payload)
             client.request(method, endpoint + suffix, payload, headers)
             response = client.getresponse()
@@ -80,6 +82,146 @@ class TutorApiTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(self.request("POST", payload={"backend": "model"}, endpoint=endpoint)[1]["display_name"], "AI 튜터")
             self.assertEqual(len(self.request("GET", "/" + chat)[1]["messages"]), 2)
+
+    def test_note_edit_preview_and_atomic_apply_are_scoped_to_selected_occurrence(self):
+        path = self.note / "views" / "custom_handout.md"
+        original = "## 선택한 보기\n\n선택된 도구.\n\n다시 선택된 도구.\n"
+        path.write_text(original, encoding="utf-8")
+        start = f"/api/items/{self.note_id}/edit-proposals"
+        draft = json.dumps({"summary": "한 구절 수정", "edits": [{"before": "선택된 도구", "after": "검증된 도구", "occurrence": 0}]})
+        with patch.object(engine, "llm_chat", return_value=(draft, "fixture")) as model:
+            status, result = self.request("POST", endpoint=start, payload={
+                "view_key": "custom_handout", "instruction": "둘째 구절만 수정해", "selection": "선택된 도구",
+                "selection_occurrence": 1, "expected_text": original,
+            })
+        self.assertEqual(status, 200, result)
+        self.assertEqual(path.read_text(), original)
+        self.assertIn('"target": "선택된 도구"', model.call_args.args[0][1]["content"])
+        self.assertEqual(result["edits"][0]["start"], original.rindex("선택된 도구"))
+        apply_body = {name: result[name] for name in ("view_key", "base_hash", "edits")}
+        with patch.object(engine, "index_item_embeddings"):
+            status, _ = self.request("POST", "/apply", apply_body, endpoint=start)
+        self.assertEqual(status, 200)
+        self.assertEqual(path.read_text(), "## 선택한 보기\n\n선택된 도구.\n\n다시 검증된 도구.\n")
+        self.assertEqual(self.request("POST", "/apply", apply_body, endpoint=start)[0], 409)
+        self.assertFalse((self.note / "qa.json").exists())
+
+    def test_note_edit_preview_returns_validation_errors_and_manual_save_invalidates_draft(self):
+        path = self.note / "views" / "custom_handout.md"
+        original = path.read_text()
+        start = f"/api/items/{self.note_id}/edit-proposals"
+        body = {"view_key": "custom_handout", "instruction": "고쳐줘"}
+        self.assertEqual(self.request("POST", endpoint=start, payload={**body, "expected_text": "이미 이전 버전"})[0], 409)
+        self.assertEqual(self.request("POST", endpoint=start, payload={**body, "view_key": "raw"})[0], 403)
+        body_mock = json.dumps({"edits": [{"before": "선택된 도구", "after": "변경된 도구"}]})
+        with patch.object(engine, "llm_chat", return_value=(body_mock, "fixture")), patch.object(engine, "index_item_embeddings"):
+            status, result = self.request("POST", endpoint=start, payload=body)
+            self.assertEqual(status, 200)
+            self.assertTrue(engine.save_view_edit(self.note_id, "custom_handout", original + "\n\n동시에 수정한 노트.\n")["ok"])
+            apply_body = {name: result[name] for name in ("view_key", "base_hash", "edits")}
+            self.assertEqual(self.request("POST", "/apply", apply_body, endpoint=start)[0], 409)
+        self.assertIn("동시에 수정한 노트", path.read_text())
+        path.write_text("a" * (engine._EDIT_CONTEXT_MAX + 1))
+        with patch.object(engine, "llm_chat") as model:
+            self.assertEqual(self.request("POST", endpoint=start, payload=body)[0], 413)
+            model.assert_not_called()
+
+    def test_note_edit_changes_study_text_and_refined_script_while_protecting_meet_and_original_audio(self):
+        original_raw = "직접 수정할 자료의 내용."
+        study_path = self.note / "raw.txt"
+        study_path.write_text(original_raw)
+        engine.STUDY_DIR.mkdir(exist_ok=True)
+        archive = engine.STUDY_DIR / "source.md"
+        archive.write_text("---\ntitle: Source\n---\n\n" + original_raw + "\n\n## 📌 Q&A\n원래 질문과 답변")
+        native_source = self.directory / "source.pdf"
+        native_source.write_bytes(b"%PDF fixture binary")
+        engine.save_meta(self.note_id, {"title": "자료", "kind": "study", "md_path": str(archive), "source_ref": str(native_source)})
+        engine.index_item(self.note_id)
+        start = f"/api/items/{self.note_id}/edit-proposals"
+        mock = json.dumps({"edits": [{"before": "자료의 내용", "after": "자료의 정리된 내용"}]})
+        with patch.object(engine, "llm_chat", return_value=(mock, "fixture")), patch.object(engine, "index_item_embeddings"):
+            status, draft = self.request("POST", endpoint=start, payload={"view_key": "raw", "instruction": "원본 문장 수정"})
+            self.assertEqual(status, 200)
+            edit = {name: draft[name] for name in ("view_key", "base_hash", "edits")}
+            self.assertEqual(self.request("POST", "/apply", edit, endpoint=start)[0], 200)
+        self.assertIn("자료의 정리된 내용", study_path.read_text())
+        self.assertIn("자료의 정리된 내용", archive.read_text())
+        self.assertIn("원래 질문과 답변", archive.read_text())
+        self.assertEqual(native_source.read_bytes(), b"%PDF fixture binary")
+
+        engine.save_meta(self.note_id, {"title": "녹음", "kind": "transcript"})
+        engine.index_item(self.note_id)
+        refined = self.note / "refined.md"
+        dialogue = refined.read_text()
+        mock = json.dumps({"edits": [{"before": "실제로 나온", "after": "실제로 녹음된"}]})
+        env = {"NOTES_DESK_TUTOR_BACKEND": "hermes", "NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test"}
+        with (
+            patch.dict(os.environ, env),
+            patch("hermes_tutor.answer", return_value=mock) as hermes,
+            patch.object(engine, "index_item_embeddings"),
+        ):
+            status, draft = self.request("POST", endpoint=start, payload={"view_key": "refined", "instruction": "스크립트 교정"})
+            self.assertEqual(status, 200)
+            self.assertEqual(refined.read_text(), dialogue)
+            self.assertNotIn("account_scope", hermes.call_args.kwargs)
+            self.assertEqual(self.request("POST", "/apply",
+                                          {name: draft[name] for name in ("view_key", "base_hash", "edits")},
+                                          endpoint=start)[0], 200)
+        self.assertIn("실제로 녹음된", refined.read_text())
+        engine.save_meta(self.note_id, {"title": "Meet", "kind": "transcript", "source_type": "google_meet"})
+        engine.index_item(self.note_id)
+        self.assertEqual(self.request("POST", endpoint=start, payload={"view_key": "refined", "instruction": "원문 변경"})[0], 403)
+
+    def test_note_edit_does_not_allow_generated_visuals_to_disappear(self):
+        path = self.note / "views" / "custom_handout.md"
+        visual = "![포스터](./images/view_fixture.png)"
+        original = f"## 보존할 노트\n\n{visual}\n\n끝."
+        path.write_text(original, encoding="utf-8")
+        start = f"/api/items/{self.note_id}/edit-proposals"
+        model = json.dumps({"edits": [{"before": visual, "after": ""}]})
+        with patch.object(engine, "llm_chat", return_value=(model, "fixture")):
+            status, _ = self.request("POST", endpoint=start, payload={"view_key": "custom_handout", "instruction": "그림을 지워줘"})
+        self.assertEqual(status, 409)
+        self.assertEqual(path.read_text(), original)
+
+    def test_recording_regeneration_does_not_overwrite_committed_edit(self):
+        path = self.note / "refined.md"
+        (self.note / "raw.txt").write_text("녹음된 원문")
+        running = threading.Event()
+        resume = threading.Event()
+        blocked = []
+
+        def refine(*_args, **_kwargs):
+            running.set()
+            self.assertTrue(resume.wait(timeout=4))
+            return "이전에 시작한 재생성 결과"
+
+        def regenerate():
+            try:
+                engine.re_refine_item(self.note_id)
+            except ValueError as error:
+                blocked.append(str(error))
+
+        draft = json.dumps({"edits": [{"before": "실제로 나온", "after": "회의에서 확인한"}]})
+        with (
+            patch.object(engine, "refine_transcript_text", side_effect=refine),
+            patch.object(engine, "llm_chat", return_value=(draft, "fixture")),
+            patch.object(engine, "index_item_embeddings"),
+        ):
+            thread = threading.Thread(target=regenerate)
+            thread.start()
+            try:
+                self.assertTrue(running.wait(timeout=4))
+                start = f"/api/items/{self.note_id}/edit-proposals"
+                status, result = self.request("POST", endpoint=start, payload={"view_key": "refined", "instruction": "표현 교정"})
+                self.assertEqual(status, 200)
+                self.assertEqual(self.request("POST", "/apply", {key: result[key] for key in ("base_hash", "edits", "view_key")},
+                                              endpoint=start)[0], 200)
+            finally:
+                resume.set()
+                thread.join(timeout=4)
+        self.assertEqual(len(blocked), 1)
+        self.assertIn("회의에서 확인한", path.read_text())
 
     def create(self, scope="note"):
         params = {"scope": scope}
@@ -134,7 +276,7 @@ class TutorApiTest(unittest.TestCase):
         path = f"/{session_id}/messages"
         hit = {
             "item_id": self.note_id, "title": "사용자 노트", "category": "meeting", "recorded_at": "2026-12-06",
-            "section_hint": "[00:45]", "source_kind": "transcript", "snippet": "회의 근거", "text": "회의 근거",
+            "section_hint": "[00:45]", "source_kind": "transcript", "snippet": "회의 근거", "text": "[00:45] 회의 근거",
             "vec_score": 0.85, "match_type": "hybrid",
         }
         first = {"question": "의사결정 회의 결과", "request_id": "turn-1"}
@@ -163,7 +305,7 @@ class TutorApiTest(unittest.TestCase):
         all_path = f"/{all_session}/messages"
         hit = {
             "item_id": self.note_id, "title": "사용자 노트", "category": "meeting", "recorded_at": "2026-12-06",
-            "section_hint": "[00:45]", "source_kind": "transcript", "snippet": "회의 근거", "text": "회의 근거",
+            "section_hint": "[00:45]", "source_kind": "transcript", "snippet": "회의 근거", "text": "[00:45] 회의 근거",
             "vec_score": 0.85, "match_type": "hybrid",
         }
         with patch.object(engine, "llm_chat", return_value=("예전 답변", "fixture")):

@@ -44,16 +44,20 @@ class ConnectionSettingsTest(unittest.TestCase):
             context.start()
             self.addCleanup(context.stop)
 
-    def request(self, listener, login=None, payload=None, *, content_type="application/json", probe=False):
+    def request(self, listener, login=None, payload=None, *, content_type="application/json", probe=False, discover=False):
         url = f"http://127.0.0.1:{listener.server_port}/api/settings/connections"
         if probe:
             url += "/test"
+        elif discover:
+            url += "/models"
         headers = {"Content-Type": content_type}
+        if content_type != "application/json":
+            headers["Sec-Fetch-Site"] = "same-origin"
         if login is not None:
             headers["Tailscale-User-Login"] = login
         body = json.dumps(payload).encode() if payload is not None else None
         request = Request(url, data=body, headers=headers,
-                          method="POST" if probe else ("PUT" if body is not None else "GET"))
+                          method="POST" if probe or discover else ("PUT" if body is not None else "GET"))
         try:
             with urlopen(request, timeout=5) as response:
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
@@ -92,6 +96,126 @@ class ConnectionSettingsTest(unittest.TestCase):
 
         listener = self.listen(Provider)
         return f"http://127.0.0.1:{listener.server_port}/v1", requests
+
+    def model_fixture(self, reply_to):
+        requests = []
+
+        class Provider(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.path, self.headers))
+                status, reply, headers = reply_to(self.path)
+                payload = json.dumps(reply).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                try:
+                    self.wfile.write(payload)
+                except BrokenPipeError:
+                    pass
+
+            def log_message(self, *_args):
+                pass
+
+        listener = self.listen(Provider)
+        return f"http://127.0.0.1:{listener.server_port}/v1", requests
+
+    def test_model_discovery_follows_only_opaque_pagination_and_masks_credentials(self):
+        key = "actual-candidate-fixture-key"
+
+        def respond(path):
+            if path == "/v1/models":
+                return 200, {"data": [{"id": "vendor/한국어"}, {"id": "x-model"}, {"id": key},
+                                        {"id": "old-llm-fixture-key"}, {"id": 20}, {"id": "line\nfeed"}],
+                             "has_more": True, "last_id": "opaque/다음?x=1",
+                             "next": "https://example.org/sensitive"}, {}
+            return 200, {"data": [{"id": "x-model"}, {"id": "other vendor model"}],
+                         "has_more": True, "next_cursor": "https://example.org/tampered"}, {}
+
+        addr, calls = self.model_fixture(respond)
+        web = self.listen(server.NotesHandler)
+        body = {"provider": "model", "values": {"LLM_BASE_URL": addr, "LLM_API_KEY": key}}
+        self.assertEqual(self.request(web, "guest@example.org", body, discover=True)[0], 403)
+        self.assertEqual(calls, [])
+        status, result = self.request(web, "owner@example.org", body, discover=True)
+        self.assertEqual((status, result["provider"], result["models"]),
+                         (200, "model", ["vendor/한국어", "x-model", "other vendor model"]))
+        self.assertEqual([path for path, _ in calls], ["/v1/models", "/v1/models?after=opaque%2F%EB%8B%A4%EC%9D%8C%3Fx%3D1"])
+        self.assertTrue(all(headers["Authorization"] == f"Bearer {key}" for _, headers in calls))
+        self.assertFalse(self.state.exists())
+
+    def test_model_discovery_checks_current_draft_and_bound_hermes_account(self):
+        addr, calls = self.model_fixture(lambda path: (200, {"data": [{"id": "여울이"}]}, {}))
+        web = self.listen(server.NotesHandler)
+        owner = "owner@example.org"
+        body = {"provider": "model", "values": {"LLM_BASE_URL": addr}}
+        self.assertEqual(self.request(web, owner, body, discover=True)[0], 409)
+        self.assertEqual(calls, [])
+        status, result = self.request(web, owner, {**body, "clear": ["LLM_API_KEY"]}, discover=True)
+        self.assertEqual((status, result["models"]), (200, ["여울이"]))
+        self.assertNotIn("Authorization", calls[-1][1])
+        body = {"provider": "hermes", "values": {"NOTES_DESK_HERMES_BASE_URL": addr}}
+        with patch.dict(os.environ, {"NOTES_DESK_HERMES_BASE_URL": addr, "NOTES_DESK_HERMES_API_KEY": "bound-hermes-key"}):
+            status, result = self.request(web, owner, body, discover=True)
+            self.assertEqual((status, result["models"], result["provider"]), (200, ["여울이"], "hermes"))
+            self.assertEqual(calls[-1][1]["Authorization"], "Bearer bound-hermes-key")
+            history = list(calls)
+            with patch.dict(os.environ, {"NOTES_DESK_SETTINGS_ADMIN_LOGIN": "operator@example.org"}):
+                self.assertEqual(self.request(web, "operator@example.org", body, discover=True)[0], 403)
+            self.assertEqual(history, calls)
+        self.assertFalse(self.state.exists())
+
+    def test_model_discovery_leaves_manual_input_available_on_provider_errors(self):
+        web = self.listen(server.NotesHandler)
+        target, redirected = self.model_fixture(lambda path: (200, {"data": [{"id": "leaked"}]}, {}))
+        cases = (
+            (302, {}, {"Location": target + "/models"}, 1024, 502),
+            (401, {"error": "credential-fixture"}, {}, 1024, 502),
+            (200, {"unsupported": True}, {}, 1024, 502),
+            (200, {"data": [{"id": "big" * 240}]}, {}, 64, 502),
+            (200, {"data": []}, {}, 1024, 200),
+        )
+        for code, document, headers, max_bytes, expected in cases:
+            with self.subTest(code=code, document=document, max_bytes=max_bytes):
+                addr, calls = self.model_fixture(lambda path: (code, document, headers))
+                body = {"provider": "model", "values": {"LLM_BASE_URL": addr, "LLM_API_KEY": "credential-fixture"}}
+                with patch.object(settings, "_MODELS_MAX_BYTES", max_bytes):
+                    status, result = self.request(web, "owner@example.org", body, discover=True)
+                self.assertEqual(status, expected)
+                self.assertEqual(len(calls), 1)
+                if expected == 502:
+                    self.assertIn("직접 입력", result["error"])
+                    self.assertNotIn("credential-fixture", str(result))
+                else:
+                    self.assertEqual(result["models"], [])
+        self.assertEqual(redirected, [])
+
+    def test_saved_base_model_only_changes_inherited_detail_and_deep_tiers(self):
+        owner = "owner@example.org"
+        status, _ = settings.service_settings(owner, False, write=True,
+                                               payload={"values": {"NOTES_DESK_FAST_MODEL": "selected-base"}})
+        self.assertEqual(status, 200)
+        runtime = engine.runtime_config()
+        for tier in ("DETAIL", "DEEP"):
+            self.assertEqual(runtime[f"NOTES_DESK_{tier}_MODEL"], "selected-base")
+        for tier in ("VISION", "IMAGE"):
+            name = f"NOTES_DESK_{tier}_MODEL"
+            self.assertEqual(runtime[name], settings.DEFAULTS[name])
+        # Explicit legacy installation tiers and previously saved tier choices stay independent.
+        explicit = settings.DEFAULTS["NOTES_DESK_FAST_MODEL"]
+        with patch.dict(os.environ, {"NOTES_DESK_DETAIL_MODEL": explicit}):
+            self.assertEqual(engine.runtime_config()["NOTES_DESK_DETAIL_MODEL"], explicit)
+            status, _ = settings.service_settings(owner, False, write=True,
+                                                   payload={"values": {"NOTES_DESK_DEEP_MODEL": "saved-deep"}})
+            self.assertEqual(status, 200)
+            status, _ = settings.service_settings(owner, False, write=True,
+                                                   payload={"values": {"NOTES_DESK_FAST_MODEL": "new-base"}})
+            self.assertEqual(status, 200)
+            runtime = engine.runtime_config()
+            self.assertEqual((runtime["NOTES_DESK_DETAIL_MODEL"], runtime["NOTES_DESK_DEEP_MODEL"]),
+                             (explicit, "saved-deep"))
 
     def test_model_probe_uses_exact_draft_stream_model_redacts_response_and_never_saves(self):
         sse = (
