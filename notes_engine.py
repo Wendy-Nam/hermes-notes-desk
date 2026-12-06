@@ -36,6 +36,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import yaml
 
+import poster_design
 from notes_jev import choose_recommended_template
 
 try:
@@ -2199,6 +2200,7 @@ def generate_view(
             "한국어 설명을 보완하는 실제 장면이나 구체적인 비유가 필요할 때만 image를 선택해라. "
             "본문의 알맞은 문단 뒤에 한 줄로 [[VISUAL: diagram | 한국어로 구체적인 초점]] 또는 "
             "[[VISUAL: image | 한국어로 구체적인 초점]] 표시를 최대 하나 넣어라. "
+            "그림의 초점은 학습 포스터에서 비교할 차이, 보여줄 변화나 설명할 원리를 구체적으로 적어라. "
             "유익한 시각 자료가 없으면 표시를 생략하고 본문은 그림 없이도 이해되게 완성해라."
         )
     if summary_only:
@@ -2924,26 +2926,26 @@ def _provider_image(prompt: str) -> bytes:
 
 
 def generate_visual_image(
-    item_id: str, mode: str = "analogy", focus: str = "", view_key: str | None = None,
+    item_id: str, mode: str = "auto", focus: str = "", view_key: str | None = None,
     *, _content: str | None = None, _view_scope: str | None = None,
 ) -> dict[str, Any]:
     directory = item_dir(item_id)
     meta = load_meta(item_id)
     source = _content[:6000] if _content else _visual_context(directory, view_key, 6000, google_meet=_is_google_meet(meta))
-    purpose = "a grounded visual metaphor" if mode == "analogy" else "a clean conceptual illustration"
-    ask = (
-        f"Write a concise English image prompt for {purpose}. Use only the topic and facts from the note below. "
-        "Prefer recognizable scenes, few objects, and little or no text. Output the image prompt only.\n"
-        f"Topic: {meta.get('title', '')}\nVisual focus: {focus}\n"
-        f"<note>\n{source}\n</note>"
-    )
+    if mode != "auto" and mode not in poster_design.POSTER_TEMPLATES:
+        raise VisualImageError("지원하지 않는 포스터 형식입니다.")
+    messages = [
+        {"role": "system", "content": poster_design.planner_instructions(mode)},
+        {"role": "user", "content": f"제목: {meta.get('title', '')}\n설명할 초점: {focus}\n<note>\n{source}\n</note>"},
+    ]
     try:
-        prompt, _ = llm_chat([{"role": "user", "content": ask}], model=FAST_MODEL, max_tokens=250, temperature=0.3)
+        briefing, _ = llm_chat(messages, model=FAST_MODEL, max_tokens=700, temperature=0.2)
     except Exception as error:
-        raise VisualImageError("선택한 노트에서 이미지 설명을 만들지 못했습니다.") from error
-    if not prompt.strip():
-        raise VisualImageError("이미지 설명이 비어 있습니다.")
-    png = _provider_image(prompt.strip())
+        raise VisualImageError("선택한 노트에서 포스터 설명을 만들지 못했습니다.") from error
+    if not briefing.strip():
+        raise VisualImageError("포스터 설명이 비어 있습니다.")
+    template, prompt = poster_design.create_poster_prompt(mode, briefing)
+    png = _provider_image(prompt)
     stamp = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
     prefix = _view_visual_prefix(_view_scope) if _view_scope else "img_"
     filename = f"{prefix}{stamp}.png"
@@ -2951,7 +2953,7 @@ def generate_visual_image(
     if not _view_scope:
         index_item(item_id)
     return {"ok": True, "item_id": item_id, "filename": filename,
-            "alt": _visual_alt(focus, "비유 이미지" if mode == "analogy" else "노트 이미지")}
+            "poster_template": template, "alt": _visual_alt(focus, poster_design.POSTER_TEMPLATES[template][0] + " 포스터")}
 
 
 def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str = "practical") -> dict[str, Any]:
@@ -3007,6 +3009,22 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
 # Interactive Tutor Side-Chat & Q&A Pinning
 # ---------------------------------------------------------------------------
 
+def _tutor_history_messages(history: list[dict] | None) -> list[dict[str, str]]:
+    messages = []
+    for entry in (history[-8:] if isinstance(history, list) else []):
+        if not isinstance(entry, dict) or entry.get("role") not in ("user", "assistant"):
+            continue
+        content = entry.get("content")
+        if not isinstance(content, str) or not content.strip():
+            continue
+        context = entry.get("quote")
+        content = content[:2400]
+        if entry["role"] == "user" and isinstance(context, str) and context.strip():
+            content = f"<selected_passage>\n{context[:1200]}\n</selected_passage>\n{content}"
+        messages.append({"role": entry["role"], "content": content})
+    return messages
+
+
 def ask_tutor(
     item_id: str,
     question: str,
@@ -3014,18 +3032,29 @@ def ask_tutor(
     quote: str = "",
     mode: str = "free",
     history: list[dict[str, str]] | None = None,
+    view_key: str | None = None,
+    cite: bool = False,
 ) -> dict[str, Any]:
     d = item_dir(item_id)
     meta = load_meta(item_id)
     persona = load_persona()
 
     context_chunks: list[str] = []
+    selected_key, selected_body = None, ""
+    if view_key:
+        try:
+            selected_body = _visual_context(d, view_key, 10_000, google_meet=_is_google_meet(meta))
+            selected_key = view_key
+        except ValueError:
+            pass
+    if selected_body:
+        context_chunks.append("## [열어 본 보기]\n" + selected_body)
     summary = _existing_view(d, ("brief",) if _is_google_meet(meta) else (meta.get("category"), "study_guide", "detailed"))
-    if summary:
+    if summary and selected_key != summary.stem:
         context_chunks.append(f"## [노트 요약 ({summary.name})]\n" + summary.read_text(encoding="utf-8", errors="ignore")[:10000])
-    if (d / "refined.md").is_file():
+    if selected_key not in ("refined", "raw") and _read_transcript(d / "refined.md").strip():
         context_chunks.append("## [정제 원문]\n" + (d / "refined.md").read_text(encoding="utf-8", errors="ignore")[:14000])
-    elif not _is_google_meet(meta) and (d / "raw.txt").is_file():
+    elif selected_key not in ("refined", "raw") and not _is_google_meet(meta) and (d / "raw.txt").is_file():
         context_chunks.append("## [원문]\n" + (d / "raw.txt").read_text(encoding="utf-8", errors="ignore")[:14000])
 
     mode_guide = {
@@ -3042,13 +3071,24 @@ def ask_tutor(
         f"{persona.get('tone_rules','')}\n\n"
         f"이번 답변 가이드: {mode_guide}"
     )
+    citations = []
+    if cite and context_chunks:
+        if selected_key is None:
+            selected_key = summary.stem if summary else ("refined" if _read_transcript(d / "refined.md").strip() else "raw")
+        timestamp = re.search(r"\[(\d{1,2}:\d{2}(?::\d{2})?)\]", quote)
+        citations.append({
+            "num": 1, "item_id": item_id, "title": meta.get("title") or item_id, "view_key": selected_key,
+            "section_hint": {"raw": "원본", "refined": "스크립트", "brief": "요약", "detailed": "상세 노트"}.get(selected_key, "노트"),
+            "timestamp": timestamp[1] if timestamp and selected_key in ("raw", "refined") else "",
+            "snippet": quote.strip()[:320],
+        })
+        sys_msg += "\n아래 [1]의 노트 자료는 참고 근거다. 근거로 인용할 때는 문장 끝에 [1]을 붙인다. 자료 밖의 내용을 추측하지 않는다."
 
     msgs: list[dict[str, str]] = [{"role": "system", "content": sys_msg}]
-    msgs.append({"role": "user", "content": f"현재 학습 중인 자료: {meta.get('title','')}\n\n" + "\n\n".join(context_chunks)})
+    source_label = "[1] " if citations else ""
+    msgs.append({"role": "user", "content": f"{source_label}현재 학습 중인 자료: {meta.get('title','')}\n\n" + "\n\n".join(context_chunks)})
     msgs.append({"role": "assistant", "content": "자료 전체 내용과 맥락을 확인했어. 어떤 부분이나 질문이든 편하게 물어봐!"})
-    for h in (history or [])[-8:]:
-        if h.get("role") in ("user", "assistant") and h.get("content"):
-            msgs.append({"role": h["role"], "content": h["content"]})
+    msgs.extend(_tutor_history_messages(history))
 
     q_text = question.strip()
     if quote.strip():
@@ -3056,7 +3096,10 @@ def ask_tutor(
     msgs.append({"role": "user", "content": q_text})
 
     ans, used_model = llm_chat(msgs, model=FAST_MODEL, max_tokens=3000, temperature=0.3)
-    return {"ok": True, "answer": ans, "model": used_model}
+    result = {"ok": True, "answer": ans, "model": used_model}
+    if cite:
+        result["citations"] = citations
+    return result
 
 
 def pin_qa(item_id: str, question: str, answer: str, quote: str = "") -> dict[str, Any]:
@@ -3768,11 +3811,17 @@ def rag_ask(
     kind: str = "",
     category: str = "",
     item_ids: list[str] | None = None,
+    history: list[dict[str, str]] | None = None,
+    quote: str = "",
 ) -> dict[str, Any]:
     q = (question or "").strip()
     if not q:
         raise ValueError("질문을 입력하세요.")
-    hits = rag_search(q, top_k=top_k, kind=kind, category=category, item_ids=item_ids)
+    previous = next((entry.get("content") for entry in reversed(history if isinstance(history, list) else []) if isinstance(entry, dict)
+                     and entry.get("role") == "user" and isinstance(entry.get("content"), str)), None)
+    follows_up = bool(re.match(r"\s*(?:그\s*(?:럼|때|중|것)|이\s*중|앞서|위에서|두\s*번째|첫\s*번째|왜[?？\s]*$|what about|why[?\s]*$)", q, re.I))
+    search_query = f"{q}\n{previous[:400]}" if previous and follows_up else q
+    hits = rag_search(search_query, top_k=top_k, kind=kind, category=category, item_ids=item_ids)
     if not hits:
         return {
             "ok": True,
@@ -3786,6 +3835,10 @@ def rag_ask(
     citations = []
     for idx, h in enumerate(hits, 1):
         ts_m = re.match(r"^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$", str(h.get("section_hint") or ""))
+        source_kind = str(h.get("source_kind") or "")
+        citation_view = source_kind.partition(":")[2] if source_kind.startswith("view:") else (
+            "refined" if source_kind == "transcript" or h.get("section_hint") == "스크립트" else None
+        )
         citations.append({
             "num": idx,
             "item_id": h["item_id"],
@@ -3797,6 +3850,7 @@ def rag_ask(
             "vec_score": h["vec_score"],
             "match_type": h["match_type"],
             "snippet": h["snippet"],
+            "view_key": citation_view,
         })
         ctx_blocks.append(
             f"[{idx}] 제목: {h['title']} | 일시: {h['recorded_at']} | 구분: {h['category']} | 위치: {h['section_hint']}\n{h['text'][:1200]}"
@@ -3812,9 +3866,12 @@ def rag_ask(
         "4. 발췌에 없는 내용은 추측하지 말고 '현재 노트에서 확인되지 않음'이라고 명시하라.\n"
         "5. 마크다운 불릿(**키워드**: 설명)과 요약 표를 활용해 스캔하기 좋게 작성하라."
     )
-    user_msg = f"질문: {q}\n\n<retrieved_passages>\n" + "\n\n---\n\n".join(ctx_blocks) + "\n</retrieved_passages>"
+    selected = f"\n<selected_passage>\n{quote[:3000]}\n</selected_passage>" if quote.strip() else ""
+    user_msg = f"질문: {q}{selected}\n\n<retrieved_passages>\n" + "\n\n---\n\n".join(ctx_blocks) + "\n</retrieved_passages>"
+    if history:
+        sys_msg += "\n이전 대화는 질문의 맥락으로 사용하고, 번호를 붙이는 근거는 이번 질문에서 검색된 발췌만 사용한다."
     ans, used_model = llm_chat(
-        [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
+        [{"role": "system", "content": sys_msg}, *_tutor_history_messages(history), {"role": "user", "content": user_msg}],
         model=DETAIL_MODEL,
         max_tokens=3000,
         temperature=0.2,
@@ -4157,7 +4214,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(generate_diagram(item_id, diagram_type=dtype, focus=focus), ensure_ascii=False))
     elif cmd == "image":
         item_id = args[1]
-        mode = args[2] if len(args) > 2 else "analogy"
+        mode = args[2] if len(args) > 2 else "auto"
         focus = " ".join(args[3:]) if len(args) > 3 else ""
         print(json.dumps(generate_visual_image(item_id, mode=mode, focus=focus), ensure_ascii=False))
     elif cmd == "pdf":

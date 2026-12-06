@@ -15,6 +15,7 @@ from PIL import Image
 
 import notes_engine as engine
 import pdf_export
+import poster_design
 import server
 
 
@@ -51,22 +52,77 @@ class NoteVisualTest(unittest.TestCase):
             self.assertTrue(request.full_url.endswith("/images/generations"))
             payload = json.loads(request.data)
             self.assertEqual(payload["model"], engine.IMAGE_MODEL)
+            prompt = payload["prompt"]
+            self.assertIn("Korean educational wall poster", prompt)
+            self.assertIn("aligned columns", prompt)
+            self.assertIn("No photorealism", prompt)
+            self.assertIn("정해진 두 과정의 차이를 비교", prompt)
             data = base64.b64encode(tiny_image("JPEG")).decode()
             return io.BytesIO(json.dumps({"data": [{"b64_json": data}]}).encode())
 
         with (
-            patch.object(engine, "llm_chat", return_value=("Illustrate the chosen passage", "default")) as model,
+            patch.object(engine, "llm_chat", return_value=(json.dumps({
+                "template": "sequence", "briefing": "정해진 두 과정의 차이를 비교",
+            }), "default")) as model,
             patch.object(engine._DIRECT_OPENER, "open", side_effect=response),
         ):
-            job = engine.generate_visual_image(self.item, focus="가동 원리", view_key="raw")
+            job = engine.generate_visual_image(self.item, mode="comparison", focus="가동 원리", view_key="raw")
         self.assertIn("Exact raw selected contents", str(model.call_args))
         self.assertNotIn("Other timeline content", str(model.call_args))
         self.assertEqual(job["alt"], "가동 원리")
+        self.assertEqual(job["poster_template"], "comparison")
         saved = self.directory / "images" / job["filename"]
         with Image.open(saved) as image:
             self.assertEqual(image.format, "PNG")
             image.verify()
         self.assertIn(saved.name, engine.get_item_detail(self.item)["images"])
+
+    def test_poster_layout_options_and_operational_fallback_keep_rendering_guidance(self):
+        keys = [option["key"] for option in poster_design.template_options()]
+        self.assertEqual(keys, ["auto", *poster_design.POSTER_TEMPLATES])
+        for key, reply in (("concept", '{"template":"unknown","briefing":"유효한 설명"}'),
+                           ("concept", "유효한 설명"),
+                           ("cycle", '```json\n{"template":"cycle","briefing":"유효한 설명"}\n```')):
+            with self.subTest(reply=reply):
+                selected, prompt = poster_design.create_poster_prompt("auto", reply)
+                self.assertEqual(selected, key)
+                self.assertIn("유효한 설명", prompt)
+                self.assertIn("correctly spelled Korean labels", prompt)
+                self.assertIn("No photorealism", prompt)
+
+    def test_auto_poster_is_generated_from_the_template_body_and_scoped_to_its_view(self):
+        content = """## 처리 단계
+입력 정규화 후 출력 검증을 진행합니다.
+[[VISUAL: image | 입력과 출력 검증]]
+## 추가 조건
+실패한 입력은 다시 시도합니다.
+"""
+        planner = json.dumps({"template": "sequence", "briefing": "입력, 정규화, 출력 검증을 순서대로 그립니다."})
+        with (
+            patch.object(engine, "llm_chat", side_effect=[(content, "text"), (planner, "poster")]) as model,
+            patch.object(engine, "_provider_image", return_value=tiny_image()) as image,
+            patch.object(engine, "index_item_embeddings"),
+        ):
+            result = engine.generate_view(self.item, "lecture", visual="auto")
+        self.assertEqual(model.call_count, 2)
+        self.assertIn("입력 정규화 후 출력 검증", str(model.call_args))
+        self.assertNotIn("Exact raw selected contents", str(model.call_args))
+        prompt = image.call_args.args[0]
+        self.assertIn("numbered strip", prompt)
+        self.assertIn("출력 검증을 순서대로", prompt)
+        self.assertIn("Korean educational wall poster", prompt)
+        generated = result["visual"]
+        self.assertEqual(generated["directory"], "images")
+        self.assertTrue(generated["filename"].startswith(engine._view_visual_prefix("lecture")))
+        created = self.directory / "images" / generated["filename"]
+        self.assertTrue(created.is_file())
+        detail = engine.get_item_detail(self.item)
+        markdown = detail["views"]["lecture"]
+        tail = f"./images/{generated['filename']}"
+        self.assertEqual(markdown.count(tail), 1)
+        self.assertLess(markdown.index(tail), markdown.index("추가 조건"))
+        self.assertNotIn(tail, detail["views"]["timeline"])
+        self.assertNotIn(generated["filename"], detail["images"])
 
     def test_provider_url_is_validated_before_publish(self):
         response = io.BytesIO(b'{"data":[{"url":"https://example.com/render.webp"}]}')

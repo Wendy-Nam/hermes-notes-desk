@@ -4,6 +4,8 @@
 !server.py
 !notes_engine.py
 !notes_jev.py
+!poster_design.py
+!tutor_sessions.py
 !doc_ingest.py
 !pdf_export.py
 !diagram_design.py

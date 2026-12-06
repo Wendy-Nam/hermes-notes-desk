@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -60,12 +61,17 @@ os.environ["NOTES_DESK_DATA_DIR"] = str(DATA_DIR)
 os.environ.setdefault("NOTES_DESK_APP_DIR", str(HERE))
 
 import doc_ingest  # noqa: E402
+import poster_design  # noqa: E402
 import notes_engine as ne  # noqa: E402
+from tutor_sessions import TutorSessionError, TutorSessions  # noqa: E402
 
 ALLOWED_LOGINS_FILE = Path(os.environ.get("NOTES_DESK_ALLOWED_LOGINS_FILE", "/var/lib/notes-desk/allowed_logins.txt"))
 ALLOW_LOCALHOST = os.environ.get("NOTES_DESK_ALLOW_LOCALHOST", "1" if IN_CONTAINER and not CONTAINER_NAME else "0") == "1"
 SAFE_NAME_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._가-힣-]{1,180}\Z")
 SAFE_ID_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._-]{1,120}\Z")
+
+TUTOR_SESSION_ROUTE = re.compile(r"/api/tutor/sessions(?:/([a-f0-9]{32})(/messages)?)?\Z")
+TUTOR_REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
 
 JOBS_LOCK = threading.Lock()
 JOBS: dict[str, dict[str, Any]] = {}
@@ -146,7 +152,7 @@ class NotesHandler(BaseHTTPRequestHandler):
         sys.stderr.write(f"[{who}] {fmt % args}\n")
 
     def who(self) -> str:
-        return self.headers.get("Tailscale-User-Login", "")
+        return self.headers.get("Tailscale-User-Login", "").strip()
 
     def guard(self) -> bool:
         who = self.who()
@@ -204,6 +210,102 @@ class NotesHandler(BaseHTTPRequestHandler):
                 {"ok": False, "error": f"{label} 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."},
             )
         return self.send_json(200, {"ok": True, **result})
+
+    def tutor_result(self, operation, *, status: int = 200) -> None:
+        try:
+            result = operation()
+        except TutorSessionError as error:
+            return self.send_json(error.status, {"ok": False, "error": str(error)})
+        except (OSError, sqlite3.Error) as error:
+            self.log_message("Tutor storage unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "대화를 저장소에서 열지 못했습니다. 잠시 후 다시 시도해 주세요."})
+        return self.send_json(status, {"ok": True, **result})
+
+    def tutor_owner(self) -> str:
+        login = self.who().strip().casefold()
+        return hashlib.sha256((f"tailscale:{login}" if login else "localhost").encode("utf-8")).hexdigest()
+
+    def tutor_get(self, session_id: str | None) -> dict:
+        store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
+        owner = self.tutor_owner()
+        if session_id:
+            result = store.get(owner, session_id)
+            session = result["session"]
+            session["note_available"] = not session["item_id"] or ne.item_available(session["item_id"])
+            return result
+        sessions = store.list(owner)
+        if any(session["item_id"] for session in sessions):
+            with closing(ne.get_db()) as db:
+                available = {row["id"] for row in db.execute("SELECT id FROM items")}
+        else:
+            available = set()
+        for session in sessions:
+            session["note_available"] = not session["item_id"] or session["item_id"] in available
+        return {"sessions": sessions}
+
+    def tutor_create(self, body: dict) -> dict:
+        scope, item_id, view_key = body.get("scope"), body.get("item_id"), body.get("view_key")
+        quote, client_id = body.get("quote", ""), body.get("client_session_id")
+        if scope not in ("note", "all") or not isinstance(quote, str) or len(quote) > 12_000:
+            raise TutorSessionError(400, "질문할 범위나 선택한 문장을 확인하세요.")
+        if client_id is not None and (not isinstance(client_id, str) or not TUTOR_REQUEST_ID.fullmatch(client_id)):
+            raise TutorSessionError(400, "대화 요청 값을 확인하세요.")
+        note_title = ""
+        if scope == "note":
+            if not isinstance(item_id, str) or not SAFE_ID_RE.fullmatch(item_id):
+                raise TutorSessionError(400, "질문할 노트를 선택해 주세요.")
+            if view_key not in (None, "") and (not isinstance(view_key, str) or not ne._valid_view_key(view_key)
+                                                or ne._legacy_summary_view(view_key)):
+                raise TutorSessionError(400, "질문할 노트 보기를 확인하세요.")
+            if not ne.item_available(item_id):
+                raise TutorSessionError(404, "대화에 연결할 노트를 찾을 수 없습니다.")
+            note_title = str(ne.load_meta(item_id).get("title") or item_id)
+        else:
+            item_id, view_key = None, None
+        store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
+        result = store.create(self.tutor_owner(), scope, item_id, note_title, view_key or None, quote.strip(), client_id)
+        result["session"]["note_available"] = True
+        return result
+
+    def tutor_message(self, session_id: str, body: dict) -> dict:
+        question, request_id = body.get("question"), body.get("request_id")
+        mode, quote = body.get("mode", "free"), body.get("quote")
+        if (not isinstance(question, str) or not question.strip() or len(question) > 6_000
+                or not isinstance(request_id, str) or not TUTOR_REQUEST_ID.fullmatch(request_id)
+                or mode not in ("free", "analogy", "work", "evidence", "quiz")
+                or (quote is not None and (not isinstance(quote, str) or len(quote) > 12_000))):
+            raise TutorSessionError(400, "질문과 대화 요청 값을 확인하세요.")
+        owner = self.tutor_owner()
+        store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
+        pending, lease = store.reserve(owner, session_id, request_id, question.strip(), mode, quote.strip() if quote is not None else None)
+        session = pending["session"]
+        if lease is None:
+            session["note_available"] = not session["item_id"] or ne.item_available(session["item_id"])
+            return pending
+        history = pending["messages"]
+        selected = pending["quote"]
+        try:
+            if session["scope"] == "note":
+                if not ne.item_available(session["item_id"]):
+                    raise TutorSessionError(404, "이 대화에 연결된 노트를 찾을 수 없습니다.")
+                answer = _call_engine(ne.ask_tutor, session["item_id"], question.strip(), quote=selected,
+                                      mode=mode, history=history, view_key=session["view_key"], cite=True)
+            else:
+                answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected)
+            content = answer.get("answer") if isinstance(answer, dict) and answer.get("ok") else None
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Empty tutor answer")
+            citations = answer.get("citations")
+            result = store.complete(owner, session_id, request_id, lease, content.strip(),
+                                    citations if isinstance(citations, list) else [])
+        except Exception as error:
+            store.fail(owner, session_id, request_id, lease)
+            if isinstance(error, TutorSessionError):
+                raise
+            self.log_message("Tutor answer unavailable (%s)", type(error).__name__)
+            raise TutorSessionError(503, "답변을 받지 못했습니다. 같은 질문을 다시 보내 주세요.") from error
+        result["session"]["note_available"] = not session["item_id"] or ne.item_available(session["item_id"])
+        return result
 
     def send_bytes(self, code: int, data: bytes, ctype: str, *, cache: str = "no-store") -> None:
         self.send_response(code)
@@ -285,6 +387,10 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "base_path": BASE_PATH or "/",
             })
 
+        tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
+        if tutor_route and not tutor_route[2]:
+            return self.tutor_result(lambda: self.tutor_get(tutor_route[1]))
+
         if path == "/api/items":
             query = (q.get("q") or [""])[0]
             kind = (q.get("kind") or [""])[0]
@@ -294,6 +400,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             for item in items:
                 _add_audio_availability(item, item)
             return self.send_json(200, {"ok": True, "items": items})
+
+        if path == "/api/poster-templates":
+            return self.send_json(200, {"ok": True, "templates": poster_design.template_options()})
 
         if path == "/api/templates":
             return self.send_settings_result("템플릿 불러오기", lambda: {"templates": ne.load_templates()})
@@ -443,10 +552,20 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         path, _ = self.norm_path()
+        tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
+        if tutor_route and self.headers.get_content_type() != "application/json":
+            return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
         try:
             body = self.read_json_body()
         except Exception as e:
             return self.send_json(400, {"ok": False, "error": str(e)})
+
+        if tutor_route and (not tutor_route[1] or tutor_route[2]):
+            if not isinstance(body, dict):
+                return self.send_json(400, {"ok": False, "error": "대화 요청을 확인하세요."})
+            if tutor_route[2]:
+                return self.tutor_result(lambda: self.tutor_message(tutor_route[1], body))
+            return self.tutor_result(lambda: self.tutor_create(body), status=201)
 
         if path == "/api/settings/preferences":
             value = body.get("recommend_recording_template") if isinstance(body, dict) else None
@@ -663,9 +782,12 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "image":
+                mode = body.get("mode") or "auto"
+                if not isinstance(mode, str) or (mode != "auto" and mode not in poster_design.POSTER_TEMPLATES):
+                    return self.send_json(400, {"ok": False, "error": "지원하지 않는 포스터 형식입니다."})
                 payload = {
                     "item_id": item_id,
-                    "mode": str(body.get("mode") or "analogy"),
+                    "mode": mode,
                     "focus": str(body.get("focus") or ""),
                     "view_key": str(body.get("view_key") or "") or None,
                 }

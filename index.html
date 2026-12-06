@@ -495,7 +495,7 @@
     box-shadow: 0 16px 52px rgba(20, 22, 29, 0.23), 0 2px 7px rgba(20, 22, 29, 0.08);
     animation: chat-arrive 180ms var(--ease);
   }
-  .chat-pane[hidden], .chat-composer [hidden] { display: none; }
+  .chat-pane[hidden], .chat-pane [hidden] { display: none; }
   @keyframes chat-arrive {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
@@ -512,7 +512,8 @@
   .chat-head h2 { margin: 0; font-size: 15px; color: var(--ink-strong); }
   .chat-context { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-head .icon-btn { width: 32px; height: 32px; }
-  .chat-navigation { display: flex; gap: 3px; padding: 3px; margin: 9px 12px; border-radius: 9px; background: var(--stone); }
+  .chat-toolbar { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
+  .chat-navigation { display: flex; flex: 1; gap: 3px; padding: 3px; border-radius: 9px; background: var(--stone); }
   .chat-navigation button {
     flex: 1; height: 30px; border: 0; border-radius: 7px; background: transparent;
     color: var(--muted); font-size: var(--text-sm); font-weight: 650;
@@ -524,6 +525,19 @@
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     background: var(--canvas); padding: 16px 12px; display: flex; flex-direction: column; gap: 11px;
   }
+  .chat-history { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; background: var(--canvas); }
+  .chat-history-status { font-size: var(--text-sm); line-height: 1.5; color: var(--muted); margin: 0 0 8px; }
+  .chat-history-status:empty { display: none; }
+  .chat-history-status[role="alert"] { color: #a23b20; }
+  .chat-session-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .chat-session {
+    display: grid; gap: 4px; width: 100%; min-height: 49px; padding: 8px 10px;
+    text-align: start; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 9px;
+  }
+  .chat-session:focus-visible, .chat-session:hover { border-color: var(--accent); }
+  .chat-session strong, .chat-session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-session strong { font-size: var(--text-sm); }
+  .chat-session span { color: var(--muted); font-size: 12px; }
   .chat-bot-row { display: flex; align-items: flex-start; gap: 7px; max-width: 100%; }
   .chat-bot-row .chat-avatar { width: 27px; height: 27px; border-radius: 9px; font-size: 10px; font-weight: 750; }
   .chat-msg {
@@ -756,6 +770,8 @@
   .template-recommended { color: #a23b20; }
   .template-settings { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: var(--text-sm); }
   .template-settings[hidden] { display: none; }
+  .poster-format-note { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+  .poster-format-note[role="status"]:empty { display: none; }
   .view-management-dialog { width: min(440px, calc(100% - 24px)); }
   .view-delete-button { color: #a23b20; }
   @media (max-width: 600px) { .template-grid { grid-template-columns: minmax(0, 1fr); } }
@@ -1136,10 +1152,19 @@
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
     </button>
   </header>
-  <div class="chat-navigation" role="group" aria-label="AI 튜터 모드">
-    <button type="button" data-chat-action="question" aria-pressed="true" onclick="setChatAction('question')">질문</button>
-    <button type="button" data-chat-action="search" aria-pressed="false" onclick="setChatAction('search')">검색</button>
+  <div class="chat-toolbar">
+    <div class="chat-navigation" role="group" aria-label="AI 튜터 보기">
+      <button type="button" data-chat-action="question" aria-pressed="true" onclick="setChatAction('question')">대화</button>
+      <button type="button" data-chat-action="history" aria-pressed="false" onclick="setChatAction('history')">기록</button>
+      <button type="button" data-chat-action="search" aria-pressed="false" onclick="setChatAction('search')">검색</button>
+    </div>
+    <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
   </div>
+  <section class="chat-history" id="chatHistory" aria-label="대화 기록" hidden>
+    <p class="chat-history-status" id="chatHistoryStatus" role="status"></p>
+    <button type="button" class="btn btn-sm" id="chatHistoryRetry" onclick="loadChatHistory()" hidden>기록 다시 불러오기</button>
+    <ul class="chat-session-list" id="chatSessionList"></ul>
+  </section>
   <div class="chat-messages" id="chatMessages" role="log" aria-label="AI 튜터 대화" aria-live="polite" aria-atomic="false" tabindex="0"></div>
   <form class="chat-composer" id="chatComposer">
     <div id="pendingQuoteBox" class="chat-quote-preview" hidden>
@@ -1253,14 +1278,20 @@
 
 <dialog class="modal generation-dialog" id="imageDialog" aria-labelledby="imageDialogTitle">
   <div class="generation-head">
-    <h2 id="imageDialogTitle">비유 이미지 만들기</h2>
+    <h2 id="imageDialogTitle">학습 포스터 만들기</h2>
     <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">닫기</button>
   </div>
   <p class="generation-note"></p>
   <form onsubmit="event.preventDefault(); submitImagePicker(this)">
     <div class="field">
+      <label for="posterFormat">포스터 형식</label>
+      <select name="mode" id="posterFormat" aria-describedby="posterFormatDescription posterFormatFeedback" autofocus></select>
+      <p class="poster-format-note" id="posterFormatDescription"></p>
+      <p class="poster-format-note" id="posterFormatFeedback" role="status"></p>
+    </div>
+    <div class="field">
       <label for="imageFocus">강조할 개념 (선택)</label>
-      <input name="focus" id="imageFocus" placeholder="비우면 노트에서 선택" autofocus/>
+      <input name="focus" id="imageFocus" placeholder="비우면 노트에서 선택"/>
     </div>
     <div class="generation-footer">
       <div class="generation-status" role="status"></div>
@@ -1383,7 +1414,8 @@ let state = {
   chatOpen: false,
   chatScopePreference: null,
   chatAction: "question",
-  chatKey: null,
+  tutorThread: null,
+  searchThread: {turns: [], draft: "", quote: "", mode: "free", category: ""},
   chatThreads: new Map(),
   pendingAudioSeek: null,
   templates: { transcript: {}, study: {}, custom: {} },
@@ -1793,7 +1825,6 @@ async function reconcileDeletedNote(id) {
   state.deletedItemIds.add(id);
   state.items = state.items.filter(item => item.id !== id);
   toggleMulti(id, false);
-  state.chatThreads.delete(`note:${id}`);
   if (wasCurrent) {
     ++state.itemRequest;
     state.currentId = null;
@@ -2439,7 +2470,7 @@ async function renderMainContent() {
     if (d.images && d.images.length) {
       html += '<div class="studio-images">' + [...d.images].reverse().map(f => {
         const src = escapeHtml(noteAssetUrl(state.currentId, "images", f));
-        const label = escapeHtml(d.image_alts?.[f] || "비유 이미지");
+        const label = escapeHtml(d.image_alts?.[f] || "학습 이미지");
         return `<figure class="studio-image" data-image="${escapeHtml(f)}" tabindex="-1" aria-label="${label}">
           <a target="_blank" rel="noopener" href="${src}"><img src="${src}" alt="${label}"/></a>
           <figcaption>${label}</figcaption>
@@ -2627,6 +2658,7 @@ function toggleSidebar() {
   const open = !isSidebarOpen();
   if (mobileLayout.matches) {
     if (open) {
+      if (state.chatOpen) toggleChat(false);
       document.getElementById("sidebar").classList.add("mobile-open");
       document.getElementById("sidebarDrawerClose").focus();
     } else closeMobileSidebar();
@@ -2657,8 +2689,13 @@ function toggleChat(forceOpen = null) {
   trigger.setAttribute("aria-expanded", state.chatOpen);
   if (state.chatOpen) {
     updateChatScope();
-    document.getElementById(mobileLayout.matches ? "chatCloseBtn" : "chatInput").focus();
-  } else trigger.focus();
+    if (state.chatAction === "history") loadChatHistory();
+    const target = mobileLayout.matches ? "chatCloseBtn" : state.chatAction === "history" ? "chatNewBtn" : "chatInput";
+    document.getElementById(target).focus();
+  } else {
+    ++tutorHistoryRequest;
+    trigger.focus();
+  }
   updateChatViewport();
 }
 
@@ -2677,58 +2714,156 @@ function updateChatViewport() {
 window.visualViewport?.addEventListener("resize", updateChatViewport);
 window.visualViewport?.addEventListener("scroll", updateChatViewport);
 
+let tutorHistoryRequest = 0;
+
 function setChatAction(action) {
+  ++tutorHistoryRequest;
   state.chatAction = action;
   document.querySelectorAll("[data-chat-action]").forEach(button => {
     button.setAttribute("aria-pressed", button.dataset.chatAction === action);
   });
   updateChatScope();
+  if (action === "history") loadChatHistory();
 }
 
 function openChatSearch(query = "") {
   setChatAction("search");
   if (query) {
-    activeChatThread().draft = query;
-    document.getElementById("chatInput").value = query;
-    updateChatSubmit();
+    state.searchThread.draft = query;
+    updateChatScope();
   }
   toggleChat(true);
 }
 
+function emptyTutorThread(target = null) {
+  return {target, session: null, clientId: null, initialQuote: "", turns: [], draft: "", quote: "", mode: "free"};
+}
+
 function activeChatThread() {
-  return state.chatThreads.get(state.chatKey);
+  if (state.chatAction === "history") return null;
+  if (state.chatAction === "search") return state.searchThread;
+  return state.tutorThread ||= emptyTutorThread();
+}
+
+function currentTutorTarget() {
+  const note = state.currentId && state.chatScopePreference !== "workspace";
+  return note ? {scope: "note", item_id: state.currentId, view_key: state.activeView,
+    note_title: state.detail?.meta?.title || "현재 노트"} : {scope: "all"};
+}
+
+function tutorTarget(thread) { return thread.session || thread.target || currentTutorTarget(); }
+
+function tutorUnavailable(thread) {
+  const target = tutorTarget(thread);
+  return target.scope === "note" && (target.note_available === false || state.deletedItemIds.has(target.item_id));
+}
+
+function startTutorConversation() {
+  state.tutorThread = emptyTutorThread();
+  setChatAction("question");
+  document.getElementById("chatInput").focus();
 }
 
 function updateChatScope(remember = false) {
   const scope = document.getElementById("chatScope");
-  if (remember) state.chatScopePreference = scope.value;
+  const isHistory = state.chatAction === "history";
   const isSearch = state.chatAction === "search";
-  scope.options[0].disabled = !state.currentId;
-  scope.value = state.currentId ? (state.chatScopePreference || "note") : "workspace";
-  const isNote = !isSearch && scope.value === "note";
-  scope.hidden = isSearch;
-  document.getElementById("chatMode").hidden = !isNote;
-  document.getElementById("chatSearchCategory").hidden = !isSearch;
+  const thread = activeChatThread();
+  if (remember && thread && !thread.session && !thread.turns.length) {
+    state.chatScopePreference = scope.value;
+    thread.target = null;
+    if (scope.value === "workspace") thread.mode = "free";
+  }
+  const target = thread && !isSearch ? tutorTarget(thread) : null;
+  const isNote = target?.scope === "note";
+  const unavailable = target && tutorUnavailable(thread);
   const context = document.getElementById("chatContext");
-  context.textContent = isNote ? state.detail?.meta?.title || "현재 노트" : "전체 노트";
+  context.textContent = isHistory ? "저장된 대화" : isNote ? target.note_title || "연결된 노트" : "전체 노트";
   context.title = context.textContent;
+  document.getElementById("chatHistory").hidden = !isHistory;
+  document.getElementById("chatMessages").hidden = isHistory;
+  document.getElementById("chatComposer").hidden = isHistory || Boolean(unavailable);
+  if (isHistory) return;
+  scope.options[0].disabled = !state.currentId && !thread.target;
+  scope.value = isNote ? "note" : "workspace";
+  scope.hidden = isSearch || Boolean(thread.session);
+  scope.disabled = Boolean(thread.turns.length);
+  const mode = document.getElementById("chatMode");
+  mode.hidden = !isNote;
+  mode.value = thread.mode;
+  const searchCategory = document.getElementById("chatSearchCategory");
+  searchCategory.hidden = !isSearch;
+  searchCategory.value = thread.category || "";
   const input = document.getElementById("chatInput");
   input.placeholder = isSearch ? "검색어를 입력하세요" : "궁금한 내용을 입력하세요";
   input.setAttribute("aria-label", isSearch ? "노트 검색어" : "AI에게 질문");
+  if (input.value !== thread.draft) input.value = thread.draft;
   const submit = document.getElementById("chatSendBtn");
   submit.setAttribute("aria-label", isSearch ? "검색 실행" : "질문 보내기");
   submit.title = submit.getAttribute("aria-label");
-  const key = isSearch ? "search" : isNote ? `note:${state.currentId}` : "workspace";
-  if (state.chatKey === key) return;
-  state.chatKey = key;
-  if (!state.chatThreads.has(key)) state.chatThreads.set(key, { turns: [], draft: "", quote: "", mode: "free", category: "" });
-  const thread = activeChatThread();
-  input.value = thread.draft;
-  document.getElementById("chatMode").value = thread.mode;
-  document.getElementById("chatSearchCategory").value = thread.category;
   renderChatQuote();
   renderChatThread();
 }
+
+function chatHistoryMessage(message, error = false, retry = false) {
+  const status = document.getElementById("chatHistoryStatus");
+  status.setAttribute("role", error ? "alert" : "status");
+  status.textContent = message;
+  document.getElementById("chatHistoryRetry").hidden = !retry;
+}
+
+async function loadChatHistory() {
+  const request = ++tutorHistoryRequest;
+  const list = document.getElementById("chatSessionList");
+  list.replaceChildren();
+  chatHistoryMessage("대화 기록을 불러오는 중…");
+  try {
+    const {sessions} = await reqJson("/api/tutor/sessions");
+    if (request !== tutorHistoryRequest || state.chatAction !== "history") return;
+    chatHistoryMessage(sessions.length ? "" : "아직 저장된 대화가 없습니다. 새 대화에서 질문을 시작해 보세요.");
+    for (const session of sessions) {
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      const title = document.createElement("strong");
+      const context = document.createElement("span");
+      button.type = "button";
+      button.className = "chat-session";
+      button.dataset.tutorSession = session.id;
+      if (state.tutorThread?.session?.id === session.id) button.setAttribute("aria-current", "true");
+      title.textContent = session.title || "제목 없는 대화";
+      const source = session.scope === "note" ? session.note_title || "연결된 노트" : "전체 노트";
+      const when = new Date(session.updated_at || session.created_at);
+      context.textContent = [source, Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString("ko-KR")].filter(Boolean).join(" · ");
+      button.append(title, context);
+      row.append(button);
+      list.append(row);
+    }
+  } catch (error) {
+    if (request === tutorHistoryRequest) chatHistoryMessage(`대화 기록을 불러오지 못했습니다. ${error.message}`, true, true);
+  }
+}
+
+document.getElementById("chatSessionList").addEventListener("click", async event => {
+  const row = event.target.closest("button[data-tutor-session]");
+  if (!row) return;
+  const request = ++tutorHistoryRequest;
+  row.setAttribute("aria-busy", "true");
+  chatHistoryMessage("대화를 불러오는 중…");
+  try {
+    const id = row.dataset.tutorSession;
+    const result = await reqJson(`/api/tutor/sessions/${encodeURIComponent(id)}`);
+    if (request !== tutorHistoryRequest || state.chatAction !== "history") return;
+    const thread = state.chatThreads.get(id) || emptyTutorThread();
+    if (!thread.turns.some(turn => turn.status === "pending")) applyTutorSession(thread, result);
+    state.tutorThread = thread;
+    setChatAction("question");
+    document.getElementById(tutorUnavailable(thread) ? "chatMessages" : "chatInput").focus();
+  } catch (error) {
+    if (request === tutorHistoryRequest) chatHistoryMessage(`대화를 열지 못했습니다. ${error.message}`, true);
+  } finally {
+    row.removeAttribute("aria-busy");
+  }
+});
 
 function onReaderScroll() {
   const el = document.getElementById("readerWrap");
@@ -3227,19 +3362,49 @@ function submitDiagramPicker(form) {
   });
 }
 
-function openImagePicker(focus) {
+const defaultPosterFormat = {key: "auto", name: "내용에 맞게", description: "선택한 구절에 맞는 설명 형식을 고릅니다."};
+let posterFormatRequest = 0;
+
+function populatePosterFormats(dialog, templates) {
+  const select = dialog.querySelector("#posterFormat");
+  const description = dialog.querySelector("#posterFormatDescription");
+  const formats = new Map([[defaultPosterFormat.key, defaultPosterFormat]]);
+  for (const entry of templates) {
+    if (entry && typeof entry.key === "string" && /^[a-z0-9_-]+$/.test(entry.key)
+        && typeof entry.name === "string" && typeof entry.description === "string") formats.set(entry.key, entry);
+  }
+  select.replaceChildren(...[...formats.values()].map(format => new Option(format.name, format.key)));
+  select.onchange = () => { description.textContent = formats.get(select.value)?.description || ""; };
+  select.onchange();
+}
+
+async function openImagePicker(focus) {
   const dialog = openGenerationPicker("imageDialog");
   if (!dialog || state.editMode) return;
   dialog.querySelector("#imageFocus").value = focus;
+  const request = ++posterFormatRequest;
+  const feedback = dialog.querySelector("#posterFormatFeedback");
+  populatePosterFormats(dialog, []);
+  feedback.textContent = "형식을 불러오는 중…";
   dialog.showModal();
+  try {
+    const {templates} = await reqJson("/api/poster-templates");
+    if (!dialog.open || request !== posterFormatRequest || state.currentId !== dialog.dataset.itemId) return;
+    populatePosterFormats(dialog, templates);
+    feedback.textContent = "";
+  } catch {
+    if (!dialog.open || request !== posterFormatRequest) return;
+    feedback.textContent = "포스터 형식을 불러오지 못했습니다. 자동 형식으로 만들 수 있습니다.";
+  }
 }
 
 function submitImagePicker(form) {
-  const focus = String(new FormData(form).get("focus") || "").trim();
-  return runNoteGeneration(form, "image", {mode: "analogy", focus}, "비유 이미지 생성", async (result, itemId, canReveal) => {
+  const data = new FormData(form);
+  const focus = String(data.get("focus") || "").trim();
+  return runNoteGeneration(form, "image", {mode: data.get("mode") || "auto", focus}, "학습 포스터 생성", async (result, itemId, canReveal) => {
     const d = state.detail;
     d.images = [...new Set([...(d.images || []), result.filename])];
-    d.image_alts = {...d.image_alts, [result.filename]: result.alt || focus || "비유 이미지"};
+    d.image_alts = {...d.image_alts, [result.filename]: result.alt || focus || "학습 포스터"};
     if (!canReveal()) return;
     await renderMainContent();
     if (!canReveal()) return;
@@ -3400,6 +3565,14 @@ function clearQuote() {
 
 function askSelection(text) {
   state.chatScopePreference = "note";
+  const target = currentTutorTarget();
+  const existing = state.tutorThread;
+  const bound = existing && tutorTarget(existing);
+  if (!bound || bound.item_id !== target.item_id || bound.view_key !== target.view_key || tutorUnavailable(existing)) {
+    state.tutorThread = emptyTutorThread(target);
+  } else if (!existing.session && !existing.target) {
+    existing.target = target;
+  }
   setChatAction("question");
   const thread = activeChatThread();
   thread.quote = text;
@@ -3410,7 +3583,8 @@ function askSelection(text) {
 
 function updateChatSubmit() {
   const thread = activeChatThread();
-  document.getElementById("chatSendBtn").disabled = !thread?.draft.trim() || thread.turns.some(turn => turn.status === "pending");
+  document.getElementById("chatSendBtn").disabled = !thread?.draft.trim() || thread.turns.some(turn => turn.status === "pending")
+    || (state.chatAction === "question" && tutorUnavailable(thread));
 }
 
 function chatCitations(citations, expanded) {
@@ -3419,7 +3593,10 @@ function chatCitations(citations, expanded) {
     const stamp = citation.timestamp || hint.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$/)?.[1] || "";
     const excerpt = expanded ? (citation.snippet || citation.text || "").slice(0, 220) : "";
     const id = escapeHtml(citation.item_id);
-    return `<li><a href="?id=${encodeURIComponent(citation.item_id)}" data-chat-note="${id}" data-chat-stamp="${escapeHtml(stamp)}">${escapeHtml(citation.title || "노트 열기")}${hint ? ` · ${escapeHtml(hint)}` : ""}</a>${excerpt ? `<span class="chat-source-snippet">${escapeHtml(excerpt)}</span>` : ""}</li>`;
+    const view = typeof citation.view_key === "string" ? citation.view_key : "";
+    const href = new URLSearchParams({id: citation.item_id});
+    if (view) href.set("view", view);
+    return `<li><a href="?${escapeHtml(href.toString())}" data-chat-note="${id}" data-chat-view="${escapeHtml(view)}" data-chat-stamp="${escapeHtml(stamp)}">${escapeHtml(citation.title || "노트 열기")}${hint ? ` · ${escapeHtml(hint)}` : ""}</a>${excerpt ? `<span class="chat-source-snippet">${escapeHtml(excerpt)}</span>` : ""}</li>`;
   });
   if (!links.length) return "";
   const list = `<ol>${links.join("")}</ol>`;
@@ -3434,87 +3611,135 @@ function renderChatThread() {
   const box = document.getElementById("chatMessages");
   const avatar = '<span class="chat-avatar" aria-hidden="true">AI</span>';
   const bubble = content => `<div class="chat-bot-row">${avatar}<div class="chat-msg bot">${content}</div></div>`;
-  if (!thread.turns.length) {
-    box.innerHTML = bubble(state.chatAction === "search"
+  const unavailable = state.chatAction === "question" && tutorUnavailable(thread);
+  let contents;
+  if (!thread.turns.length && !unavailable) {
+    contents = bubble(state.chatAction === "search"
       ? "노트의 관련 구간을 찾습니다. 결과를 누르면 해당 노트를 열 수 있습니다."
       : "노트에 관해 궁금한 내용을 질문해 주세요.");
   } else {
-    box.innerHTML = thread.turns.map((turn, index) => {
+    contents = thread.turns.map((turn, index) => {
       let answer;
       if (turn.status === "pending") {
         answer = turn.action === "search" ? "관련 구간 찾는 중…" : "답변 작성 중…";
       } else if (turn.status === "error") {
-        answer = `<p class="chat-error">${turn.action === "search" ? "검색" : "답변"}을 완료하지 못했습니다. ${escapeHtml(turn.error)}</p>
-          <button type="button" class="btn btn-sm" data-chat-retry="${index}">다시 시도</button>`;
+        const retry = unavailable ? "" : `<button type="button" class="btn btn-sm" data-chat-retry="${index}">다시 시도</button>`;
+        answer = `<p class="chat-error">${turn.action === "search" ? "검색" : "답변"}을 완료하지 못했습니다. ${escapeHtml(turn.error)}</p>${retry}`;
       } else if (turn.action === "search") {
         answer = chatCitations(turn.citations, true) || "일치하는 구간을 찾지 못했습니다.";
       } else {
-        const noteAction = turn.itemId ? `<button type="button" class="btn btn-sm" data-chat-pin="${index}" ${turn.pinned || turn.pinning ? "disabled" : ""}>${turn.pinned ? "노트에 저장됨" : turn.pinning ? "저장 중…" : "노트에 Q&A 저장"}</button>` : "";
+        const pinnedHere = state.currentId === turn.itemId && noteHasPinnedTurn(state.detail, turn);
+        const pinned = turn.pinned || pinnedHere;
+        const noteAction = turn.itemId && !unavailable
+          ? `<button type="button" class="btn btn-sm" data-chat-pin="${index}" ${pinned || turn.pinning ? "disabled" : ""}>${pinned ? "노트에 저장됨" : turn.pinning ? "저장 중…" : "노트에 Q&A 저장"}</button>` : "";
         answer = `<div class="md-body">${formatEditorialMarkdown(turn.answer)}</div>${chatCitations(turn.citations, false)}${noteAction}`;
       }
       const quote = turn.quote ? `<div class="chat-quote">${escapeHtml(turn.quote)}</div>` : "";
       return `<div class="chat-msg user">${quote}${escapeHtml(turn.question)}</div>${bubble(answer)}`;
     }).join("");
   }
+  if (unavailable) contents += bubble("연결된 노트를 사용할 수 없습니다. 새 대화에서 질문할 노트를 선택하세요.");
+  box.innerHTML = contents;
   box.scrollTop = box.scrollHeight;
   updateChatSubmit();
+}
+
+function applyTutorSession(thread, {session, messages}) {
+  thread.session = session;
+  state.chatThreads.set(session.id, thread);
+  const existing = new Map(thread.turns.filter(turn => turn.requestId).map(turn => [turn.requestId, turn]));
+  const turns = [];
+  for (let i = 0; i < messages.length - 1; i++) {
+    const question = messages[i];
+    const answer = messages[i + 1];
+    if (question.role !== "user" || answer.role !== "assistant") continue;
+    const previous = existing.get(question.request_id);
+    turns.push(Object.assign(previous || {}, {
+      action: "question", itemId: session.item_id || null, requestId: question.request_id,
+      question: question.content, quote: question.quote || previous?.quote || "",
+      answer: answer.content, citations: answer.citations || [], status: "done",
+    }));
+    i++;
+  }
+  thread.turns = turns;
 }
 
 async function runChatTurn(thread, turn) {
   if (thread.turns.some(other => other.status === "pending")) return;
   turn.status = "pending";
-  if (activeChatThread() === thread) renderChatThread();
+  if (activeChatThread() === thread) updateChatScope();
   try {
-    let url, payload;
+    const opts = {method: "POST", headers: {"Content-Type": "application/json"}};
     if (turn.action === "search") {
-      url = "/api/rag/search";
-      payload = { query: turn.question, category: turn.category, top_k: 8 };
-    } else if (turn.itemId) {
-      url = `/api/items/${encodeURIComponent(turn.itemId)}/chat`;
-      const history = thread.turns.slice(0, thread.turns.indexOf(turn)).filter(other => other.status === "done").slice(-4)
-        .flatMap(other => [{ role: "user", content: other.question }, { role: "assistant", content: other.answer }]);
-      payload = { question: turn.question, quote: turn.quote, mode: turn.mode, history };
+      const result = await reqJson("/api/rag/search", {
+        ...opts, body: JSON.stringify({query: turn.question, category: turn.category, top_k: 8}),
+      });
+      turn.citations = result.hits || result.citations || [];
+      turn.status = "done";
     } else {
-      url = "/api/rag/ask";
-      payload = { question: turn.question, top_k: 6 };
+      if (!thread.session) {
+        const target = thread.target;
+        const created = await reqJson("/api/tutor/sessions", {
+          ...opts, body: JSON.stringify({scope: target.scope, item_id: target.item_id, view_key: target.view_key,
+            quote: thread.initialQuote, client_session_id: thread.clientId}),
+        });
+        thread.session = created.session;
+        state.chatThreads.set(created.session.id, thread);
+      }
+      if (tutorUnavailable(thread)) throw new Error("연결된 노트를 사용할 수 없습니다.");
+      const id = encodeURIComponent(thread.session.id);
+      const result = await reqJson(`/api/tutor/sessions/${id}/messages`, {
+        ...opts, body: JSON.stringify({question: turn.question, request_id: turn.requestId, mode: turn.mode, quote: turn.quote}),
+      });
+      applyTutorSession(thread, result);
     }
-    const result = await reqJson(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    turn.answer = result.answer || "";
-    turn.citations = result.citations || result.hits || [];
-    turn.status = "done";
   } catch (error) {
     turn.error = error.message;
     turn.status = "error";
   }
-  if (activeChatThread() === thread) renderChatThread();
+  if (activeChatThread() === thread) updateChatScope();
 }
 
-async function sendChat() {
+function sendChat() {
   const thread = activeChatThread();
   const question = thread?.draft.trim();
   if (!question || thread.turns.some(turn => turn.status === "pending")) return;
-  const itemId = state.chatKey.startsWith("note:") ? state.currentId : null;
-  if (state.chatKey.startsWith("note:") && !itemId) return;
+  const searching = state.chatAction === "search";
+  if (!searching && tutorUnavailable(thread)) return;
+  const target = searching ? null : tutorTarget(thread);
+  if (!searching) {
+    thread.target = target;
+    if (!thread.session && !thread.clientId) {
+      thread.clientId = crypto.randomUUID();
+      thread.initialQuote = thread.quote;
+    }
+  }
   const turn = {
-    action: state.chatAction, itemId, question, quote: thread.quote, mode: thread.mode, category: thread.category,
+    action: state.chatAction, itemId: target?.item_id, question, quote: thread.quote, mode: thread.mode,
+    category: thread.category, requestId: searching ? null : crypto.randomUUID(),
   };
   thread.turns.push(turn);
   thread.draft = "";
-  document.getElementById("chatInput").value = "";
-  clearQuote();
-  await runChatTurn(thread, turn);
+  thread.quote = "";
+  return runChatTurn(thread, turn);
+}
+
+function noteHasPinnedTurn(detail, turn) {
+  return Boolean(detail?.qas?.some(qa => qa.question === turn.question && qa.answer === turn.answer
+    && (qa.quote || "") === (turn.quote || "")));
 }
 
 async function pinChatTurn(thread, turn) {
-  if (!turn.itemId || turn.pinned || turn.pinning) return;
+  if (!turn?.itemId || turn.pinned || turn.pinning) return;
   turn.pinning = true;
   renderChatThread();
   try {
-    await reqJson(`/api/items/${encodeURIComponent(turn.itemId)}/pin-qa`, {
+    const itemPath = `/api/items/${encodeURIComponent(turn.itemId)}`;
+    if (noteHasPinnedTurn(await reqJson(itemPath), turn)) {
+      turn.pinned = true;
+      return;
+    }
+    await reqJson(`${itemPath}/pin-qa`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question: turn.question, answer: turn.answer, quote: turn.quote }),
@@ -3552,12 +3777,12 @@ document.getElementById("chatMessages").addEventListener("click", event => {
   const link = event.target.closest("[data-chat-note]");
   if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
-    jumpToRagHit(link.dataset.chatNote, link.dataset.chatStamp);
+    jumpToRagHit(link.dataset.chatNote, link.dataset.chatStamp, link.dataset.chatView);
   }
   const retry = event.target.closest("[data-chat-retry]");
-  if (retry) runChatTurn(thread, thread.turns[Number(retry.dataset.chatRetry)]);
+  if (retry && thread) runChatTurn(thread, thread.turns[Number(retry.dataset.chatRetry)]);
   const pin = event.target.closest("[data-chat-pin]");
-  if (pin) pinChatTurn(thread, thread.turns[Number(pin.dataset.chatPin)]);
+  if (pin && thread) pinChatTurn(thread, thread.turns[Number(pin.dataset.chatPin)]);
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && state.chatOpen && !document.querySelector("dialog[open], .modal-backdrop.show")) {
@@ -3618,9 +3843,9 @@ async function triggerRagReindex() {
   return `검색 데이터 갱신을 마쳤습니다. 현재 ${res.indexed_items}건을 검색할 수 있습니다.`;
 }
 
-async function jumpToRagHit(itemId, tsStr) {
+async function jumpToRagHit(itemId, tsStr, viewKey = null) {
   if (state.deletedItemIds.has(itemId)) return;
-  const opened = await switchNav("transcript", itemId);
+  const opened = await switchNav("transcript", itemId, viewKey);
   if (!opened) return;
   if (mobileLayout.matches && state.chatOpen) toggleChat(false);
   if (tsStr) jumpToTimestamp(tsStr);
@@ -4350,7 +4575,7 @@ function escapeHtml(s) {
   const id = params.get("id");
   const selectedNav = ["study", "materials"].includes(nav) ? "study" : "transcript";
   if (!id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
-  const workspace = switchNav(selectedNav, id, null, !id && (!nav || selectedNav === "study"));
+  const workspace = switchNav(selectedNav, id, params.get("view"), !id && (!nav || selectedNav === "study"));
   if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
   if (nav === "settings") openSettings();
   try {

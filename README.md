@@ -20,6 +20,10 @@ Open `http://127.0.0.1:8767/notes`. An empty library opens **자료 요약실**,
 
 Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. The **AI 튜터** button in the lower-right corner opens a messenger. Choose **질문** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates.
 
+Open **기록** in the tutor to return to an earlier conversation, including its sources. Conversations follow the signed-in account across devices. **새 대화** starts a separate conversation. Use **노트에 Q&A 저장** to share a particular answer with the note. Include `private-tutor/` under the state directory in server backups. Stop the service before copying the SQLite files.
+
+For note conversations, copy `persona.example.yaml` to `persona.local.yaml` in `NOTES_DESK_CONFIG_DIR` to set the tutor’s name and tone. Compose uses `/data/config`. Notes Desk calls its configured model API directly. Library-wide conversations use a separate citation-focused prompt.
+
 For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
 
 Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
@@ -121,7 +125,7 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
 - **Editorial Light Web UI (`server.py`, `index.html`)**
   - Tailscale Serve ready (`127.0.0.1:8767` → `/notes`) with HTTP `Range` (`206`) instant audio seeking
   - Timestamp links: select an `[MM:SS]` badge to open **스크립트** and jump to the matching passage and audio position.
-  - Select a passage to ask the AI tutor with a quote or make a diagram or analogy image. Pin tutor Q&A to Obsidian Markdown.
+  - Select a passage to ask the AI tutor with a quote or make a diagram or analogy image. Pin tutor Q&A to Obsidian Markdown. Select **시각화 (그림)** to generate a Korean illustrated learning poster. Choose from 12 layouts, including comparison, process, anatomy, worked example and analogy, or let the app choose from the passage. Images generated with a note template use the same poster layouts.
   - Visual Studio: self-contained Editorial Light HTML/SVG diagram generator (`.diagram-design`), inline visuals and standalone analogy images, and headless Chromium editorial PDF export
   - Multi-source series/document rollup + SQLite FTS5 full-text search + persistent inline checklists
 
