@@ -174,16 +174,21 @@
   .item-card .item-more { flex: 0 0 auto; width: 30px; height: 30px; margin: -5px -5px -5px 0; opacity: 0.56; }
   .item-card:hover .item-more, .item-more:focus-visible, .item-more[aria-expanded="true"] { opacity: 1; }
   @media (pointer: coarse) { .item-card .item-more { width: 40px; height: 40px; opacity: 1; margin-block: -7px; } }
-  .note-context-menu {
+  .note-context-menu, .view-context-menu {
     position: fixed; z-index: 925; min-width: 130px; max-width: calc(100vw - 16px); padding: 4px;
     background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 8px;
     box-shadow: 0 6px 19px rgba(20, 22, 29, 0.18);
   }
-  .note-context-menu button {
+  .note-context-menu button, .view-context-menu button {
     width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 5px;
     color: #a23b20; background: transparent; text-align: left; font-size: var(--text-sm); font-weight: 650;
   }
-  .note-context-menu button:hover, .note-context-menu button:focus-visible { background: var(--accent-tint); }
+  .note-context-menu button:hover, .note-context-menu button:focus-visible,
+  .view-context-menu button:hover, .view-context-menu button:focus-visible { background: var(--accent-tint); }
+  .view-context-menu { min-width: 145px; max-width: min(240px, calc(100vw - 16px)); }
+  .view-context-menu button:not(.view-delete-button) { color: var(--ink-strong); }
+  .view-context-menu button:disabled { opacity: 0.58; cursor: default; }
+  .view-menu-status { margin: 4px 8px 6px; font-size: 12px; color: var(--muted); }
   .note-delete-dialog { width: min(365px, calc(100vw - 24px)); color: var(--ink); background: var(--surface); }
   .note-delete-dialog::backdrop { background: rgba(20, 22, 29, 0.35); }
   .note-delete-dialog h2 { margin: 0 0 10px; font-size: var(--text-heading); }
@@ -221,6 +226,11 @@
     display: flex; align-items: center; gap: 14px; overflow-x: auto; min-width: 0; height: 100%; scrollbar-width: none;
   }
   .view-tabs::-webkit-scrollbar { display: none; }
+  .view-tab-control { display: inline-flex; align-items: center; height: 100%; flex-shrink: 0; }
+  .view-tab-control .view-tab-more { display: none; }
+  @media (pointer: coarse), (max-width: 920px) {
+    .view-tab-control .view-tab-more { display: inline-flex; width: 36px; height: 32px; margin-left: 3px; }
+  }
   .vtab {
     border: none; background: transparent; padding: 0; height: 100%; flex-shrink: 0;
     display: inline-flex; align-items: center; gap: 6px;
@@ -740,10 +750,7 @@
   .template-recommended { color: #a23b20; }
   .template-settings { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: var(--text-sm); }
   .template-settings[hidden] { display: none; }
-  .view-management .btn:disabled { opacity: 0.55; cursor: default; }
   .view-management-dialog { width: min(440px, calc(100% - 24px)); }
-  .view-management-text { margin: 0 0 12px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
-  .view-management-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .view-delete-button { color: #a23b20; }
   @media (max-width: 600px) { .template-grid { grid-template-columns: minmax(0, 1fr); } }
   .generation-footer {
@@ -1112,6 +1119,12 @@
   <button type="button" role="menuitem" id="noteMenuDelete">삭제</button>
 </div>
 
+<div class="view-context-menu" id="viewContextMenu" role="menu" aria-label="탭 작업" tabindex="-1" hidden>
+  <button type="button" role="menuitem" id="viewRegenerateBtn">다시 생성</button>
+  <button type="button" role="menuitem" class="view-delete-button" id="viewDeleteBtn">삭제</button>
+  <p class="view-menu-status" id="viewMenuStatus" role="status" hidden></p>
+</div>
+
 <dialog class="modal note-delete-dialog" id="noteDeleteDialog" aria-labelledby="noteDeleteTitle" aria-describedby="noteDeleteMessage">
   <form id="noteDeleteForm">
     <h2 id="noteDeleteTitle">노트 삭제</h2>
@@ -1207,19 +1220,6 @@
       <button type="submit" class="btn btn-primary">생성</button>
     </div>
   </form>
-</dialog>
-
-<dialog class="modal generation-dialog view-management-dialog" id="viewManageDialog" aria-labelledby="viewManageTitle">
-  <div class="generation-head">
-    <h2 id="viewManageTitle">탭 관리</h2>
-    <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()" autofocus>닫기</button>
-  </div>
-  <p class="generation-note" id="viewManageContext"></p>
-  <p class="view-management-text" id="viewManageHelp" hidden></p>
-  <div class="view-management view-management-buttons">
-    <button type="button" class="btn" id="viewRegenerateBtn">다시 생성</button>
-    <button type="button" class="btn view-delete-button" id="viewDeleteBtn">탭 삭제</button>
-  </div>
 </dialog>
 
 <dialog class="modal generation-dialog view-management-dialog" id="viewConfirmDialog" aria-labelledby="viewConfirmTitle" aria-describedby="viewConfirmMessage">
@@ -1896,6 +1896,7 @@ function canDeleteView(key) {
 }
 
 function renderViewTabs() {
+  closeViewTabMenu();
   const d = state.detail;
   const meta = d.meta || {};
   const keys = Object.keys(d.views || {});
@@ -1911,10 +1912,24 @@ function renderViewTabs() {
   if ((d.raw_text || d.has_audio) && !ordered.includes("raw")) ordered.push("raw");
 
   const box = document.getElementById("viewTabs");
+  const previousScroll = box.scrollLeft;
+  const previousFocus = box.contains(document.activeElement) ? document.activeElement : null;
+  const previousKey = previousFocus?.dataset.viewMore || previousFocus?.dataset.viewKey;
   box.innerHTML = ordered.map(k => {
     const isRec = rec && k === rec;
-    return `<button type="button" class="vtab ${state.activeView === k ? "active" : ""}" data-view-key="${escapeHtml(k)}" ${state.activeView === k ? 'aria-current="page"' : ""}>${escapeHtml(viewLabel(k))}${isRec ? `<span class="rec-dot">추천</span>` : ""}</button>`;
+    const label = escapeHtml(viewLabel(k));
+    const key = escapeHtml(k);
+    const active = state.activeView === k;
+    const optional = canDeleteView(k);
+    return `<span class="view-tab-control">
+      <button type="button" class="vtab ${active ? "active" : ""}" data-view-key="${key}" ${active ? 'aria-current="page"' : ""}${optional ? ' aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false"' : ""}>${label}${isRec ? '<span class="rec-dot">추천</span>' : ""}</button>
+      ${active && optional ? `<button type="button" class="icon-btn view-tab-more" data-view-more="${key}" aria-label="${label} 탭 더보기" aria-haspopup="menu" aria-controls="viewContextMenu" aria-expanded="false">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+      </button>` : ""}
+    </span>`;
   }).join("");
+  box.scrollLeft = previousScroll;
+  if (previousKey) focusViewTab(previousKey, Boolean(previousFocus.dataset.viewMore));
 
   document.getElementById("diffToggle").style.display = viewHasStudyLevels() ? "inline-flex" : "none";
   const curDiff = activeStudyLevel();
@@ -1934,9 +1949,45 @@ function selectView(k) {
   return true;
 }
 
-document.getElementById("viewTabs").addEventListener("click", event => {
+const noteViewTabs = document.getElementById("viewTabs");
+
+function viewTabTrigger(key, preferMore = false) {
+  const attr = preferMore ? "data-view-more" : "data-view-key";
+  return noteViewTabs.querySelector(`[${attr}="${CSS.escape(key)}"]`);
+}
+
+function focusViewTab(key, preferMore = false) {
+  const more = preferMore ? viewTabTrigger(key, true) : null;
+  const target = more?.getClientRects().length ? more : viewTabTrigger(key) || noteViewTabs.querySelector(".active");
+  if (!target) return;
+  target.closest(".view-tab-control")?.scrollIntoView({block: "nearest", inline: "nearest"});
+  target.focus({preventScroll: true});
+}
+
+noteViewTabs.addEventListener("click", event => {
+  const more = event.target.closest("[data-view-more]");
+  if (more) {
+    if (viewMenuTarget?.trigger === more) closeViewTabMenu(true);
+    else openViewTabMenu(more.dataset.viewMore, more);
+    return;
+  }
   const key = event.target.closest("[data-view-key]")?.dataset.viewKey;
-  if (key && selectView(key)) document.getElementById("viewTabs").querySelector(".active")?.focus();
+  if (key && selectView(key)) focusViewTab(key);
+});
+noteViewTabs.addEventListener("contextmenu", event => {
+  const trigger = event.target.closest("[data-view-key], [data-view-more]");
+  const key = trigger?.dataset.viewKey || trigger?.dataset.viewMore;
+  if (!key || !canDeleteView(key)) return;
+  event.preventDefault();
+  openViewTabMenu(key, trigger, event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : null);
+});
+noteViewTabs.addEventListener("keydown", event => {
+  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+  const trigger = event.target.closest("[data-view-key], [data-view-more]");
+  const key = trigger?.dataset.viewKey || trigger?.dataset.viewMore;
+  if (!key || !canDeleteView(key)) return;
+  event.preventDefault();
+  openViewTabMenu(key, trigger);
 });
 
 function currentMarkdownText() {
@@ -2105,7 +2156,6 @@ function renderDocHeaderHtml(meta) {
           <span aria-hidden="true">+</span> 템플릿 추가 생성
         </button>
         <button type="button" class="btn" aria-haspopup="dialog" onclick="openDiagramPicker()">도해 생성</button>
-        ${canDeleteView(state.activeView) ? '<button type="button" class="btn" id="viewManageBtn" aria-haspopup="dialog" onclick="openViewManagement()">탭 관리</button>' : ""}
       </div>
       ${viewHasStudyLevels() ? `<div class="seg-group doc-mobile-levels" role="group" aria-label="교재 난이도">
         ${["beginner", "standard", "deep"].map(level => `<button type="button" class="seg-btn ${activeStudyLevel() === level ? "active" : ""}" onclick="switchDifficulty('${level}')">${VIEW_LEVELS[level]}</button>`).join("")}
@@ -2723,51 +2773,120 @@ function submitTemplatePicker(form) {
   return startViewChangeFromForm(form, action);
 }
 
-const viewManageDialog = document.getElementById("viewManageDialog");
+const viewContextMenu = document.getElementById("viewContextMenu");
+const viewRegenerateButton = document.getElementById("viewRegenerateBtn");
+const viewDeleteButton = document.getElementById("viewDeleteBtn");
 const viewConfirmDialog = document.getElementById("viewConfirmDialog");
+let viewMenuTarget = null;
 let viewConfirmation = null;
 let viewSubmission = 0;
-let viewManageRequest = 0;
 let viewRefreshRequest = 0;
 
-async function openViewManagement() {
-  const { currentId, activeView } = state;
-  if (!canDeleteView(activeView) || state.editMode) return;
-  const request = ++viewManageRequest;
-  const regenerate = document.getElementById("viewRegenerateBtn");
-  const remove = document.getElementById("viewDeleteBtn");
-  const help = document.getElementById("viewManageHelp");
-  regenerate.disabled = true;
-  remove.disabled = pendingViewChanges.has(viewChangeKey(currentId, activeView));
-  const action = { itemId: currentId, viewKey: activeView, kind: "delete" };
-  remove.onclick = () => confirmViewChange(action, viewManageDialog);
-  document.getElementById("viewManageContext").textContent = `${state.detail.meta.title || "현재 노트"} · ${viewLabel(activeView)}`;
-  help.hidden = false;
-  help.textContent = "연결된 템플릿을 확인하는 중…";
-  viewManageDialog.showModal();
+function viewChangeBlockedByEdit(viewKey) {
+  return state.editMode && state.activeView === viewKey;
+}
+
+function closeViewTabMenu(restoreFocus = false) {
+  const target = viewMenuTarget;
+  if (!target) return;
+  viewMenuTarget = null;
+  viewContextMenu.hidden = true;
+  target.trigger.setAttribute("aria-expanded", "false");
+  if (restoreFocus && state.currentId === target.itemId) focusViewTab(target.viewKey, target.preferMore);
+}
+
+function positionViewTabMenu(target) {
+  const box = target.trigger.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = viewContextMenu;
+  const left = target.point?.x ?? box.left;
+  const top = target.point?.y ?? box.bottom + 4;
+  viewContextMenu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+  viewContextMenu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+}
+
+function updateViewMenuStatus(target, message = "") {
+  const status = document.getElementById("viewMenuStatus");
+  status.hidden = !message;
+  status.textContent = message;
+  positionViewTabMenu(target);
+}
+
+async function openViewTabMenu(viewKey, trigger, point = null) {
+  if (!state.currentId || !canDeleteView(viewKey)) return;
+  closeNoteMenu();
+  closeViewTabMenu();
+  const target = {
+    itemId: state.currentId, viewKey, trigger, point, preferMore: trigger.hasAttribute("data-view-more"), payload: null,
+  };
+  viewMenuTarget = target;
+  trigger.setAttribute("aria-expanded", "true");
+  const blocked = viewChangeBlockedByEdit(viewKey);
+  const busy = pendingViewChanges.has(viewChangeKey(target.itemId, viewKey));
+  viewRegenerateButton.disabled = true;
+  viewDeleteButton.disabled = blocked || busy;
+  viewContextMenu.hidden = false;
+  updateViewMenuStatus(target, blocked ? "편집을 마친 뒤 이 탭을 변경하세요." : busy ? "이 탭을 갱신하는 중입니다." : "템플릿 확인 중…");
+  viewContextMenu.focus({preventScroll: true});
+  if (viewDeleteButton.disabled) return;
   try {
     const result = await reqJson("/api/templates");
-    if (request !== viewManageRequest || !viewManageDialog.open || state.currentId !== currentId || state.activeView !== activeView) return;
+    if (viewMenuTarget !== target) return;
     state.templates = result.templates;
-    renderViewTabs();
-    const payload = templateForView(activeView);
-    const busy = pendingViewChanges.has(viewChangeKey(currentId, activeView));
-    regenerate.disabled = !payload || busy;
-    remove.disabled = busy;
-    regenerate.onclick = payload ? () => confirmViewChange({...action, kind: "generate", payload}, viewManageDialog) : null;
-    help.hidden = Boolean(payload) && !busy;
-    help.textContent = busy ? "이 탭을 갱신하는 중입니다." : "연결된 템플릿이 없어 다시 생성할 수 없습니다.";
+    target.payload = templateForView(viewKey);
+    viewRegenerateButton.disabled = !target.payload;
+    updateViewMenuStatus(target, target.payload ? "" : "연결된 템플릿이 없습니다.");
+    if (document.activeElement === viewContextMenu) (target.payload ? viewRegenerateButton : viewDeleteButton).focus({preventScroll: true});
   } catch (error) {
-    if (request === viewManageRequest && viewManageDialog.open) help.textContent = `템플릿 확인 실패. ${error.message}`;
+    if (viewMenuTarget === target) {
+      updateViewMenuStatus(target, `템플릿을 확인하지 못했습니다. ${error.message}`);
+      if (document.activeElement === viewContextMenu) viewDeleteButton.focus({preventScroll: true});
+    }
   }
 }
 
-function confirmViewChange(action, origin = null) {
-  if (state.currentId !== action.itemId || state.editMode) return;
+function chooseViewMenuAction(kind) {
+  const target = viewMenuTarget;
+  if (!target) return;
+  const { itemId, viewKey, payload, preferMore } = target;
+  closeViewTabMenu();
+  confirmViewChange({ itemId, viewKey, kind, payload, reveal: false }, null, { itemId, viewKey, preferMore });
+}
+
+viewRegenerateButton.addEventListener("click", () => chooseViewMenuAction("generate"));
+viewDeleteButton.addEventListener("click", () => chooseViewMenuAction("delete"));
+viewContextMenu.addEventListener("keydown", event => {
+  if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    closeViewTabMenu(true);
+    return;
+  }
+  if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+  const options = [...viewContextMenu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+  if (!options.length) return;
+  event.preventDefault();
+  const index = options.indexOf(document.activeElement);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+    : (index + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
+  options[next].focus({preventScroll: true});
+});
+viewContextMenu.addEventListener("focusout", event => {
+  if (event.relatedTarget !== viewMenuTarget?.trigger && !viewContextMenu.contains(event.relatedTarget)) closeViewTabMenu();
+});
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest("#viewContextMenu, [data-view-more]")) closeViewTabMenu();
+});
+noteViewTabs.addEventListener("scroll", () => closeViewTabMenu(), {passive: true});
+window.addEventListener("resize", () => closeViewTabMenu());
+
+function confirmViewChange(action, origin = null, focusReturn = null) {
+  if (state.currentId !== action.itemId || viewChangeBlockedByEdit(action.viewKey)) return;
   if (pendingViewChanges.has(viewChangeKey(action.itemId, action.viewKey))) return toast("이 탭을 갱신하는 중입니다.");
   const deleting = action.kind === "delete";
   if (deleting ? !canDeleteView(action.viewKey) : !templateForView(action.viewKey)) return;
-  viewConfirmation = { action, origin };
+  viewConfirmation = { action, origin, focusReturn, itemRequest: state.itemRequest };
   const label = deleting ? "탭 삭제" : "다시 생성";
   viewConfirmDialog.querySelector(".generation-status").textContent = "";
   document.getElementById("viewConfirmTitle").textContent = label;
@@ -2776,12 +2895,21 @@ function confirmViewChange(action, origin = null) {
     ? `${target}을 삭제할까요?`
     : `${target}을 다시 생성하면 기존 내용이 바뀝니다.`;
   document.getElementById("viewConfirmSubmit").textContent = label;
+  viewConfirmDialog.returnValue = "";
   viewConfirmDialog.showModal();
 }
 
 document.getElementById("viewConfirmCancel").addEventListener("click", () => viewConfirmDialog.close());
 viewConfirmDialog.addEventListener("cancel", event => {
   if (document.getElementById("viewConfirmForm").dataset.running) event.preventDefault();
+});
+viewConfirmDialog.addEventListener("close", () => {
+  const closed = viewConfirmation;
+  viewConfirmation = null;
+  const target = closed?.focusReturn;
+  if (target && state.currentId === target.itemId && state.itemRequest === closed.itemRequest) {
+    focusViewTab(target.viewKey, target.preferMore);
+  }
 });
 document.getElementById("viewConfirmForm").addEventListener("submit", event => {
   event.preventDefault();
@@ -2826,7 +2954,7 @@ async function startViewChangeFromForm(form, action, origin = null) {
 async function runViewChange(action, accepted = () => {}) {
   const { itemId, viewKey, kind, payload } = action;
   const key = viewChangeKey(itemId, viewKey);
-  if (state.currentId !== itemId || state.editMode) throw new Error("편집을 마친 뒤 현재 노트에서 다시 시도하세요.");
+  if (state.currentId !== itemId || viewChangeBlockedByEdit(viewKey)) throw new Error("편집을 마친 뒤 현재 노트에서 다시 시도하세요.");
   if (pendingViewChanges.has(key)) throw new Error("이 탭을 갱신하는 중입니다.");
   if (kind === "delete" && !canDeleteView(viewKey)) throw new Error("이 탭은 삭제할 수 없습니다.");
   if (kind === "generate" && !templateDefinition(payload.template_key)) throw new Error("연결된 템플릿을 찾을 수 없습니다.");
@@ -2873,7 +3001,7 @@ async function runViewChange(action, accepted = () => {}) {
         renderViewTabs();
         return;
       }
-      const showGenerated = state.itemRequest === initialRequest && state.activeView === initialView && preferred;
+      const showGenerated = action.reveal !== false && state.itemRequest === initialRequest && state.activeView === initialView && preferred;
       state.detail = detail;
       state.activeView = defaultViewKey(detail, showGenerated || state.activeView);
       updateAudioView();
@@ -3176,6 +3304,7 @@ document.addEventListener("keydown", event => {
 
 // Shared helper to enter non-item full-paper modes cleanly (zero broken IDs)
 function prepareWorkspaceMode(modeTitle) {
+  closeViewTabMenu();
   document.getElementById("tocRail").classList.add("empty");
   document.getElementById("audioBar").classList.remove("show");
   state.pendingAudioSeek = null;
