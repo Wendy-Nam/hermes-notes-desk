@@ -498,13 +498,26 @@
   .passage-visual img { display: block; width: 100%; height: auto; }
   .passage-visual figcaption { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); }
   .passage-visual .mermaid { overflow-x: auto; }
+  .diagram-managed { position: relative; }
+  .diagram-managed-inline { display: inline-block; max-width: 100%; vertical-align: top; }
+  .diagram-more {
+    position: absolute; right: 8px; top: 8px; z-index: 1; width: 32px; height: 32px;
+    background: var(--surface); border: 1px solid var(--rule); opacity: 0;
+  }
+  .diagram-managed:hover > .diagram-more, .diagram-more:focus-visible, .diagram-more[aria-expanded="true"] { opacity: 1; }
+  @media (pointer: coarse), (max-width: 600px) {
+    .diagram-more { width: 42px; height: 42px; opacity: 1; }
+  }
   .plain-source p { white-space: pre-wrap; margin: 0 0 1em; }
   .diagram-frame-box { border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
   .diagram-frame-head {
     padding: 8px 14px; background: var(--canvas); border-bottom: 1px solid var(--rule);
     display: flex; justify-content: space-between; align-items: center; font-size: var(--text-sm); font-weight: 600;
   }
-  .diagram-frame { width: 100%; height: 420px; border: none; background: #fff; }
+  .diagram-frame { display: block; width: 100%; height: 420px; border: none; background: #fff; pointer-events: none; }
+  .diagram-frame-box .diagram-more { position: static; flex: 0 0 auto; }
+  .diagram-frame-actions { display: flex; gap: 4px; align-items: center; }
+  .diagram-frame-box:hover .diagram-more { opacity: 1; }
   .mermaid { text-align: center; margin: 1.2em 0; overflow-x: auto; }
   .inline-editor {
     width: 100%; min-height: 520px; border: 1px solid var(--rule-strong); border-radius: 10px;
@@ -1156,6 +1169,22 @@
   <button type="button" role="menuitem" class="view-delete-button" id="viewDeleteBtn">삭제</button>
   <p class="view-menu-status" id="viewMenuStatus" role="status" hidden></p>
 </div>
+
+<div class="note-context-menu" id="diagramContextMenu" role="menu" aria-label="도식 작업" hidden>
+  <button type="button" role="menuitem" id="diagramMenuDelete">도식 삭제</button>
+</div>
+
+<dialog class="modal note-delete-dialog" id="diagramDeleteDialog" aria-labelledby="diagramDeleteTitle" aria-describedby="diagramDeleteMessage">
+  <form id="diagramDeleteForm">
+    <h2 id="diagramDeleteTitle">도식 삭제</h2>
+    <p id="diagramDeleteMessage">이 도식을 삭제할까요?</p>
+    <p class="note-delete-status" id="diagramDeleteStatus" role="status" aria-live="polite"></p>
+    <div class="note-delete-buttons">
+      <button type="button" id="diagramDeleteCancel" class="btn" autofocus>아니요</button>
+      <button type="submit" id="diagramDeleteSubmit" class="btn btn-primary">예</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="modal note-delete-dialog" id="noteDeleteDialog" aria-labelledby="noteDeleteTitle" aria-describedby="noteDeleteMessage">
   <form id="noteDeleteForm">
@@ -2280,9 +2309,10 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     idx % 2 === 1 ? seg : seg.replace(/\*\*([^<*\n]+?)\*\*/g, "<strong>$1</strong>")
   ).join("");
   if (timeLinks) {
-    html = html.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
-      `<button class="ts-badge" data-timestamp="${ts}">${ts}</button>`
-    );
+    html = html.split(/(<code[\s\S]*?<\/code>|<pre[\s\S]*?<\/pre>)/gi).map((part, index) =>
+      index % 2 === 1 ? part : part.replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g, (_, ts) =>
+        `<button class="ts-badge" data-timestamp="${ts}">${ts}</button>`)
+    ).join("");
   }
   html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
   const options = { ADD_TAGS: ["details", "summary"], ADD_ATTR: ["open"] };
@@ -2296,6 +2326,7 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     image.setAttribute("src", noteAssetUrl(itemId, images || diagrams, imageName || diagramName));
     image.classList.add("inline-visual");
     image.alt ||= images ? "본문 이미지" : "본문 도해";
+    if (diagramName) image.dataset.inlineDiagram = diagramName;
   }
   enableNoteTasks(template.content, mdText, itemId, viewKey);
   return template.innerHTML;
@@ -2449,6 +2480,7 @@ function renderDocHeaderHtml(meta) {
 async function renderMainContent() {
   const card = document.getElementById("readerCard");
   closeNoteSelection();
+  closeDiagramMenu();
   const d = state.detail;
   if (!d) return;
   const meta = d.meta || {};
@@ -2477,10 +2509,10 @@ async function renderMainContent() {
     bodyHtml = meta.source_type === "txt"
       ? `<div class="plain-source">${currentMarkdownText().split(/\r?\n(?:[ \t]*\r?\n)+/).map(block =>
           block.trim() ? `<p>${escapeHtml(block)}</p>` : "").join("")}</div>`
-      : `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText())}</div>`;
+      : `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId)}</div>`;
   } else if (state.activeView === "refined") {
     bodyHtml = isGoogleMeet(d)
-      ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), "", "", Boolean(d.has_audio))}</div>`
+      ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, "", Boolean(d.has_audio))}</div>`
       : renderFormattedTranscript(currentMarkdownText());
   } else {
     const taskView = isGoogleMeetSourceView(d, state.activeView) ? "" : state.activeView;
@@ -2499,7 +2531,7 @@ async function renderMainContent() {
       </div>`).join("") + `</section>`;
   }
 
-  if ((d.diagrams && d.diagrams.length) || (d.images && d.images.length) || (d.exports && d.exports.length)) {
+  if (d.diagrams?.length || d.mermaid_diagrams?.length || d.images?.length || d.exports?.length) {
     html += `<section class="studio-section"><h2>Visual Studio 산출물</h2>`;
     if (d.exports && d.exports.length) {
       html += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">` + d.exports.map(f =>
@@ -2515,12 +2547,15 @@ async function renderMainContent() {
           <div class="diagram-frame-box" data-diagram="${escapeHtml(f)}" tabindex="-1" aria-label="${escapeHtml(label)}">
             <div class="diagram-frame-head">
               <span>${escapeHtml(label)}</span>
-              <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${src}">새 창 열기</a>
+              <div class="diagram-frame-actions">
+                <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${src}">새 창 열기</a>
+              </div>
             </div>
-            <iframe class="diagram-frame" src="${src}" title="${escapeHtml(label)}" sandbox></iframe>
+            <iframe class="diagram-frame" src="${src}" title="${escapeHtml(label)}" tabindex="-1" sandbox></iframe>
           </div>`;
       }).join("");
     }
+    if (d.mermaid_diagrams?.length) html += '<div data-mermaid-gallery></div>';
     if (d.images && d.images.length) {
       html += '<div class="studio-images">' + [...d.images].reverse().map(f => {
         const src = escapeHtml(noteAssetUrl(state.currentId, "images", f));
@@ -2535,15 +2570,29 @@ async function renderMainContent() {
   }
 
   card.innerHTML = html;
-  renderPassageVisuals(card.querySelector(".doc-content"), d.passage_visuals || []);
+  const body = card.querySelector(".doc-content");
+  renderPassageVisuals(body, d.passage_visuals || []);
+  enhanceInlineDiagrams(body, state.activeView);
+  for (const box of card.querySelectorAll(".diagram-frame-box[data-diagram]")) {
+    addDiagramControl(box, {kind: "asset", view_key: state.activeView, filename: box.dataset.diagram}, box.querySelector(".diagram-frame-actions"));
+  }
+  const mermaidGallery = card.querySelector("[data-mermaid-gallery]");
+  if (mermaidGallery) {
+    for (const entry of [...d.mermaid_diagrams].reverse()) {
+      mermaidGallery.append(passageVisualFigure({...entry, folder: "diagrams", view_key: state.activeView}));
+    }
+  }
   autoResizeTitle(document.getElementById("docTitle"));
+  await renderMermaidBlocks(card);
+  buildTOC();
+  document.getElementById("readerWrap").scrollTop = 0;
+}
 
+async function renderMermaidBlocks(container) {
   if (window.mermaid && window.notesDeskMermaid) {
-    const blocks = card.querySelectorAll("pre code.language-mermaid");
-    for (let i = 0; i < blocks.length; i++) {
-      const code = blocks[i];
+    for (const code of container.querySelectorAll("pre code.language-mermaid")) {
       try {
-        const uid = "mmd_" + Date.now() + "_" + i;
+        const uid = "mmd_" + (++mermaidRenderCount);
         const { svg } = await window.notesDeskMermaid.render(uid, code.textContent || "");
         if (!code.isConnected) continue;
         const div = document.createElement("div");
@@ -2555,10 +2604,8 @@ async function renderMainContent() {
       }
     }
   }
-
-  buildTOC();
-  document.getElementById("readerWrap").scrollTop = 0;
 }
+let mermaidRenderCount = 0;
 
 function buildTOC() {
   const mdEl = document.getElementById("mdRendered");
@@ -2588,8 +2635,10 @@ function renderSplitSource() {
   if (d.meta?.kind === "transcript") {
     titleEl.textContent = "스크립트";
     box.innerHTML = isGoogleMeet(d)
-      ? `<div class="md-body">${formatEditorialMarkdown(d.refined_text || "", "", "", Boolean(d.has_audio))}</div>`
+      ? `<div class="md-body">${formatEditorialMarkdown(d.refined_text || "", state.currentId, "", Boolean(d.has_audio))}</div>`
       : renderFormattedTranscript(d.refined_text);
+    enhanceInlineDiagrams(box, "refined");
+    renderMermaidBlocks(box);
     return;
   }
   if (d.pages && d.pages.length) {
@@ -2604,7 +2653,9 @@ function renderSplitSource() {
   titleEl.textContent = "원본";
   box.innerHTML = d.meta?.source_type === "txt"
     ? `<div style="white-space:pre-wrap">${escapeHtml(d.raw_text || "")}</div>`
-    : `<div class="md-body">${formatEditorialMarkdown(d.raw_text || "")}</div>`;
+    : `<div class="md-body">${formatEditorialMarkdown(d.raw_text || "", state.currentId)}</div>`;
+  enhanceInlineDiagrams(box, "raw");
+  renderMermaidBlocks(box);
 }
 
 // 3-Way Sync
@@ -3549,9 +3600,210 @@ function copyCurrentMd() {
 const noteSelectionMenu = document.getElementById("selPopover");
 const noteSelectionOptions = [...noteSelectionMenu.querySelectorAll("button")];
 const noteReader = document.getElementById("readerCard");
-const noteSelectionSkip = "a, button, input, textarea, select, [contenteditable=true], .passage-visual";
+const noteSelectionSkip = "a, button, input, textarea, select, [contenteditable=true], .passage-visual, .diagram-managed";
 let noteSelectionTarget = null;
 let selectionTimer;
+
+const diagramMenu = document.getElementById("diagramContextMenu");
+const diagramMenuDelete = document.getElementById("diagramMenuDelete");
+const diagramDialog = document.getElementById("diagramDeleteDialog");
+const diagramDeleteForm = document.getElementById("diagramDeleteForm");
+const diagramDeleteMessage = document.getElementById("diagramDeleteMessage");
+const diagramDeleteCancel = document.getElementById("diagramDeleteCancel");
+const diagramDeleteSubmit = document.getElementById("diagramDeleteSubmit");
+const diagramDeleteStatus = document.getElementById("diagramDeleteStatus");
+const managedDiagrams = new WeakMap();
+let diagramMenuTarget = null;
+let diagramDeleteTarget = null;
+let diagramDeleting = false;
+
+function addDiagramControl(element, payload, container = element) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-btn diagram-more";
+  button.setAttribute("aria-label", "도식 더보기");
+  button.setAttribute("aria-haspopup", "menu");
+  button.setAttribute("aria-controls", "diagramContextMenu");
+  button.setAttribute("aria-expanded", "false");
+  button.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01m6.99 0h.01m6.99 0h.01" stroke-width="3" stroke-linecap="round"/></svg>';
+  element.classList.add("diagram-managed");
+  managedDiagrams.set(element, {button, element, itemId: state.currentId, payload});
+  container.append(button);
+}
+
+function diagramIdentity({kind, view_key, filename, source, occurrence}) {
+  return JSON.stringify([kind, view_key, filename ?? source, occurrence]);
+}
+
+function enhanceInlineDiagrams(container, viewKey) {
+  if (!viewKey) return;
+  const hidden = new Set((state.detail?.hidden_diagrams || []).map(diagramIdentity));
+  const counts = new Map();
+  for (const node of container.querySelectorAll("img[data-inline-diagram], pre code.language-mermaid")) {
+    const svgName = node.dataset.inlineDiagram;
+    const kind = svgName ? "inline_asset" : "inline_mermaid";
+    const value = svgName || node.textContent.trim();
+    const key = JSON.stringify([kind, value]);
+    const occurrence = counts.get(key) || 0;
+    counts.set(key, occurrence + 1);
+    if (!value) continue;
+    const payload = {kind, view_key: viewKey, occurrence, ...(svgName ? {filename: value} : {source: value})};
+    const element = svgName ? node.closest("a") || node : node.parentElement;
+    if (hidden.has(diagramIdentity(payload))) {
+      const drawing = svgName ? node : element;
+      let wrapper = drawing.parentElement;
+      drawing.remove();
+      while (wrapper?.matches("p, a") && !wrapper.textContent.trim() && !wrapper.children.length) {
+        const parent = wrapper.parentElement;
+        wrapper.remove();
+        wrapper = parent;
+      }
+      continue;
+    }
+    const wrapper = document.createElement(svgName ? "span" : "div");
+    if (svgName) wrapper.className = "diagram-managed-inline";
+    element.replaceWith(wrapper);
+    wrapper.append(element);
+    addDiagramControl(wrapper, payload);
+    if (svgName) {
+      const target = managedDiagrams.get(wrapper);
+      target.label = node.alt;
+      managedDiagrams.set(node, target);
+    }
+  }
+}
+
+function closeDiagramMenu(restoreFocus = false) {
+  const target = diagramMenuTarget;
+  if (!target) return;
+  diagramMenuTarget = null;
+  diagramMenu.hidden = true;
+  target.button.setAttribute("aria-expanded", "false");
+  if (restoreFocus && target.button.isConnected) target.button.focus({preventScroll: true});
+}
+
+function openDiagramMenu(event, point = null) {
+  const target = managedDiagrams.get(event.target) || managedDiagrams.get(event.target.closest(".diagram-managed"));
+  if (!target || target.itemId !== state.currentId || state.editMode || diagramDialog.open) return;
+  event.preventDefault();
+  closeNoteSelection();
+  closeDiagramMenu();
+  closeNoteMenu();
+  closeViewTabMenu();
+  diagramMenuTarget = target;
+  target.button.setAttribute("aria-expanded", "true");
+  diagramMenu.hidden = false;
+  const bounds = target.button.getBoundingClientRect();
+  diagramMenu.style.left = `${Math.max(8, Math.min(point?.x ?? bounds.left, window.innerWidth - diagramMenu.offsetWidth - 8))}px`;
+  diagramMenu.style.top = `${Math.max(8, Math.min(point?.y ?? bounds.bottom + 4, window.innerHeight - diagramMenu.offsetHeight - 8))}px`;
+  diagramMenuDelete.focus({preventScroll: true});
+}
+
+document.addEventListener("contextmenu", event => {
+  if (!event.target.closest(".diagram-managed")) return;
+  event.stopPropagation();
+  const point = event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : null;
+  openDiagramMenu(event, point);
+}, true);
+document.addEventListener("click", event => {
+  if (event.target.closest(".diagram-more")) openDiagramMenu(event);
+});
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest("#diagramContextMenu, .diagram-more")) closeDiagramMenu();
+});
+document.addEventListener("keydown", event => {
+  if (event.target.closest(".diagram-more") && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+    event.stopPropagation();
+    openDiagramMenu(event);
+  }
+}, true);
+window.addEventListener("resize", () => closeDiagramMenu());
+diagramMenu.addEventListener("keydown", event => {
+  if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    closeDiagramMenu(true);
+  }
+});
+diagramMenu.addEventListener("focusout", event => {
+  if (event.relatedTarget !== diagramMenuTarget?.button && !diagramMenu.contains(event.relatedTarget)) closeDiagramMenu();
+});
+diagramMenuDelete.addEventListener("click", () => {
+  if (!diagramMenuTarget) return;
+  diagramDeleteTarget = diagramMenuTarget;
+  closeDiagramMenu();
+  const {element, label} = diagramDeleteTarget;
+  const caption = element.querySelector("figcaption, .diagram-frame-head > span, svg title, svg .nodeLabel");
+  const subject = (label || caption?.textContent || "").trim().replace(/\s+/g, " ").slice(0, 72);
+  diagramDeleteMessage.textContent = subject ? `“${subject}” 도식을 삭제할까요?` : "이 도식을 삭제할까요?";
+  diagramDeleteStatus.textContent = "";
+  diagramDeleteStatus.setAttribute("role", "status");
+  diagramDialog.showModal();
+});
+diagramDeleteCancel.addEventListener("click", () => diagramDialog.close());
+diagramDialog.addEventListener("cancel", event => {
+  if (diagramDeleting) event.preventDefault();
+});
+diagramDialog.addEventListener("close", () => {
+  if (diagramDialog.open) return;
+  const target = diagramDeleteTarget;
+  diagramDeleteTarget = null;
+  if (target?.button.isConnected) target.button.focus({preventScroll: true});
+});
+diagramDeleteForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const target = diagramDeleteTarget;
+  if (!target || diagramDeleting) return;
+  const {itemId, payload} = target;
+  const request = state.itemRequest;
+  diagramDeleting = true;
+  diagramDeleteCancel.disabled = true;
+  diagramDeleteSubmit.disabled = true;
+  diagramDeleteStatus.setAttribute("role", "status");
+  diagramDeleteStatus.textContent = "삭제 중…";
+  try {
+    await reqJson(`/api/items/${encodeURIComponent(itemId)}/diagrams`, {
+      method: "DELETE",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    diagramDialog.close();
+    if (itemId === state.currentId && request === state.itemRequest) {
+      const detail = state.detail;
+      if (payload.kind === "asset") {
+        detail.diagrams = (detail.diagrams || []).filter(name => name !== payload.filename);
+        detail.mermaid_diagrams = (detail.mermaid_diagrams || []).filter(entry => entry.filename !== payload.filename);
+        detail.passage_visuals = (detail.passage_visuals || []).filter(entry =>
+          entry.filename !== payload.filename || entry.view_key !== payload.view_key);
+      } else {
+        detail.hidden_diagrams = [...(detail.hidden_diagrams || []), payload];
+      }
+      const reader = document.getElementById("readerWrap");
+      const scroll = reader.scrollTop;
+      const splitSource = document.getElementById("splitContent");
+      const splitScroll = splitSource.scrollTop;
+      if (document.getElementById("workspaceBody").classList.contains("split")) {
+        renderSplitSource();
+        splitSource.scrollTop = splitScroll;
+      }
+      await renderMainContent();
+      if (itemId === state.currentId && request === state.itemRequest) {
+        reader.scrollTop = scroll;
+        (reader.querySelector(".diagram-more") || reader.querySelector(".doc-content"))?.focus({preventScroll: true});
+      }
+    }
+    toast("도식을 삭제했습니다.");
+  } catch (error) {
+    diagramDeleteStatus.setAttribute("role", "alert");
+    diagramDeleteStatus.textContent = `도식을 삭제하지 못했습니다. ${error.message}`;
+  } finally {
+    diagramDeleting = false;
+    diagramDeleteCancel.disabled = false;
+    diagramDeleteSubmit.disabled = false;
+  }
+});
 
 function passageBlocks(body) {
   return [...body.querySelectorAll(".md-body > *, .plain-source > p, .turn-body > p")]
@@ -3605,6 +3857,11 @@ function passageVisualFigure(visual) {
   figure.className = "passage-visual";
   figure.tabIndex = -1;
   figure.dataset[visual.folder === "images" ? "image" : "diagram"] = visual.filename;
+  const attachControls = () => {
+    if (visual.folder === "diagrams") {
+      addDiagramControl(figure, {kind: "asset", view_key: visual.view_key, filename: visual.filename});
+    }
+  };
   const caption = document.createElement("figcaption");
   caption.textContent = label;
   if (typeof visual.mermaid_source === "string") {
@@ -3621,6 +3878,7 @@ function passageVisualFigure(visual) {
           bindFunctions?.(drawing);
         }).catch(() => {});
     }
+    attachControls();
     return figure;
   }
   const link = document.createElement("a");
@@ -3632,6 +3890,7 @@ function passageVisualFigure(visual) {
   img.alt = label;
   link.append(img);
   figure.append(link, caption);
+  attachControls();
   return figure;
 }
 

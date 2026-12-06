@@ -1205,7 +1205,7 @@ def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str
         meta = load_meta(item_id)
         view_files = _visible_view_files(d)
         views = [path.stem for path in view_files]
-        diagrams = sorted(p.name for p in (d / "diagrams").glob("*.html"))
+        diagrams = [p.name for p in _manual_diagram_paths(d, "*.html")]
         images = sorted(p.name for p in (d / "images").glob("*.png"))
         exports = sorted(p.name for p in (d / "exports").glob("*.pdf"))
         qa_p = d / "qa.json"
@@ -2732,9 +2732,11 @@ def _passage_visual_records(directory: Path) -> list[dict]:
 
 def _passage_visuals(directory: Path) -> list[dict]:
     present = []
+    hidden = {(record["view_key"], record["filename"]) for record in _hidden_diagrams(directory)
+              if record["kind"] == "placement"}
     for record in _passage_visual_records(directory):
         path = directory / record["folder"] / record["filename"]
-        if not path.is_symlink() and path.is_file():
+        if (record["view_key"], record["filename"]) not in hidden and not path.is_symlink() and path.is_file():
             present.append({**record, "mermaid_source": _read_transcript(path)} if path.suffix == ".mmd" else record)
     return present
 
@@ -2763,12 +2765,134 @@ def _save_passage_visual(
     return {**record, "mermaid_source": data.decode("utf-8")} if asset.suffix == ".mmd" else record
 
 
+def _hidden_diagrams(directory: Path) -> list[dict]:
+    try:
+        return json.loads((directory / "hidden-diagrams.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def _manual_diagram_paths(directory: Path, pattern: str) -> list[Path]:
+    hidden = {record["filename"] for record in _hidden_diagrams(directory) if record["kind"] == "gallery"}
+    return sorted(path for path in (directory / "diagrams").glob(pattern)
+                  if path.name not in hidden and not path.is_symlink() and path.is_file())
+
+
 def _manual_mermaids(directory: Path) -> list[dict]:
     return [
         {"filename": path.name, "alt": "Mermaid 도해", "mermaid_source": source}
-        for path in sorted((directory / "diagrams").glob("diag_*_mermaid.mmd"))
+        for path in _manual_diagram_paths(directory, "diag_*_mermaid.mmd")
         if (source := _read_transcript(path))
     ]
+
+
+def _diagram_view_source(directory: Path, view_key: str, *, google_meet: bool) -> Path | None:
+    source = {
+        "raw": directory / ("refined.md" if google_meet else "raw.txt"),
+        "refined": directory / "refined.md",
+    }.get(view_key)
+    return source if source else _existing_view(directory, (view_key,))
+
+
+def _diagram_asset_referenced(directory: Path, filename: str, hidden: list[dict]) -> bool:
+    removed = {(record["view_key"], record["filename"]) for record in hidden if record["kind"] == "placement"}
+    if any(record["folder"] == "diagrams" and record["filename"] == filename
+           and (record["view_key"], filename) not in removed for record in _passage_visual_records(directory)):
+        return True
+    # A note can link to a gallery asset or reuse an attached asset in another view.
+    source_files = [directory / "raw.txt", directory / "refined.md", directory / "qa.json"]
+    source_files.extend(_visible_view_files(directory))
+    return any(filename in _read_transcript(path) for path in source_files)
+
+
+def _save_diagram_deletion(directory: Path, hidden: list[dict], record: dict, asset: Path | None) -> None:
+    path = directory / "hidden-diagrams.json"
+    trash = None
+    if asset is not None:
+        discarded = directory / ".discarded-diagrams"
+        discarded.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.NamedTemporaryFile(prefix=f"{asset.name}.", dir=discarded, delete=False) as reserved:
+            trash = Path(reserved.name)
+        try:
+            asset.replace(trash)
+        except OSError:
+            trash.unlink(missing_ok=True)
+            raise
+    try:
+        _write_note_file(path, json.dumps([*hidden, record], ensure_ascii=False).encode("utf-8"), mode=0o600)
+    except OSError:
+        if trash is not None:
+            trash.replace(asset)
+        raise
+
+
+def delete_diagram(item_id: str, target: dict) -> bool:
+    from pdf_export import diagram_references
+
+    if not isinstance(target, dict):
+        raise ValueError("삭제할 도해를 확인해 주세요.")
+    kind, view_key = target.get("kind"), target.get("view_key")
+    valid_view = isinstance(view_key, str) and _valid_view_key(view_key) and not _legacy_summary_view(view_key)
+    gallery_target = kind == "asset" and view_key in (None, "")
+    if kind not in ("asset", "inline_asset", "inline_mermaid") or not (valid_view or gallery_target):
+        raise ValueError("삭제할 도해와 보기를 확인해 주세요.")
+    lookup = {}
+    if kind in ("asset", "inline_asset"):
+        filename = target.get("filename")
+        if not isinstance(filename, str) or not re.fullmatch(r"[a-zA-Z0-9._가-힣-]{1,174}\.(?:svg|mmd|html)", filename):
+            raise ValueError("도해 파일 이름을 확인해 주세요.")
+        lookup = {"filename": filename}
+    if kind == "inline_mermaid":
+        text = target.get("source")
+        if not isinstance(text, str) or not text.strip() or len(text) > 100_000:
+            raise ValueError("삭제할 Mermaid 원문을 확인해 주세요.")
+        lookup = {"source": text.replace("\r\n", "\n").replace("\r", "\n").strip()}
+    if kind != "asset":
+        occurrence = target.get("occurrence")
+        if type(occurrence) is not int or occurrence < 0:
+            raise ValueError("삭제할 도해의 위치를 확인해 주세요.")
+        lookup["occurrence"] = occurrence
+
+    with closing(get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone():
+            return False
+        directory = item_dir(item_id)
+        hidden = _hidden_diagrams(directory)
+        record = {"kind": kind, "view_key": view_key, **lookup}
+        placed = [entry for entry in _passage_visual_records(directory)
+                  if entry["folder"] == "diagrams" and entry["filename"] == lookup.get("filename")]
+        if kind != "asset" or placed:
+            if not valid_view or _view_state(conn, item_id, view_key)[1]:
+                return False
+            source = _diagram_view_source(directory, view_key, google_meet=_is_google_meet(load_meta(item_id)))
+            if not source or not source.is_file() or not source.resolve().is_relative_to(directory.resolve()):
+                return False
+        if kind != "asset":
+            if record in hidden:
+                return True
+            if not any(ref["kind"] == kind and all(ref.get(key) == value for key, value in lookup.items())
+                       for ref in diagram_references(_read_transcript(source))):
+                return False
+            _save_diagram_deletion(directory, hidden, record, None)
+            return True
+
+        if placed:
+            if not any(entry["view_key"] == view_key for entry in placed):
+                return False
+            record["kind"] = "placement"
+        elif filename.endswith(".html") or re.fullmatch(r"diag_.+_mermaid\.mmd", filename):
+            record = {"kind": "gallery", "filename": filename}
+        else:
+            return False
+        if record in hidden:
+            return True
+        path = directory / "diagrams" / filename
+        if path.is_symlink() or not path.is_file():
+            return False
+        shared = _diagram_asset_referenced(directory, filename, [*hidden, record])
+        _save_diagram_deletion(directory, hidden, record, None if shared else path)
+        return True
 
 
 def _visual_context(directory: Path, view_key: str | None, limit: int, *, google_meet: bool = False) -> str:
@@ -3055,7 +3179,7 @@ def generate_visual_image(
 
 
 def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str = "practical") -> dict[str, Any]:
-    from pdf_export import (inline_visual, mermaid_figure, pinned_questions, place_passage_visuals,
+    from pdf_export import (hide_diagram_references, inline_visual, mermaid_figure, pinned_questions, place_passage_visuals,
                             render_markdown, supplemental_visuals, write_pdf)
 
     directory = item_dir(item_id)
@@ -3083,10 +3207,13 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
     qa_path = directory / "qa.json"
     questions = json.loads(qa_path.read_text(encoding="utf-8")) if qa_path.is_file() else []
     prefix = _view_visual_prefix(chosen_key or "")
+    active_key = chosen_key or source.stem
+    hidden = [entry for entry in _hidden_diagrams(directory) if entry.get("view_key") == active_key]
+    markdown = hide_diagram_references(markdown, hidden)
     content = render_markdown(markdown, lambda folder, name, label: inline_visual(directory, folder, name, label, prefix))
     placements = []
     for visual in _passage_visuals(directory):
-        if visual["view_key"] != (chosen_key or source.stem):
+        if visual["view_key"] != active_key:
             continue
         if visual.get("mermaid_source"):
             figure = mermaid_figure(visual["mermaid_source"])
@@ -3097,7 +3224,7 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
             placements.append((visual["anchor"], figure))
     content = place_passage_visuals(content, placements)
     content += supplemental_visuals(
-        sorted((directory / "diagrams").glob("*.html")),
+        _manual_diagram_paths(directory, "*.html"),
         _manual_images(directory),
     )
     content += "".join(mermaid_figure(record["mermaid_source"]) for record in _manual_mermaids(directory))
@@ -4196,7 +4323,7 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
     segs = json.loads((d / "segments.json").read_text(encoding="utf-8")) if (d / "segments.json").is_file() else []
     qas = json.loads((d / "qa.json").read_text(encoding="utf-8")) if (d / "qa.json").is_file() else []
     pages = sorted(p.name for p in (d / "pages").glob("*.png"))
-    diagrams = sorted(p.name for p in (d / "diagrams").glob("*.html"))
+    diagrams = [p.name for p in _manual_diagram_paths(d, "*.html")]
     images = [path.name for path in _manual_images(d)]
     exports = sorted(p.name for p in (d / "exports").glob("*.pdf"))
     return {
@@ -4217,6 +4344,7 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
         "images": images,
         "passage_visuals": _passage_visuals(d),
         "mermaid_diagrams": _manual_mermaids(d),
+        "hidden_diagrams": [record for record in _hidden_diagrams(d) if record["kind"].startswith("inline_")],
         "exports": exports,
         "has_audio": bool(meta.get("audio_path") and os.path.isfile(meta["audio_path"])),
     }

@@ -11,6 +11,71 @@ import pdf_export
 
 
 class PrintMarkdownTest(unittest.TestCase):
+    def test_hidden_diagram_references_remove_one_duplicate_and_preserve_text(self):
+        chart = 'flowchart TD\r\n A["남는 도해"] --> B["완료"]'
+        literal_link = "![코드 예시](./diagrams/view_example.svg)"
+        generated = "![삭제한 도해](diagrams/view_example.svg)"
+        note = (
+            f"전 문단\r\n```mermaid\r\n{chart}\r\n```\r\n중간 문단\r\n"
+            f"~~~~Mermaid\r\n{chart}\r\n~~~~\r\n뒤 문단\r\n"
+            f"{generated}\r\n\r\n```md\r\n{literal_link}\r\n```\r\n"
+            "![남는 이미지](./images/view_photo.png)\r\n"
+        )
+        refs = pdf_export.diagram_references(note)
+        self.assertEqual([entry["kind"] for entry in refs], ["inline_mermaid", "inline_mermaid", "inline_asset"])
+        self.assertEqual([entry["occurrence"] for entry in refs], [0, 1, 0])
+        self.assertEqual(refs[1]["source"], chart.replace("\r\n", "\n"))
+        self.assertEqual(note[refs[2]["start"]:refs[2]["end"]], generated)
+        filtered = pdf_export.hide_diagram_references(note, [refs[0], refs[2]])
+        self.assertNotIn("```mermaid", filtered)
+        self.assertIn(f"~~~~Mermaid\r\n{chart}\r\n~~~~", filtered)
+        self.assertIn(literal_link, filtered)
+        self.assertNotIn(generated, filtered)
+        self.assertIn("view_photo.png", filtered)
+        rendered = pdf_export.render_markdown(filtered)
+        self.assertEqual(rendered.count('class="mermaid-diagram"'), 1)
+        self.assertIn("전 문단", rendered)
+        self.assertIn("중간 문단", rendered)
+        self.assertIn("뒤 문단", rendered)
+
+    def test_in_paragraph_and_list_diagrams_ignore_escaped_and_inline_code_literals(self):
+        file = "view_same.svg"
+        match = f"![실제 도해](./diagrams/{file})"
+        note = (
+            f"`{match}`\n\n{match}\n\n첫 설명 {match} 끝 설명\n\n"
+            f"- 앞 설명 {match} 뒤 설명\n\n``여러 줄\n{match}\n코드``\n\n\\{match}"
+        )
+        refs = pdf_export.diagram_references(note)
+        self.assertEqual([entry["occurrence"] for entry in refs], [0, 1, 2])
+        self.assertTrue(all(note[entry["start"]:entry["end"]] == match for entry in refs))
+        filtered = pdf_export.hide_diagram_references(note, refs[1:])
+        self.assertIn("첫 설명  끝 설명", filtered)
+        self.assertIn("- 앞 설명  뒤 설명", filtered)
+        self.assertIn(f"\n\n{match}\n\n", filtered)
+        self.assertIn(f"`{match}`", filtered)
+        self.assertIn(f"\n{match}\n코드", filtered)
+        self.assertTrue(filtered.endswith(f"\\{match}"))
+
+    def test_titled_and_angle_diagram_destinations_skip_html_comments_and_indented_code(self):
+        file = "view_same.svg"
+        base = f"![도해](./diagrams/{file})"
+        titled = f'![제목 있음](./diagrams/{file} "제목")'
+        angle = f"![꺾쇠 주소](<./diagrams/{file}> '제목')"
+        note = (
+            f"<!--\n{base}\n```mermaid\nflowchart TD\nA[예시]\n```\n-->\n\n"
+            f"    {base}\n\n\t{base}\n\n{base}\n\n글 <!-- {base} --> {titled}\n\n"
+            f"- 항목\n\n    {angle}\n\n마지막 {base}"
+        )
+        refs = pdf_export.diagram_references(note)
+        self.assertEqual([entry["occurrence"] for entry in refs], [0, 1, 2, 3])
+        self.assertEqual([note[entry["start"]:entry["end"]] for entry in refs], [base, titled, angle, base])
+        filtered = pdf_export.hide_diagram_references(note, refs[1:3])
+        self.assertIn(f"글 <!-- {base} --> ", filtered)
+        self.assertIn(f"\n    {base}\n\n\t{base}", filtered)
+        self.assertIn(f"마지막 {base}", filtered)
+        self.assertNotIn(titled, filtered)
+        self.assertNotIn(angle, filtered)
+
     def test_keeps_mermaid_source_inert_until_rendering(self):
         rendered = pdf_export.render_markdown(
             "  ~~~Mermaid\nflowchart LR\n  A[\"한국어\"] --> B[\"<script>\"]\n~~~\n"

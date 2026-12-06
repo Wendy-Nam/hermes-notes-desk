@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections import Counter
 from html import escape, unescape
 from html.parser import HTMLParser
 from itertools import accumulate
@@ -16,6 +17,132 @@ from xml.etree import ElementTree
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 MERMAID = ASSETS / "mermaid-10.9.8.min.js"
+FENCE_OPEN = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+LOCAL_DIAGRAM = re.compile(
+    r"!\[(?P<label>[^\[\]\r\n]*)\]\((?P<angle><)?(?:\./)?diagrams/(?P<name>view_[a-zA-Z0-9_.-]+\.svg)"
+    r"(?(angle)>)(?:[ \t]+(?:\"(?:\\.|[^\"\\\r\n])*\"|'(?:\\.|[^'\\\r\n])*'|\([^()\r\n]*\)))?[ \t]*\)",
+    re.I,
+)
+INLINE_LITERAL = re.compile(r"<!--.*?-->|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
+LIST_ITEM = re.compile(r"^[ ]{0,3}(?:[-*+]|[0-9]{1,9}[.)])[ \t]+")
+
+
+def _fence_closes(line: str, fence: str) -> bool:
+    marker = line.strip()
+    return len(marker) >= len(fence) and set(marker) == {fence[0]}
+
+
+def _diagram_identity(reference: dict) -> tuple:
+    return (
+        reference.get("kind"),
+        reference.get("source") or reference.get("filename"),
+        reference.get("occurrence"),
+    )
+
+
+def diagram_references(markdown: str) -> list[dict]:
+    """Identify local Markdown diagrams and their ranges in the original text."""
+    refs: list[dict] = []
+    occurrences: Counter[tuple[str, str]] = Counter()
+    fence, language = "", ""
+    offset = fence_start = source_start = prose_start = 0
+    fence_indent = list_indent = comment_end = 0
+    can_start_code, indented = True, False
+
+    def record(kind: str, field: str, value: str, start: int, end: int, *, block: bool) -> None:
+        key = (kind, value)
+        refs.append({"kind": kind, field: value, "occurrence": occurrences[key], "start": start, "end": end, "block": block})
+        occurrences[key] += 1
+
+    def record_mermaid(source_end: int, span_end: int) -> None:
+        source = markdown[source_start:source_end].replace("\r\n", "\n").replace("\r", "\n")
+        if fence_indent:
+            source = re.sub(rf"(?m)^ {{1,{fence_indent}}}", "", source)
+        source = source.strip()
+        record("inline_mermaid", "source", source, fence_start, span_end, block=True)
+
+    def record_assets(prose_end: int) -> None:
+        prose = markdown[prose_start:prose_end]
+        spans = INLINE_LITERAL.finditer(prose)
+        literal = next(spans, None)
+        for match in LOCAL_DIAGRAM.finditer(prose):
+            start, end = match.span()
+            while literal and literal.end() <= start:
+                literal = next(spans, None)
+            if literal and literal.start() <= start < literal.end():
+                continue
+            escape_start = start
+            while escape_start and prose[escape_start - 1] == "\\":
+                escape_start -= 1
+            if (start - escape_start) % 2:
+                continue
+            record("inline_asset", "filename", match["name"], prose_start + start, prose_start + end, block=False)
+
+    for line in markdown.splitlines(keepends=True):
+        start, offset = offset, offset + len(line)
+        stripped = line.strip()
+        if fence:
+            if _fence_closes(line, fence):
+                if language == "mermaid":
+                    record_mermaid(start, offset)
+                fence = ""
+                prose_start = offset
+                can_start_code = True
+            continue
+        if start < comment_end:
+            prose_start = offset
+            continue
+        leading = len(line[:len(line) - len(line.lstrip(" \t"))].expandtabs(4))
+        item = LIST_ITEM.match(line)
+        if item:
+            list_indent = len(item[0].expandtabs(4))
+        elif stripped and leading < list_indent:
+            list_indent = 0
+        if stripped and leading >= list_indent + 4 and (can_start_code or indented):
+            record_assets(start)
+            prose_start = offset
+            indented = True
+            continue
+        if not stripped:
+            can_start_code = True
+            continue
+        indented = False
+        if leading < list_indent + 4 and line.lstrip(" \t").startswith("<!--"):
+            record_assets(start)
+            closing = markdown.find("-->", start)
+            comment_end = len(markdown) if closing < 0 else closing + 3
+            prose_start = offset
+            can_start_code = True
+            continue
+        match = FENCE_OPEN.match(line.rstrip("\r\n"))
+        if leading < list_indent + 4 and match:
+            record_assets(start)
+            fence, info = match.groups()
+            tokens = info.lower().split(maxsplit=1)
+            language = tokens[0] if tokens else ""
+            fence_start, source_start, fence_indent = start, offset, leading
+        can_start_code = False
+    if fence and language == "mermaid":
+        record_mermaid(len(markdown), len(markdown))
+    elif not fence:
+        record_assets(len(markdown))
+    return refs
+
+
+def hide_diagram_references(markdown: str, hidden: list[dict]) -> str:
+    if not hidden:
+        return markdown
+    hidden_ids = {_diagram_identity(reference) for reference in hidden}
+    sections = []
+    offset = 0
+    for reference in diagram_references(markdown):
+        if _diagram_identity(reference) in hidden_ids:
+            sections.append(markdown[offset:reference["start"]])
+            if reference["block"]:
+                sections.append("\n")
+            offset = reference["end"]
+    sections.append(markdown[offset:])
+    return "".join(sections)
 
 
 def mermaid_figure(source: str) -> str:
@@ -63,15 +190,14 @@ def render_markdown(md_text: str, visual_resolver=None) -> str:
     while i < len(lines):
         ln = lines[i]
         if fence:
-            marker = ln.strip()
-            if len(marker) >= len(fence) and set(marker) == {fence[0]}:
+            if _fence_closes(ln, fence):
                 close_code()
                 fence = ""
             else:
                 code_buf.append(ln)
             i += 1
             continue
-        opening = re.match(r"^\s*(`{3,}|~{3,})(.*)$", ln)
+        opening = FENCE_OPEN.match(ln)
         if opening:
             close_list()
             close_table()
@@ -127,10 +253,13 @@ def render_markdown(md_text: str, visual_resolver=None) -> str:
             continue
         close_table()
 
-        figure = re.fullmatch(r"!\[([^\[\]]*)\]\(\./(images|diagrams)/([a-zA-Z0-9_.-]+)\)", s)
-        if figure and visual_resolver:
+        diagram = LOCAL_DIAGRAM.fullmatch(s)
+        figure = re.fullmatch(r"!\[([^\[\]]*)\]\((?:\./)?(images|diagrams)/([a-zA-Z0-9_.-]+)\)", s)
+        if (diagram or figure) and visual_resolver:
             close_list()
-            image = visual_resolver(figure[2], figure[3], figure[1])
+            image = visual_resolver("diagrams", diagram["name"], diagram["label"]) if diagram else (
+                visual_resolver(figure[2], figure[3], figure[1])
+            )
             out.append(f'<figure class="supplemental-visual">{image}</figure>' if image
                        else '<p class="diagram-error">시각 자료를 불러오지 못했습니다.</p>')
             i += 1

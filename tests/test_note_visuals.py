@@ -12,6 +12,7 @@ from unittest.mock import patch
 from urllib.request import Request, urlopen
 
 from PIL import Image
+from urllib.error import HTTPError
 
 import notes_engine as engine
 import pdf_export
@@ -261,6 +262,73 @@ Text after visual.
             self.assertEqual(model.call_count, 1)
         self.assertEqual(engine.get_item_detail(self.item)["passage_visuals"], [image["placement"]])
         self.assertEqual((self.directory / "raw.txt").read_text(), anchor["text"])
+
+    def test_diagram_delete_preserves_other_view_sources_and_identical_mermaid_occurrences(self):
+        svg = self.directory / "diagrams" / "view_shared.svg"
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+        chart = "flowchart TD\nA --> B"
+        md = f"First\n\n```mermaid\n{chart}\n```\n\nMiddle\n\n```mermaid\n{chart}\n```\n\n![Shared](./diagrams/{svg.name})\n"
+        detailed = self.directory / "views" / "detailed.md"
+        timeline = self.directory / "views" / "timeline.md"
+        detailed.write_text(md)
+        timeline.write_text(md)
+        pair = {"view_key": "detailed", "kind": "inline_mermaid", "source": chart, "occurrence": 1}
+        reused = {"view_key": "detailed", "kind": "inline_asset", "filename": svg.name, "occurrence": 0}
+        with self.assertRaises(ValueError):
+            engine.delete_diagram(self.item, {**reused, "filename": "../view_shared.svg"})
+        self.assertFalse(engine.delete_diagram(self.item, {**pair, "view_key": "missing"}))
+        self.assertFalse(engine.delete_diagram(self.item, {**pair, "occurrence": 2}))
+        self.assertTrue(engine.delete_diagram(self.item, pair))
+        self.assertTrue(engine.delete_diagram(self.item, reused))
+        self.assertTrue(engine.delete_diagram(self.item, pair))
+        self.assertEqual(engine.get_item_detail(self.item)["hidden_diagrams"], [pair, reused])
+        self.assertEqual(timeline.read_text(), md)
+        self.assertEqual(detailed.read_text(), md)
+        self.assertTrue(svg.is_file())
+
+    def test_gallery_and_selection_deletion_preserve_shared_asset_and_remove_orphans(self):
+        diagrams = self.directory / "diagrams"
+        gallery = diagrams / "legacy.html"
+        other = diagrams / "orphan.html"
+        gallery.write_text("Shared")
+        other.write_text("To remove")
+        (self.directory / "views" / "timeline.md").write_text(f"[Diagram](./diagrams/{gallery.name})")
+        selected = "view_attachment.svg"
+        engine._save_passage_visual(self.item, "detailed",
+                                    {"text":"Exact detailed selected contents", "occurrence":0, "side":"after"},
+                                    "diagrams", selected, "Selected", b"svg")
+        placed = {"kind": "asset", "view_key": "detailed", "filename": selected}
+        self.assertFalse(engine.delete_diagram(self.item, {**placed, "view_key": "timeline"}))
+        self.assertTrue(engine.delete_diagram(self.item, placed))
+        self.assertFalse((diagrams / selected).exists())
+        self.assertEqual(engine.get_item_detail(self.item)["passage_visuals"], [])
+        self.assertTrue(engine.delete_diagram(self.item, {"kind":"asset", "view_key":"detailed", "filename":gallery.name}))
+        self.assertTrue(gallery.is_file())
+        self.assertEqual(engine.get_item_detail(self.item)["diagrams"], [other.name])
+        with patch.object(engine, "_write_note_file", side_effect=OSError("read-only state")):
+            with self.assertRaises(OSError):
+                engine.delete_diagram(self.item, {"kind": "asset", "filename": other.name})
+        self.assertEqual(other.read_text(), "To remove")
+
+        with (patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME=""),
+              ThreadingHTTPServer(("127.0.0.1", 0), server.NotesHandler) as listener):
+            threading.Thread(target=listener.serve_forever, daemon=True).start()
+            try:
+                base = f"http://127.0.0.1:{listener.server_port}/api"
+                url = f"{base}/diagrams/{self.item}/{other.name}"
+                with urlopen(url, timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                body = json.dumps({"kind":"asset", "view_key":"refined", "filename":other.name}).encode()
+                parse = Request(f"{base}/items/{self.item}/diagrams", data=body, method="DELETE",
+                                headers={"Content-Type": "application/json"})
+                with urlopen(parse, timeout=5) as response:
+                    self.assertTrue(json.load(response)["ok"])
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(url, timeout=5)
+                self.assertEqual(error.exception.code, 404)
+                self.assertFalse(other.exists())
+            finally:
+                listener.shutdown()
 
     def test_http_job_reports_failed_image_and_no_false_success(self):
         with (

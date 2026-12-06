@@ -585,6 +585,21 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         path, _ = self.norm_path()
+        diagram = re.fullmatch(r"/api/items/([^/]+)/diagrams", path)
+        if diagram:
+            item_id = unquote(diagram[1])
+            if not SAFE_ID_RE.fullmatch(item_id):
+                return self.send_json(400, {"ok": False, "error": "잘못된 노트입니다."})
+            try:
+                target = self.read_json_body(limit=512 * 1024)
+                removed = ne.delete_diagram(item_id, target)
+            except ValueError as error:
+                return self.send_json(400, {"ok": False, "error": str(error)})
+            except (OSError, sqlite3.Error):
+                return self.send_json(503, {"ok": False, "error": "도해를 삭제하지 못했습니다. 다시 시도해 주세요."})
+            if not removed:
+                return self.send_json(404, {"ok": False, "error": "삭제할 도해를 찾을 수 없습니다."})
+            return self.send_json(200, {"ok": True})
         view = re.fullmatch(r"/api/items/([^/]+)/views/([^/]+)", path)
         if view:
             item_id, view_key = map(unquote, view.groups())
