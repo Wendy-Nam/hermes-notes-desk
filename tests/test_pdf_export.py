@@ -51,16 +51,24 @@ class PrintMarkdownTest(unittest.TestCase):
             Image.frombytes("RGB", size, pixels).save(image)
             content = pdf_export.render_markdown(
                 "## 한국어 본문\n\n~~~mermaid\nflowchart LR\n A[\"시작노드\"] --> B[\"끝노드\"]\n"
+                "~~~\n\n~~~mermaid\nflowchart TD\n"
+                ' A["1. 로컬/클라우드 GPU 환경"  (A100/H100 인스턴스)"] --> B["2. VLLM 서버 구축"  (Qwen 2.5 27B 모델 로딩)"]\n'
+                ' B --> C["3. Claude Code 연동"  (Base URL 로컬 서버로 우회)"]\n'
+                ' C --> D["4. 자율 에이전트 실행"  (계산기 프로젝트 등 툴 콜 수행)"]\n'
                 "~~~\n\n~~~mermaid\nflowchart LR\n A -->>\n~~~"
             )
             content += pdf_export.supplemental_visuals([], [image])
             failures = pdf_export.write_pdf(pdf, title="한국어 인쇄", category="강의", details=[], content=content)
             self.assertEqual(failures, 1)
             self.assertGreater(pdf.stat().st_size, 100_000)
-            extracted = subprocess.check_output(["pdftotext", str(pdf), "-"], encoding="utf-8")
+            extracted = subprocess.check_output(["pdftotext", str(pdf), "-"], encoding="utf-8").replace("\x01", " ")
             self.assertIn("한국어 본문", extracted)
             self.assertIn("시작노드", extracted)
             self.assertIn("끝노드", extracted)
+            self.assertIn("A100/H100", extracted)
+            self.assertIn("Qwen 2.5 27B", extracted)
+            self.assertIn("Base URL", extracted)
+            self.assertIn("계산기 프로젝트", extracted)
             self.assertIn("Mermaid 문법을 확인하세요", extracted)
             self.assertNotIn("flowchart LR", extracted)
             self.assertNotIn("Syntax error in text", extracted)

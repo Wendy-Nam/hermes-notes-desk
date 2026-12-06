@@ -47,16 +47,38 @@ class TutorApiTest(unittest.TestCase):
         default_backend.start()
         self.addCleanup(default_backend.stop)
 
-    def request(self, method, suffix="", payload=None, user="one@example.test", json_content=True):
+    def request(self, method, suffix="", payload=None, user="one@example.test", json_content=True, *, endpoint="/api/tutor/sessions"):
         with closing(HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=6)) as client:
             headers = {} if user is None else {"Tailscale-User-Login": user}
             if payload is not None:
                 headers["Content-Type"] = "application/json" if json_content else "text/plain"
                 payload = json.dumps(payload)
-            client.request(method, "/api/tutor/sessions" + suffix, payload, headers)
+            client.request(method, endpoint + suffix, payload, headers)
             response = client.getresponse()
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
             return response.status, json.loads(response.read())
+
+    def test_account_backend_preference_and_private_name(self):
+        endpoint = "/api/settings/tutor"
+        config = {"NOTES_DESK_TUTOR_BACKEND": "model", "NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test"}
+        with patch.dict(os.environ, config), patch.object(engine, "hermes_tutor_profile",
+                return_value={"available": True, "name": "수리"}), patch("hermes_tutor.answer", return_value="근거 답변"):
+            status, current = self.request("GET", endpoint=endpoint)
+            self.assertEqual((status, current["display_name"]), (200, "AI 튜터"))
+            status, saved = self.request("POST", payload={"backend": "hermes"}, endpoint=endpoint)
+            self.assertEqual((status, saved["display_name"]), (200, "수리"))
+            self.assertEqual(self.request("GET", endpoint=endpoint)[1]["backend"], "hermes")
+            status, other = self.request("GET", endpoint=endpoint, user="two@example.test")
+            self.assertEqual((status, other["backend"], other["hermes_available"], other["hermes_name"]),
+                             (200, "model", False, "Hermes"))
+            self.assertEqual(self.request("POST", payload={"backend": "hermes"}, endpoint=endpoint,
+                                          user="two@example.test")[0], 403)
+            chat = self.create()
+            status, _ = self.request("POST", "/" + chat + "/messages",
+                                     {"question": "질문", "request_id": "test-mode-switch"})
+            self.assertEqual(status, 200)
+            self.assertEqual(self.request("POST", payload={"backend": "model"}, endpoint=endpoint)[1]["display_name"], "AI 튜터")
+            self.assertEqual(len(self.request("GET", "/" + chat)[1]["messages"]), 2)
 
     def create(self, scope="note"):
         params = {"scope": scope}

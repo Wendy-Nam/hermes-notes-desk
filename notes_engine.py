@@ -2705,6 +2705,72 @@ def _view_visual_prefix(view_key: str) -> str:
     return "view_" + hashlib.sha256(view_key.encode()).hexdigest()[:12] + "_"
 
 
+def passage_visual_anchor(anchor: Any, view_key: str | None) -> dict | None:
+    if anchor is None:
+        return None
+    if (
+        not isinstance(anchor, dict)
+        or not isinstance(anchor.get("text"), str)
+        or not isinstance(view_key, str)
+        or not _valid_view_key(view_key)
+        or _legacy_summary_view(view_key)
+    ):
+        raise ValueError("시각 자료를 넣을 보기와 구절을 선택해 주세요.")
+    text = " ".join(anchor["text"].split())
+    occurrence, side = anchor.get("occurrence"), anchor.get("side")
+    if not 1 <= len(text) <= 1200 or type(occurrence) is not int or occurrence < 0 or side not in ("before", "after"):
+        raise ValueError("시각 자료를 넣을 구절과 위치를 확인해 주세요.")
+    return {"text": text, "occurrence": occurrence, "side": side}
+
+
+def _passage_visual_records(directory: Path) -> list[dict]:
+    try:
+        return json.loads((directory / "passage-visuals.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def _passage_visuals(directory: Path) -> list[dict]:
+    present = []
+    for record in _passage_visual_records(directory):
+        path = directory / record["folder"] / record["filename"]
+        if not path.is_symlink() and path.is_file():
+            present.append({**record, "mermaid_source": _read_transcript(path)} if path.suffix == ".mmd" else record)
+    return present
+
+
+def _save_passage_visual(
+    item_id: str, view_key: str, anchor: dict, folder: str, filename: str, alt: str, data: bytes,
+) -> dict:
+    directory = item_dir(item_id)
+    record = {"view_key": view_key, "folder": folder, "filename": filename, "alt": alt, "anchor": anchor}
+    asset = directory / folder / filename
+    with closing(get_db()) as conn, conn:
+        # Use the same write lock as note deletion and view updates, including across worker processes.
+        conn.execute("BEGIN IMMEDIATE")
+        item = conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone()
+        if item is None or _view_state(conn, item_id, view_key)[1]:
+            raise ValueError("시각 자료를 넣을 보기를 찾을 수 없습니다.")
+        _visual_context(directory, view_key, 1, google_meet=_is_google_meet(load_meta(item_id)))
+        records = _passage_visual_records(directory)
+        _write_note_file(asset, data)
+        try:
+            _write_note_file(directory / "passage-visuals.json",
+                             json.dumps([*records, record], ensure_ascii=False).encode("utf-8"), mode=0o600)
+        except OSError:
+            asset.unlink(missing_ok=True)
+            raise
+    return {**record, "mermaid_source": data.decode("utf-8")} if asset.suffix == ".mmd" else record
+
+
+def _manual_mermaids(directory: Path) -> list[dict]:
+    return [
+        {"filename": path.name, "alt": "Mermaid 도해", "mermaid_source": source}
+        for path in sorted((directory / "diagrams").glob("diag_*_mermaid.mmd"))
+        if (source := _read_transcript(path))
+    ]
+
+
 def _visual_context(directory: Path, view_key: str | None, limit: int, *, google_meet: bool = False) -> str:
     if view_key == "raw":
         selected = directory / ("refined.md" if google_meet else "raw.txt")
@@ -2753,12 +2819,30 @@ def generate_diagram(
     model: str | None = None,
     view_key: str | None = None,
     *,
+    anchor: dict | None = None,
     _content: str | None = None,
     _view_scope: str | None = None,
 ) -> dict[str, Any]:
     d = item_dir(item_id)
     meta = load_meta(item_id)
+    anchor = passage_visual_anchor(anchor, view_key)
     src = _content[:16000] if _content else _visual_context(d, view_key, 16000, google_meet=_is_google_meet(meta))
+
+    if diagram_type == "mermaid":
+        from mermaid_design import generate_source
+
+        source = generate_source(src, focus, model or DETAIL_MODEL, llm_chat)
+        stamp = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
+        scope = view_key if anchor else _view_scope
+        filename = f"{_view_visual_prefix(scope)}{stamp}.mmd" if scope else f"diag_{stamp}_mermaid.mmd"
+        alt = _visual_alt(focus, "Mermaid 도해")
+        data = source.encode("utf-8")
+        result = {"ok": True, "item_id": item_id, "filename": filename, "alt": alt, "mermaid_source": source}
+        if anchor:
+            result["placement"] = _save_passage_visual(item_id, view_key, anchor, "diagrams", filename, alt, data)
+        else:
+            _write_note_file(d / "diagrams" / filename, data)
+        return result
 
     import diagram_design
 
@@ -2809,18 +2893,24 @@ def generate_diagram(
                              {"role": "user", "content": f"{exc} 아래 형식에 맞게 수정하세요. {schema_hint or task}"}])
     ts = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
     safe_type = re.sub(r"[^a-zA-Z0-9_-]+", "_", diagram_type)[:24] or "auto"
-    if _view_scope:
+    scope = view_key if anchor else _view_scope
+    alt = _visual_alt(str(plan.get("title") or focus), "개념도")
+    placement = {}
+    if scope:
         svg = re.search(r"<svg\b[\s\S]*?</svg>", html_out)
         if not svg:
             raise ValueError("도해 SVG를 만들 수 없습니다.")
-        fname = f"{_view_visual_prefix(_view_scope)}{ts}.svg"
-        _write_note_file(d / "diagrams" / fname, svg[0].encode("utf-8"))
+        fname = f"{_view_visual_prefix(scope)}{ts}.svg"
+        data = svg[0].encode("utf-8")
+        if anchor:
+            placement["placement"] = _save_passage_visual(item_id, scope, anchor, "diagrams", fname, alt, data)
+        else:
+            _write_note_file(d / "diagrams" / fname, data)
     else:
         fname = f"diag_{ts}_{safe_type}.html"
         _write_note_file(d / "diagrams" / fname, html_out.encode("utf-8"))
         index_item(item_id)
-    return {"ok": True, "item_id": item_id, "filename": fname, "model": used_model,
-            "alt": _visual_alt(str(plan.get("title") or focus), "개념도")}
+    return {"ok": True, "item_id": item_id, "filename": fname, "model": used_model, "alt": alt, **placement}
 
 
 class VisualImageError(RuntimeError):
@@ -2928,10 +3018,11 @@ def _provider_image(prompt: str) -> bytes:
 
 def generate_visual_image(
     item_id: str, mode: str = "auto", focus: str = "", view_key: str | None = None,
-    *, _content: str | None = None, _view_scope: str | None = None,
+    *, anchor: dict | None = None, _content: str | None = None, _view_scope: str | None = None,
 ) -> dict[str, Any]:
     directory = item_dir(item_id)
     meta = load_meta(item_id)
+    anchor = passage_visual_anchor(anchor, view_key)
     source = _content[:6000] if _content else _visual_context(directory, view_key, 6000, google_meet=_is_google_meet(meta))
     if mode != "auto" and mode not in poster_design.POSTER_TEMPLATES:
         raise VisualImageError("지원하지 않는 포스터 형식입니다.")
@@ -2948,17 +3039,24 @@ def generate_visual_image(
     template, prompt = poster_design.create_poster_prompt(mode, briefing)
     png = _provider_image(prompt)
     stamp = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
-    prefix = _view_visual_prefix(_view_scope) if _view_scope else "img_"
+    scope = view_key if anchor else _view_scope
+    prefix = _view_visual_prefix(scope) if scope else "img_"
     filename = f"{prefix}{stamp}.png"
-    _write_note_file(directory / "images" / filename, png)
-    if not _view_scope:
-        index_item(item_id)
+    alt = _visual_alt(focus, poster_design.POSTER_TEMPLATES[template][0] + " 포스터")
+    placement = {}
+    if anchor:
+        placement["placement"] = _save_passage_visual(item_id, scope, anchor, "images", filename, alt, png)
+    else:
+        _write_note_file(directory / "images" / filename, png)
+        if not _view_scope:
+            index_item(item_id)
     return {"ok": True, "item_id": item_id, "filename": filename,
-            "poster_template": template, "alt": _visual_alt(focus, poster_design.POSTER_TEMPLATES[template][0] + " 포스터")}
+            "poster_template": template, "alt": alt, **placement}
 
 
 def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str = "practical") -> dict[str, Any]:
-    from pdf_export import inline_visual, pinned_questions, render_markdown, supplemental_visuals, write_pdf
+    from pdf_export import (inline_visual, mermaid_figure, pinned_questions, place_passage_visuals,
+                            render_markdown, supplemental_visuals, write_pdf)
 
     directory = item_dir(item_id)
     meta = load_meta(item_id)
@@ -2986,10 +3084,23 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
     questions = json.loads(qa_path.read_text(encoding="utf-8")) if qa_path.is_file() else []
     prefix = _view_visual_prefix(chosen_key or "")
     content = render_markdown(markdown, lambda folder, name, label: inline_visual(directory, folder, name, label, prefix))
+    placements = []
+    for visual in _passage_visuals(directory):
+        if visual["view_key"] != (chosen_key or source.stem):
+            continue
+        if visual.get("mermaid_source"):
+            figure = mermaid_figure(visual["mermaid_source"])
+        else:
+            image = inline_visual(directory, visual["folder"], visual["filename"], visual["alt"], prefix)
+            figure = f'<figure class="supplemental-visual">{image}</figure>' if image else ""
+        if figure:
+            placements.append((visual["anchor"], figure))
+    content = place_passage_visuals(content, placements)
     content += supplemental_visuals(
         sorted((directory / "diagrams").glob("*.html")),
         _manual_images(directory),
     )
+    content += "".join(mermaid_figure(record["mermaid_source"]) for record in _manual_mermaids(directory))
     content += pinned_questions(questions)
     details = [str(meta[key]) for key in ("recorded_at", "duration", "series") if meta.get(key)]
     category = meta.get("category", "")
@@ -3009,6 +3120,12 @@ def export_editorial_pdf(item_id: str, view_key: str | None = None, style: str =
 # ---------------------------------------------------------------------------
 # Interactive Tutor Side-Chat & Q&A Pinning
 # ---------------------------------------------------------------------------
+
+def hermes_tutor_profile(check_connection: bool = False) -> dict:
+    from hermes_tutor import profile_info
+
+    return profile_info({**load_env_map(), **os.environ}, check_connection=check_connection)
+
 
 def _tutor_history_messages(history: list[dict] | None) -> list[dict[str, str]]:
     messages = []
@@ -4098,6 +4215,8 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
         "pages": pages,
         "diagrams": diagrams,
         "images": images,
+        "passage_visuals": _passage_visuals(d),
+        "mermaid_diagrams": _manual_mermaids(d),
         "exports": exports,
         "has_audio": bool(meta.get("audio_path") and os.path.isfile(meta["audio_path"])),
     }

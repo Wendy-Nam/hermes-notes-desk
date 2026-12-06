@@ -18,6 +18,10 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 MERMAID = ASSETS / "mermaid-10.9.8.min.js"
 
 
+def mermaid_figure(source: str) -> str:
+    return f'<figure class="mermaid-diagram"><pre hidden>{escape(source)}</pre></figure>'
+
+
 def render_markdown(md_text: str, visual_resolver=None) -> str:
     """Self-contained clean Markdown->HTML converter for print PDF (no external runtime dependencies)."""
     lines = md_text.splitlines()
@@ -49,11 +53,11 @@ def render_markdown(md_text: str, visual_resolver=None) -> str:
             in_table = False
 
     def close_code():
-        code = escape("\n".join(code_buf))
+        code = "\n".join(code_buf)
         if code_lang == "mermaid":
-            out.append(f'<figure class="mermaid-diagram"><pre hidden>{code}</pre></figure>')
+            out.append(mermaid_figure(code))
         else:
-            out.append(f"<pre><code>{code}</code></pre>")
+            out.append(f"<pre><code>{escape(code)}</code></pre>")
 
     i = 0
     while i < len(lines):
@@ -184,6 +188,78 @@ def render_markdown(md_text: str, visual_resolver=None) -> str:
     if quiz_open:
         out.append("</section>")
     return "\n".join(out)
+
+
+class _PrintBlocks(HTMLParser):
+    def __init__(self, html: str):
+        super().__init__()
+        self.html = html
+        self.offsets = [0, *accumulate(map(len, html.splitlines(keepends=True)))]
+        self.stack: list[str] = []
+        self.blocks: list[tuple[int, int, str]] = []
+        self.start = 0
+        self.words: list[str] = []
+
+    def _html_offset(self) -> int:
+        line, column = self.getpos()
+        return self.offsets[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("br", "hr", "img"):
+            return
+        if not self.stack:
+            self.start = self._html_offset()
+            self.words = []
+        self.stack.append(tag)
+
+    def handle_data(self, data):
+        if self.stack:
+            self.words.append(data)
+
+    def handle_endtag(self, tag):
+        if self.stack and self.stack[-1] == tag:
+            self.stack.pop()
+            if not self.stack:
+                end = self.html.index(">", self._html_offset()) + 1
+                words = _passage_print_key("".join(self.words))
+                if words:
+                    self.blocks.append((self.start, end, words))
+
+
+def _passage_print_key(text: str) -> str:
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"\[((?:\d{1,2}:)?\d{1,2}:\d{2})\]", r"\1", text)
+    return re.sub(r"[\s*_☐☑~]", "", text)
+
+
+def place_passage_visuals(html: str, placements: list[tuple[dict, str]]) -> str:
+    """Place visual markup around the printed block that contains the reader's selected text."""
+    if not placements:
+        return html
+    parser = _PrintBlocks(html)
+    parser.feed(html)
+    insertions = {}
+    for anchor, figure in placements:
+        target = _passage_print_key(anchor["text"])
+        offset = len(html)
+        occurrence = anchor["occurrence"]
+        for i, (start, end, words) in enumerate(parser.blocks):
+            # The print converter emits separate paragraphs for consecutive source lines.
+            # A single reader block can therefore match the concatenation of those lines.
+            next_block = i + 1
+            while len(words) < len(target) and target.startswith(words) and next_block < len(parser.blocks):
+                _, end, follow = parser.blocks[next_block]
+                next_block += 1
+                words += follow
+            if target and (words == target or len(anchor["text"]) == 1200 and words.startswith(target)):
+                if occurrence == 0:
+                    offset = start if anchor["side"] == "before" else end
+                    break
+                occurrence -= 1
+        insertions.setdefault(offset, []).append(figure)
+    for offset, figures in sorted(insertions.items(), reverse=True):
+        html = html[:offset] + "\n".join(figures) + html[offset:]
+    return html
 
 
 class _SvgSections(HTMLParser):

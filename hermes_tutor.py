@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from pathlib import Path
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
@@ -48,6 +50,47 @@ def _endpoint(config: Mapping[str, str]) -> tuple[str, str, str]:
         raise HermesTutorError("Hermes 튜터 API 키를 설정해 주세요.")
     model = (config.get("NOTES_DESK_HERMES_MODEL") or "hermes-agent").strip() or "hermes-agent"
     return base_url + "/chat/completions", key, model
+
+
+def profile_info(config: Mapping[str, str], *, check_connection: bool = False) -> dict:
+    display = " ".join((config.get("NOTES_DESK_HERMES_DISPLAY_NAME") or "").split())[:64]
+    try:
+        endpoint, key, _ = _endpoint(config)
+    except HermesTutorError:
+        return {"available": False, "name": display or "Hermes"}
+    if not display or check_connection:
+        # The gateway advertises the active profile as its primary Hermes-owned
+        # model. Secondary entries are model routes, not the agent's identity.
+        request = urllib.request.Request(endpoint.removesuffix("/chat/completions") + "/models",
+                                         headers={"Authorization": f"Bearer {key}"})
+        try:
+            with _OPENER.open(request, timeout=3) as response:
+                models = json.loads(response.read(65536)).get("data", [])
+            if not isinstance(models, list) or not models:
+                raise ValueError("No gateway profiles")
+            for model in models:
+                if not isinstance(model, dict) or model.get("owned_by") != "hermes" or model.get("parent"):
+                    continue
+                name = model.get("id")
+                if not display and isinstance(name, str) and name.casefold() not in {"default", "hermes-agent"}:
+                    display = " ".join(name.split())[:64]
+                break
+        except (ValueError, OSError, TypeError, AttributeError):
+            return {"available": False, "name": display or "Hermes"}
+    home = config.get("HERMES_HOME")
+    if not display and home and endpoint == DEFAULT_BASE_URL + "/chat/completions":
+        # Read only a declared name. Never expose free-form persona instructions.
+        try:
+            with (Path(home) / "SOUL.md").open(encoding="utf-8") as stream:
+                header = stream.read(3000)
+            name = re.search(r"(?im)^[-* ]*\**(?:name|이름|표시 이름)\**[：:]\**[ \t]*([^\r\n*]{1,64})\**[ \t]*$", header)
+            if not name:
+                name = re.search(r"(?im)^# +SOUL\.md +[-–—] +([\w][\w ().-]{0,49})[ \t]*$", header)
+            if name and name[1].strip().casefold() not in {"who you are", "agent identity", "personality"}:
+                display = name[1].strip()
+        except (OSError, UnicodeError):
+            pass
+    return {"available": True, "name": display or "Hermes"}
 
 
 def _digest(*parts: str) -> str:

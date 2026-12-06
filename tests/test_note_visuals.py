@@ -196,6 +196,72 @@ Text after visual.
             self.assertNotIn("visual_warning", result)
             self.assertEqual(image.call_count, 1)
 
+    def test_selected_visuals_keep_original_meet_script_and_print_at_duplicate_block(self):
+        script = "**같은 구절**\n\n첫 번째와 두 번째 사이\n\n**같은 구절**\n\n마지막 문장"
+        refined = self.directory / "refined.md"
+        refined.write_text(script, encoding="utf-8")
+        engine.save_meta(self.item, {"kind": "transcript", "source_type": "google_meet", "title": "Meet"})
+        plan = {"type": "tree", "title": "처리 단계", "nodes": [{"label": "입력"}, {"label": "결과", "column": 1}]}
+        model_outputs = [
+            (json.dumps(plan), "fixture"),
+            ("Poster description", "fixture"),
+            (json.dumps({"nodes": ["시작", "결과"], "edges": [[1, 2]]}), "fixture"),
+        ]
+        before = {"text": "같은 구절", "occurrence": 1, "side": "before"}
+        after = {**before, "side": "after"}
+        with (
+            patch.object(engine, "llm_chat", side_effect=model_outputs),
+            patch.object(engine, "_provider_image", return_value=tiny_image()),
+        ):
+            diagram = engine.generate_diagram(self.item, view_key="refined", anchor=before)
+            image = engine.generate_visual_image(self.item, view_key="refined", anchor=after)
+            mermaid = engine.generate_diagram(self.item, diagram_type="mermaid", view_key="refined", anchor=after)
+
+        detail = engine.get_item_detail(self.item)
+        self.assertEqual(detail["refined_text"], script)
+        self.assertEqual(refined.read_text(encoding="utf-8"), script)
+        self.assertEqual(detail["passage_visuals"], [job["placement"] for job in (diagram, image, mermaid)])
+        self.assertEqual(detail["diagrams"], [])
+        self.assertEqual(detail["mermaid_diagrams"], [])
+        self.assertEqual(detail["images"], [])
+        self.assertEqual((self.directory / "diagrams" / mermaid["filename"]).read_text(), mermaid["mermaid_source"])
+
+        printed = {}
+
+        def capture(path, **arguments):
+            printed[path.stem.rsplit("_", 1)[-1]] = arguments["content"]
+            path.write_bytes(b"%PDF-fixture")
+            return 0
+
+        with patch.object(pdf_export, "write_pdf", side_effect=capture):
+            engine.export_editorial_pdf(self.item, "refined")
+            engine.export_editorial_pdf(self.item, "detailed")
+        rendered = printed["refined"]
+        second = rendered.rindex("같은 구절")
+        self.assertLess(rendered.index("첫 번째와 두 번째 사이"), rendered.index("data:image/svg+xml"))
+        self.assertLess(rendered.index("data:image/svg+xml"), second)
+        self.assertLess(second, rendered.index("data:image/png"))
+        self.assertLess(rendered.index("flowchart TD"), rendered.index("마지막 문장"))
+        self.assertEqual(rendered.count("data:image/png"), 1)
+        self.assertNotIn("data:image", printed["detailed"])
+        self.assertNotIn("flowchart TD", printed["detailed"])
+
+    def test_selected_poster_supports_study_source_and_rejects_invalid_locations(self):
+        engine.save_meta(self.item, {"kind": "study", "title": "Study"})
+        anchor = {"text": "Exact raw selected contents", "occurrence": 0, "side": "after"}
+        with (
+            patch.object(engine, "llm_chat", return_value=("Poster description", "fixture")) as model,
+            patch.object(engine, "_provider_image", return_value=tiny_image()),
+        ):
+            image = engine.generate_visual_image(self.item, view_key="raw", anchor=anchor)
+            with self.assertRaises(ValueError):
+                engine.generate_visual_image(self.item, view_key="raw", anchor={**anchor, "occurrence": -1})
+            with self.assertRaises(ValueError):
+                engine.generate_visual_image(self.item, view_key="../raw", anchor=anchor)
+            self.assertEqual(model.call_count, 1)
+        self.assertEqual(engine.get_item_detail(self.item)["passage_visuals"], [image["placement"]])
+        self.assertEqual((self.directory / "raw.txt").read_text(), anchor["text"])
+
     def test_http_job_reports_failed_image_and_no_false_success(self):
         with (
             patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME=""),

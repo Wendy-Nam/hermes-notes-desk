@@ -49,6 +49,18 @@ class HermesTutorTransportTest(unittest.TestCase):
         self.assertNotIn("owner-a", memory_keys[0])
         self.assertNotIn("chat-a", session_ids[0])
 
+    def test_profile_name_from_gateway_and_private_display_override(self):
+        catalog = {"data": [{"id": "Atlas", "owned_by": "hermes", "parent": None},
+                            {"id": "fast", "owned_by": "hermes", "parent": "Atlas"}]}
+        with patch.object(hermes_tutor._OPENER, "open", return_value=io.BytesIO(json.dumps(catalog).encode())) as read:
+            self.assertEqual(hermes_tutor.profile_info(self.config), {"name": "Atlas", "available": True})
+            self.assertTrue(read.call_args.args[0].full_url.endswith("/v1/models"))
+            override = {**self.config, "NOTES_DESK_HERMES_DISPLAY_NAME": "수리"}
+            self.assertEqual(hermes_tutor.profile_info(override)["name"], "수리")
+            read.assert_called_once()
+        with patch.object(hermes_tutor._OPENER, "open", side_effect=OSError("offline")):
+            self.assertFalse(hermes_tutor.profile_info(override, check_connection=True)["available"])
+
     def test_named_profile_and_credential_scope(self):
         config = {
             "NOTES_DESK_HERMES_BASE_URL": "https://operator.example/p/tutor/v1/",

@@ -39,6 +39,8 @@ Use your authenticated Tailscale Serve login and a gateway URL reachable from th
 
 Both note and library conversations use that profile’s personality and memory. Each conversation has its own Hermes session and resumes in the same session. Selected passages and retrieved sources accompany questions. The configured login controls access to the profile’s memory, and the gateway controls the agent’s tool permissions. [Hermes API Server configuration](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
 
+In **설정 → AI 튜터**, switch your account between Hermes and the regular model API. The next question uses your selection, including in existing conversations. The floating button keeps its **AI 튜터** label. The panel shows the gateway’s primary profile name in Hermes mode. Set `NOTES_DESK_HERMES_DISPLAY_NAME` for a custom display name or a gateway that advertises a generic name.
+
 
 For ordinary MP3 or M4A recordings, use `groq_transcribe.py` from [Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe) with a Groq API key, then upload the resulting TXT. This workflow works with audio files from any recorder.
 
@@ -48,6 +50,8 @@ Optional format tools belong in the environment that runs note generation. Insta
 ### Create a note view or diagram
 
 Open a note and choose **만들기 → 템플릿 탭 추가** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select the tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. The built-in **상세 노트** (detailed notes), **요약** (brief summary), and **스크립트** (refined transcript) appear on the right and are protected from deletion. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
+
+Select or right-click a passage to add a poster, an SVG diagram, or a Mermaid flowchart. Choose above or below before generating. The position belongs to that view and carries through to PDF. If later edits remove the selected passage, the reader groups its visuals at the end of the view.
 
 The default **자동** visual setting adds a diagram or image when it helps explain the note. You can also select no visual, a diagram, or an image. Choose **만들기 → 도해 만들기** for a standalone SVG. Select a passage in the note and choose **시각화 (그림)** for an analogy image or **시각화 (도식)** for a diagram based on that passage. Choose a system diagram, flowchart, layer stack, timeline, swimlane, before-and-after comparison, concept tree, feedback loop or quadrant. The generator uses the project’s `.diagram-design` palette and reads matching references from a Hermes `diagram-design` skill when installed. Set `NOTES_DESK_DIAGRAM_SKILL_DIR` in the engine environment for a custom skill location. **도구 → PDF 내보내기** prints the active view with a bundled Mermaid renderer.
 

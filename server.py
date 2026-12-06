@@ -225,9 +225,41 @@ class NotesHandler(BaseHTTPRequestHandler):
         login = self.who().strip().casefold()
         return hashlib.sha256((f"tailscale:{login}" if login else "localhost").encode("utf-8")).hexdigest()
 
+    def tutor_backend(self, owner: str, config: dict) -> str:
+        default = config.get("NOTES_DESK_TUTOR_BACKEND", "model").strip().lower()
+        return TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db").backend(owner, default)
+
+    def hermes_login_matches(self, config: dict) -> bool:
+        login = config.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "").strip()
+        return bool(login and login.casefold() == self.who().strip().casefold())
+
+    def tutor_preferences(self, body: dict | None = None) -> dict:
+        owner = self.tutor_owner()
+        config = {**ne.load_env_map(), **os.environ}
+        profile = {"available": False, "name": "Hermes"}
+        if self.hermes_login_matches(config):
+            try:
+                profile = _call_engine(ne.hermes_tutor_profile, check_connection=isinstance(body, dict) and body.get("backend") == "hermes")
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                self.log_message("Tutor profile unavailable (%s)", type(error).__name__)
+        if body is not None:
+            backend = body.get("backend") if isinstance(body, dict) else None
+            if backend not in ("hermes", "model"):
+                raise TutorSessionError(400, "튜터 연결 방식을 선택하세요.")
+            if backend == "hermes" and not self.hermes_login_matches(config):
+                raise TutorSessionError(403, "이 계정에 연결된 Hermes가 없습니다.")
+            if backend == "hermes" and not profile["available"]:
+                raise TutorSessionError(503, "Hermes에 연결하지 못했습니다. 게이트웨이 주소와 API 키를 확인하세요.")
+            TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db").set_backend(owner, backend)
+        else:
+            backend = self.tutor_backend(owner, config)
+        return {"backend": backend, "hermes_available": profile["available"],
+                "hermes_name": profile["name"],
+                "display_name": profile["name"] if backend == "hermes" and profile["available"] else "AI 튜터"}
+
     def tutor_hermes_context(self, *, owner: str, session_id: str, request_id: str) -> dict[str, str] | None:
-        config = ne.load_env_map()
-        backend = os.getenv("NOTES_DESK_TUTOR_BACKEND", config.get("NOTES_DESK_TUTOR_BACKEND", "model")).strip().lower()
+        config = {**ne.load_env_map(), **os.environ}
+        backend = self.tutor_backend(owner, config)
         if backend == "model":
             return None
         if backend != "hermes":
@@ -236,7 +268,7 @@ class NotesHandler(BaseHTTPRequestHandler):
         bound_login = os.getenv("NOTES_DESK_HERMES_TUTOR_LOGIN", config.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "")).strip()
         if not bound_login:
             raise TutorSessionError(503, "Hermes 튜터에 연결할 로그인 계정을 설정해 주세요.")
-        if self.who().casefold() != bound_login.casefold():
+        if not self.hermes_login_matches(config):
             raise TutorSessionError(403, "이 계정에는 Hermes 튜터 연결 권한이 없습니다.")
         return {"session_id": f"notes-desk-{owner[:24]}-{session_id}", "request_id": request_id, "account_scope": owner}
 
@@ -391,10 +423,11 @@ class NotesHandler(BaseHTTPRequestHandler):
             raw = raw.replace("__NOTES_BASE_PATH__", prefix)
             return self.send_bytes(200, raw.encode("utf-8"), "text/html; charset=utf-8")
 
-        if path == "/assets/mermaid-10.9.8.min.js":
-            asset = HERE / "assets" / "mermaid-10.9.8.min.js"
+        if path in ("/assets/mermaid-10.9.8.min.js", "/assets/render-mermaid.js"):
+            asset = HERE / path.lstrip("/")
             if asset.is_file():
-                return self.send_bytes(200, asset.read_bytes(), "application/javascript; charset=utf-8", cache="private, max-age=31536000, immutable")
+                cache = "private, max-age=31536000, immutable" if asset.name.endswith(".min.js") else "no-cache"
+                return self.send_bytes(200, asset.read_bytes(), "application/javascript; charset=utf-8", cache=cache)
             return self.send_json(404, {"ok": False, "error": "Mermaid asset missing"})
 
         if path == "/api/health":
@@ -405,6 +438,9 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "engine_mode": "docker" if CONTAINER_NAME else "local",
                 "base_path": BASE_PATH or "/",
             })
+
+        if path == "/api/settings/tutor":
+            return self.tutor_result(self.tutor_preferences)
 
         tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
         if tutor_route and not tutor_route[2]:
@@ -476,6 +512,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                     return self.send_json(404, {"ok": False, "error": "Asset not found"})
                 content = target.read_bytes()
                 content_type = "image/svg+xml" if sub == "diagrams" and target.suffix == ".svg" and fname.startswith("view_") else default_ctype
+                if sub == "diagrams" and target.suffix == ".mmd":
+                    content_type = "text/plain; charset=utf-8"
                 if sub == "images":
                     from pdf_export import raster_media_type
                     content_type = raster_media_type(content)
@@ -585,6 +623,11 @@ class NotesHandler(BaseHTTPRequestHandler):
             if tutor_route[2]:
                 return self.tutor_result(lambda: self.tutor_message(tutor_route[1], body))
             return self.tutor_result(lambda: self.tutor_create(body), status=201)
+
+        if path == "/api/settings/tutor":
+            if self.headers.get_content_type() != "application/json" or not isinstance(body, dict):
+                return self.send_json(400, {"ok": False, "error": "튜터 설정 값을 확인하세요."})
+            return self.tutor_result(lambda: self.tutor_preferences(body))
 
         if path == "/api/settings/preferences":
             value = body.get("recommend_recording_template") if isinstance(body, dict) else None
@@ -790,27 +833,29 @@ class NotesHandler(BaseHTTPRequestHandler):
                 jid = start_job("refine", lambda: _call_engine(ne.re_refine_item, item_id))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
-            if action == "diagram":
+            if action in ("diagram", "image"):
+                view_key = str(body.get("view_key") or "") or None
+                try:
+                    anchor = ne.passage_visual_anchor(body.get("anchor"), view_key)
+                except ValueError as error:
+                    return self.send_json(400, {"ok": False, "error": str(error)})
                 payload = {
                     "item_id": item_id,
-                    "diagram_type": str(body.get("diagram_type") or "auto"),
                     "focus": str(body.get("focus") or ""),
-                    "view_key": str(body.get("view_key") or "") or None,
+                    "view_key": view_key,
                 }
-                jid = start_job("diagram", lambda: _call_engine(ne.generate_diagram, **payload))
-                return self.send_json(202, {"ok": True, "job_id": jid})
-
-            if action == "image":
-                mode = body.get("mode") or "auto"
-                if not isinstance(mode, str) or (mode != "auto" and mode not in poster_design.POSTER_TEMPLATES):
-                    return self.send_json(400, {"ok": False, "error": "지원하지 않는 포스터 형식입니다."})
-                payload = {
-                    "item_id": item_id,
-                    "mode": mode,
-                    "focus": str(body.get("focus") or ""),
-                    "view_key": str(body.get("view_key") or "") or None,
-                }
-                jid = start_job("image", lambda: _call_engine(ne.generate_visual_image, **payload))
+                if anchor:
+                    payload["anchor"] = anchor
+                if action == "diagram":
+                    payload["diagram_type"] = str(body.get("diagram_type") or "auto")
+                    generator = ne.generate_diagram
+                else:
+                    mode = body.get("mode") or "auto"
+                    if not isinstance(mode, str) or (mode != "auto" and mode not in poster_design.POSTER_TEMPLATES):
+                        return self.send_json(400, {"ok": False, "error": "지원하지 않는 포스터 형식입니다."})
+                    payload["mode"] = mode
+                    generator = ne.generate_visual_image
+                jid = start_job(action, lambda: _call_engine(generator, **payload))
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "export-pdf":

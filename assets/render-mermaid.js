@@ -1,5 +1,30 @@
+(() => {
+  function repairFlowchart(source) {
+    if (!/^\s*(?:%%[^\r\n]*[\r\n]+\s*)*(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b/i.test(source)) return source;
+    // Some generated labels close their quote before a parenthetical suffix.
+    return source
+      .replace(/\["([^"\r\n]*)"[ \t]+(\([^"\r\n]*\))"\]/g, '["$1 $2"]')
+      .replace(/\[("[^"\[\]\r\n]*")[ \t]+(-->|---)/g, '[$1] $2');
+  }
+
+  async function render(id, source, mount) {
+    let candidate = source.trim();
+    try {
+      await window.mermaid.parse(candidate);
+    } catch (error) {
+      const repaired = repairFlowchart(candidate);
+      if (repaired === candidate) throw error;
+      await window.mermaid.parse(repaired);
+      candidate = repaired;
+    }
+    return window.mermaid.render(id, candidate, mount);
+  }
+  window.notesDeskMermaid = { render };
+})();
+
 (async () => {
-  const body = document.body;
+  const body = document.querySelector("body[data-print-state]");
+  if (!body) return;
   const figures = document.querySelectorAll("figure.mermaid-diagram");
   const sourceImages = Array.from(document.images);
   let diagramFailures = document.querySelectorAll(".diagram-error").length;
@@ -40,7 +65,7 @@
       body.append(mount);
       try {
         const source = figure.querySelector("pre").textContent;
-        const { svg } = await window.mermaid.render(id, source, mount);
+        const { svg } = await window.notesDeskMermaid.render(id, source, mount);
         const image = new Image();
         image.alt = "Mermaid 도표";
         image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);

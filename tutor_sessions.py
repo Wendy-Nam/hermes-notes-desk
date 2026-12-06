@@ -25,6 +25,10 @@ def _now() -> str:
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS tutor_preferences (
+    owner TEXT PRIMARY KEY,
+    backend TEXT NOT NULL CHECK (backend IN ('model', 'hermes'))
+);
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     owner TEXT NOT NULL,
@@ -118,6 +122,16 @@ class TutorSessions:
                  "citations": json.loads(row["citations"]), "created_at": row["completed_at"]},
             ))
         return messages
+
+    def backend(self, owner: str, default: str) -> str:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT backend FROM tutor_preferences WHERE owner = ?", (owner,)).fetchone()
+        return row["backend"] if row else default
+
+    def set_backend(self, owner: str, backend: str) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("""INSERT INTO tutor_preferences(owner, backend) VALUES (?, ?)
+                            ON CONFLICT(owner) DO UPDATE SET backend = excluded.backend""", (owner, backend))
 
     def list(self, owner: str) -> list[dict]:
         with closing(self._connect()) as conn:

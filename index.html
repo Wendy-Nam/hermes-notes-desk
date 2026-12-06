@@ -9,6 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/mermaid-10.9.8.min.js"></script>
+<script src="__NOTES_BASE_PATH__/assets/render-mermaid.js"></script>
 <style>
   :root {
     --canvas: #F7F7F5;
@@ -492,6 +493,12 @@
   .studio-image img, .md-body .inline-visual { display: block; height: auto; max-width: 100%; }
   .studio-image img { width: 100%; }
   .studio-image figcaption { padding: 8px 12px; color: var(--muted); font-size: var(--text-sm); }
+  .passage-visual { margin: 20px 0; max-width: 100%; min-width: 0; scroll-margin-top: 24px; }
+  .passage-visual > a { display: block; }
+  .passage-visual img { display: block; width: 100%; height: auto; }
+  .passage-visual figcaption { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); }
+  .passage-visual .mermaid { overflow-x: auto; }
+  .plain-source p { white-space: pre-wrap; margin: 0 0 1em; }
   .diagram-frame-box { border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
   .diagram-frame-head {
     padding: 8px 14px; background: var(--canvas); border-bottom: 1px solid var(--rule);
@@ -636,11 +643,11 @@
 
   /* Frosted Selection Popover & Modals */
   #selPopover {
-    position: fixed; display: none; z-index: 900; padding: 4px; gap: 2px; max-width: calc(100vw - 16px);
+    position: fixed; display: none; z-index: 920; padding: 4px; gap: 2px; max-width: calc(100vw - 16px);
     background: var(--ink-strong); color: #fff; border-radius: 10px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   }
-  #selPopover.show { display: flex; }
+  #selPopover.show { display: flex; flex-wrap: wrap; }
   #selPopover button {
     border: none; background: transparent; color: #fff; font-size: var(--text-sm); font-weight: 600;
     min-height: 34px; padding: 6px 8px; border-radius: 7px; white-space: nowrap;
@@ -680,6 +687,10 @@
   }
   .settings-pane h3 { margin: 0; font-size: var(--text-heading); color: var(--ink-strong); }
   .settings-note, .settings-list small, .settings-status { color: var(--muted); font-size: var(--text-sm); }
+  .tutor-connection-field { margin-top: 1.25rem; max-width: 26rem; }
+  .tutor-connection-field select { width: 100%; }
+  .tutor-connection-field p { margin-block: .4rem 0; color: var(--muted); font-size: var(--text-sm); }
+
   .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .settings-pane-heading button[hidden] { display: none; }
   .settings-browse-header {
@@ -763,6 +774,7 @@
     padding: clamp(14px, 4vw, 24px); overflow-y: auto; color: var(--ink); background: var(--surface);
   }
   .generation-dialog::backdrop { background: rgba(20, 22, 29, 0.35); }
+  .generation-dialog [hidden] { display: none; }
   .generation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .generation-head h2 { margin: 0; font-size: var(--text-heading); }
   .generation-note { margin: 8px 0 16px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
@@ -1287,6 +1299,13 @@
       <label for="diagramFocus">강조할 내용 (선택)</label>
       <input name="focus" id="diagramFocus" placeholder="예: 요청에서 응답까지의 흐름"/>
     </div>
+    <div class="field" data-passage-placement hidden>
+      <label for="diagramPlacement">본문에 넣을 위치</label>
+      <select name="placement" id="diagramPlacement">
+        <option value="after">선택한 구절 아래</option>
+        <option value="before">선택한 구절 위</option>
+      </select>
+    </div>
     <div class="generation-footer">
       <div class="generation-status" role="status"></div>
       <button type="submit" class="btn btn-primary">생성</button>
@@ -1310,6 +1329,13 @@
     <div class="field">
       <label for="imageFocus">강조할 개념 (선택)</label>
       <input name="focus" id="imageFocus" placeholder="비우면 노트에서 선택"/>
+    </div>
+    <div class="field" data-passage-placement hidden>
+      <label for="imagePlacement">본문에 넣을 위치</label>
+      <select name="placement" id="imagePlacement">
+        <option value="after">선택한 구절 아래</option>
+        <option value="before">선택한 구절 위</option>
+      </select>
     </div>
     <div class="generation-footer">
       <div class="generation-status" role="status"></div>
@@ -1346,6 +1372,7 @@
   <button type="button" role="menuitem" data-selection-action="question">질문하기</button>
   <button type="button" role="menuitem" data-selection-action="diagram">시각화 (도식)</button>
   <button type="button" role="menuitem" data-selection-action="image">시각화 (그림)</button>
+  <button type="button" role="menuitem" data-selection-action="mermaid">시각화 (Mermaid)</button>
 </div>
 
 <!-- Ingest Modal -->
@@ -1443,6 +1470,8 @@ let state = {
 if (window.mermaid) {
   mermaid.initialize({
     startOnLoad: false,
+    securityLevel: "strict",
+    suppressErrorRendering: true,
     theme: "base",
     themeVariables: {
       primaryColor: "#F2F2EF",
@@ -2446,7 +2475,8 @@ async function renderMainContent() {
     bodyHtml = '<p class="reader-status">아직 가져온 Google Meet 요약이나 스크립트가 없습니다.</p>';
   } else if (meta.kind === "study" && state.activeView === "raw") {
     bodyHtml = meta.source_type === "txt"
-      ? `<div style="white-space:pre-wrap">${escapeHtml(currentMarkdownText())}</div>`
+      ? `<div class="plain-source">${currentMarkdownText().split(/\r?\n(?:[ \t]*\r?\n)+/).map(block =>
+          block.trim() ? `<p>${escapeHtml(block)}</p>` : "").join("")}</div>`
       : `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText())}</div>`;
   } else if (state.activeView === "refined") {
     bodyHtml = isGoogleMeet(d)
@@ -2505,29 +2535,23 @@ async function renderMainContent() {
   }
 
   card.innerHTML = html;
+  renderPassageVisuals(card.querySelector(".doc-content"), d.passage_visuals || []);
   autoResizeTitle(document.getElementById("docTitle"));
 
-  if (window.mermaid) {
+  if (window.mermaid && window.notesDeskMermaid) {
     const blocks = card.querySelectorAll("pre code.language-mermaid");
     for (let i = 0; i < blocks.length; i++) {
       const code = blocks[i];
-      let rawMmd = (code.textContent || "")
-        .replace(/""/g, '"')
-        .replace(/\\n/g, " ")
-        .trim();
-      // Auto-close missing ] or ) right before an arrow if LLM omitted it
-      rawMmd = rawMmd.replace(/\[([^\[\]\n]+?)"\s+(-->|---)/g, '[$1"] $2');
       try {
-        await mermaid.parse(rawMmd);
         const uid = "mmd_" + Date.now() + "_" + i;
-        const { svg } = await mermaid.render(uid, rawMmd);
+        const { svg } = await window.notesDeskMermaid.render(uid, code.textContent || "");
+        if (!code.isConnected) continue;
         const div = document.createElement("div");
         div.className = "mermaid";
         div.innerHTML = svg;
         code.parentElement.replaceWith(div);
-      } catch (e) {
-        // Hide malformed SVG error bomb cleanly; keep readable fallback code block
-        code.textContent = rawMmd;
+      } catch {
+        // Keep the original readable source when no repair is possible.
       }
     }
   }
@@ -2703,6 +2727,18 @@ function toggleZen() {
   updateSidebarToggle();
 }
 
+let tutorProfileRevision = 0;
+
+async function refreshTutorIdentity() {
+  const revision = ++tutorProfileRevision;
+  try {
+    const profile = await reqJson("/api/settings/tutor");
+    if (revision === tutorProfileRevision) document.getElementById("chatTitle").textContent = profile.display_name;
+  } catch {
+    // Keep the last successfully loaded name while the backend reconnects.
+  }
+}
+
 function toggleChat(forceOpen = null) {
   state.chatOpen = forceOpen === null ? !state.chatOpen : forceOpen;
   if (state.chatOpen) closeMobileSidebar();
@@ -2712,6 +2748,7 @@ function toggleChat(forceOpen = null) {
   trigger.title = trigger.getAttribute("aria-label");
   trigger.setAttribute("aria-expanded", state.chatOpen);
   if (state.chatOpen) {
+    refreshTutorIdentity();
     updateChatScope();
     if (state.chatAction === "history") loadChatHistory();
     const target = mobileLayout.matches ? "chatCloseBtn" : state.chatAction === "history" ? "chatNewBtn" : "chatInput";
@@ -3065,7 +3102,8 @@ async function runNoteGeneration(form, endpoint, payload, label, onSuccess, veri
   const itemId = dialog.dataset.itemId;
   if (!itemId || state.currentId !== itemId || form.dataset.running) return;
   const readerRequest = state.itemRequest;
-  const viewKey = state.activeView;
+  const viewKey = dialog.dataset.viewKey;
+  if (state.activeView !== viewKey) return;
   const button = form.querySelector('button[type="submit"]');
   const status = form.querySelector(".generation-status");
   form.dataset.running = "true";
@@ -3361,20 +3399,49 @@ function refineTranscript() {
     .catch(error => toast(error.message, 6000));
 }
 
-function openDiagramPicker(focus = "") {
+const visualPickerAnchors = new WeakMap();
+
+function setVisualPickerPlacement(dialog, placement) {
+  const field = dialog.querySelector("[data-passage-placement]");
+  const select = field.querySelector("select");
+  visualPickerAnchors.set(dialog, placement);
+  dialog.dataset.viewKey = state.activeView;
+  field.hidden = !placement?.before && !placement?.after;
+  for (const option of select.options) option.disabled = !placement?.[option.value];
+  select.value = placement?.after ? "after" : "before";
+}
+
+function selectedVisualAnchor(form) {
+  return visualPickerAnchors.get(form.closest("dialog"))?.[form.elements.placement.value];
+}
+
+function rememberPassageVisual(visual) {
+  const visuals = state.detail.passage_visuals || [];
+  state.detail.passage_visuals = [...visuals.filter(entry => entry.filename !== visual.filename), visual];
+}
+
+function openDiagramPicker(focus = "", placement = null, mermaid = false) {
   const dialog = openGenerationPicker("diagramDialog");
   if (!dialog) return;
+  dialog.querySelector("h2").textContent = mermaid ? "Mermaid 만들기" : "도해 생성";
   const select = document.getElementById("diagramType");
-  select.innerHTML = Object.entries(DIAGRAM_TYPES).map(([key, label]) => `<option value="${key}">${label}</option>`).join("");
+  select.closest(".field").hidden = mermaid;
+  select.replaceChildren(...(mermaid ? [new Option("Mermaid", "mermaid")] :
+    Object.entries(DIAGRAM_TYPES).map(([key, label]) => new Option(label, key))));
+  select.autofocus = !mermaid;
+  document.getElementById("diagramFocus").autofocus = mermaid;
   document.getElementById("diagramFocus").value = focus;
+  setVisualPickerPlacement(dialog, placement);
   dialog.showModal();
 }
 
 function submitDiagramPicker(form) {
   const data = new FormData(form);
-  const payload = { diagram_type: data.get("diagram_type"), focus: String(data.get("focus") || "").trim() };
-  return runNoteGeneration(form, "diagram", payload, "도해 생성", async (result, itemId, canReveal) => {
-    state.detail.diagrams = [...new Set([...(state.detail.diagrams || []), result.filename])];
+  const payload = {diagram_type: data.get("diagram_type"), focus: String(data.get("focus") || "").trim(), anchor: selectedVisualAnchor(form)};
+  const label = payload.diagram_type === "mermaid" ? "Mermaid 생성" : "도해 생성";
+  return runNoteGeneration(form, "diagram", payload, label, async (result, itemId, canReveal) => {
+    if (result.placement) rememberPassageVisual(result.placement);
+    else state.detail.diagrams = [...new Set([...(state.detail.diagrams || []), result.filename])];
     if (!canReveal()) return;
     await renderMainContent();
     if (!canReveal()) return;
@@ -3402,10 +3469,11 @@ function populatePosterFormats(dialog, templates) {
   select.onchange();
 }
 
-async function openImagePicker(focus) {
+async function openImagePicker(focus, placement = null) {
   const dialog = openGenerationPicker("imageDialog");
   if (!dialog || state.editMode) return;
   dialog.querySelector("#imageFocus").value = focus;
+  setVisualPickerPlacement(dialog, placement);
   const request = ++posterFormatRequest;
   const feedback = dialog.querySelector("#posterFormatFeedback");
   populatePosterFormats(dialog, []);
@@ -3425,10 +3493,14 @@ async function openImagePicker(focus) {
 function submitImagePicker(form) {
   const data = new FormData(form);
   const focus = String(data.get("focus") || "").trim();
-  return runNoteGeneration(form, "image", {mode: data.get("mode") || "auto", focus}, "학습 포스터 생성", async (result, itemId, canReveal) => {
+  const payload = {mode: data.get("mode") || "auto", focus, anchor: selectedVisualAnchor(form)};
+  return runNoteGeneration(form, "image", payload, "학습 포스터 생성", async (result, itemId, canReveal) => {
     const d = state.detail;
-    d.images = [...new Set([...(d.images || []), result.filename])];
-    d.image_alts = {...d.image_alts, [result.filename]: result.alt || focus || "학습 포스터"};
+    if (result.placement) rememberPassageVisual(result.placement);
+    else {
+      d.images = [...new Set([...(d.images || []), result.filename])];
+      d.image_alts = {...d.image_alts, [result.filename]: result.alt || focus || "학습 포스터"};
+    }
     if (!canReveal()) return;
     await renderMainContent();
     if (!canReveal()) return;
@@ -3477,9 +3549,91 @@ function copyCurrentMd() {
 const noteSelectionMenu = document.getElementById("selPopover");
 const noteSelectionOptions = [...noteSelectionMenu.querySelectorAll("button")];
 const noteReader = document.getElementById("readerCard");
-const noteSelectionSkip = "a, button, input, textarea, select, [contenteditable=true]";
+const noteSelectionSkip = "a, button, input, textarea, select, [contenteditable=true], .passage-visual";
 let noteSelectionTarget = null;
 let selectionTimer;
+
+function passageBlocks(body) {
+  return [...body.querySelectorAll(".md-body > *, .plain-source > p, .turn-body > p")]
+    .filter(block => !block.matches("h1, hr, .passage-visual") && passageBlockText(block));
+}
+
+function passageBlockText(block) {
+  return (block.innerText ?? block.textContent).trim().replace(/\s+/g, " ").slice(0, 1200);
+}
+
+function passageAnchor(blocks, block, side) {
+  if (!block) return null;
+  const text = passageBlockText(block);
+  const occurrence = blocks.slice(0, blocks.indexOf(block)).filter(entry => passageBlockText(entry) === text).length;
+  return {text, occurrence, side};
+}
+
+function renderPassageVisuals(body, visuals) {
+  const blocks = passageBlocks(body);
+  const boundaries = new Map();
+  const unplaced = [];
+  for (const visual of visuals) {
+    if (visual.view_key !== state.activeView || !["diagrams", "images"].includes(visual.folder) || !visual.filename) continue;
+    const {text, occurrence, side} = visual.anchor || {};
+    const block = blocks.filter(entry => passageBlockText(entry) === text)[occurrence];
+    const figure = passageVisualFigure(visual);
+    if (!block) {
+      unplaced.push(figure);
+      continue;
+    }
+    if (!boundaries.has(block)) boundaries.set(block, {before: [], after: []});
+    boundaries.get(block)[side === "before" ? "before" : "after"].push(figure);
+  }
+  for (const [block, {before, after}] of boundaries) {
+    block.before(...before);
+    block.after(...after);
+  }
+  if (unplaced.length) {
+    const section = document.createElement("section");
+    section.className = "studio-section";
+    const heading = document.createElement("h2");
+    heading.textContent = "본문에서 위치를 찾지 못한 시각화";
+    section.append(heading, ...unplaced);
+    body.append(section);
+  }
+}
+
+function passageVisualFigure(visual) {
+  const label = visual.alt || (visual.folder === "images" ? "학습 포스터" : "노트 도해");
+  const figure = document.createElement("figure");
+  figure.className = "passage-visual";
+  figure.tabIndex = -1;
+  figure.dataset[visual.folder === "images" ? "image" : "diagram"] = visual.filename;
+  const caption = document.createElement("figcaption");
+  caption.textContent = label;
+  if (typeof visual.mermaid_source === "string") {
+    const fallback = document.createElement("pre");
+    fallback.textContent = visual.mermaid_source;
+    figure.append(fallback, caption);
+    if (window.notesDeskMermaid) {
+      const drawing = document.createElement("div");
+      drawing.className = "mermaid";
+      window.notesDeskMermaid.render(`passage-${visual.filename.replace(/[^\w-]/g, "-")}`, visual.mermaid_source)
+        .then(({svg, bindFunctions}) => {
+          drawing.innerHTML = svg;
+          fallback.replaceWith(drawing);
+          bindFunctions?.(drawing);
+        }).catch(() => {});
+    }
+    return figure;
+  }
+  const link = document.createElement("a");
+  link.href = noteAssetUrl(state.currentId, visual.folder, visual.filename);
+  link.target = "_blank";
+  link.rel = "noopener";
+  const img = new Image();
+  img.src = link.href;
+  img.alt = label;
+  link.append(img);
+  figure.append(link, caption);
+  return figure;
+}
 
 function closeNoteSelection(restoreFocus = false) {
   window.clearTimeout(selectionTimer);
@@ -3493,11 +3647,23 @@ function selectedPassage(body) {
   const selection = window.getSelection();
   if (!selection?.rangeCount || selection.isCollapsed || !body.contains(selection.anchorNode) || !body.contains(selection.focusNode)) return null;
   const text = selection.toString().trim();
-  return text.length >= 4 ? {text, rect: selection.getRangeAt(0).getBoundingClientRect()} : null;
+  if (text.length < 4) return null;
+  const range = selection.getRangeAt(0);
+  const blocks = passageBlocks(body);
+  const selectedBlocks = blocks.filter(block => range.intersectsNode(block));
+  const first = blocks.find(block => block.contains(range.startContainer)) || selectedBlocks[0];
+  const last = blocks.find(block => block.contains(range.endContainer)) || selectedBlocks.at(-1);
+  return {
+    text, rect: range.getBoundingClientRect(),
+    placement: {before: passageAnchor(blocks, first, "before"), after: passageAnchor(blocks, last, "after")},
+  };
 }
 
-function showNoteSelection(body, {text, rect}, focusMenu = false) {
-  noteSelectionTarget = {body, text: text.slice(0, 600), itemId: state.currentId, viewKey: state.activeView};
+function showNoteSelection(body, {text, rect, placement}, focusMenu = false) {
+  noteSelectionTarget = {body, text: text.slice(0, 600), placement, itemId: state.currentId, viewKey: state.activeView};
+  for (const option of noteSelectionOptions) {
+    option.hidden = option.dataset.selectionAction !== "question" && !placement?.before && !placement?.after;
+  }
   noteSelectionMenu.classList.add("show");
   const {offsetWidth, offsetHeight} = noteSelectionMenu;
   const above = rect.top - 8 - offsetHeight;
@@ -3530,11 +3696,14 @@ function openPassageContext(event, keyboard = false) {
   if (!body || !state.currentId || state.editMode || event.target.closest(noteSelectionSkip)) return;
   let passage = selectedPassage(body);
   if (!passage) {
-    const block = event.target.closest("p, li, h2, h3, h4, blockquote, .spk-para")
-      || (keyboard && body.querySelector("p, li, h2, h3, h4, blockquote, .spk-para"));
-    const text = block?.textContent.trim();
-    if (!text || text.length < 4 || !body.contains(block)) return;
-    passage = {text, rect: block.getBoundingClientRect()};
+    const blocks = passageBlocks(body);
+    const block = blocks.find(entry => entry.contains(event.target)) || (keyboard && blocks[0]);
+    const text = block && passageBlockText(block);
+    if (!text || text.length < 4) return;
+    passage = {
+      text, rect: block.getBoundingClientRect(),
+      placement: {before: passageAnchor(blocks, block, "before"), after: passageAnchor(blocks, block, "after")},
+    };
     if (!keyboard && (event.clientX || event.clientY)) {
       passage.rect = {left: event.clientX, top: event.clientY, bottom: event.clientY};
     }
@@ -3553,7 +3722,9 @@ noteSelectionMenu.addEventListener("click", event => {
   const target = noteSelectionTarget;
   if (!action || !target || target.itemId !== state.currentId || target.viewKey !== state.activeView || !target.body.isConnected) return;
   closeNoteSelection(true);
-  ({question: askSelection, diagram: openDiagramPicker, image: openImagePicker})[action](target.text);
+  if (action === "question") askSelection(target.text);
+  else if (action === "image") openImagePicker(target.text, target.placement);
+  else openDiagramPicker(target.text, target.placement, action === "mermaid");
 });
 noteSelectionMenu.addEventListener("keydown", event => {
   if (event.key === "Escape") {
@@ -3564,10 +3735,11 @@ noteSelectionMenu.addEventListener("keydown", event => {
     closeNoteSelection(true);
   } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
     event.preventDefault();
-    const index = noteSelectionOptions.indexOf(document.activeElement);
-    const next = event.key === "Home" ? 0 : event.key === "End" ? noteSelectionOptions.length - 1
-      : (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : noteSelectionOptions.length - 1)) % noteSelectionOptions.length;
-    noteSelectionOptions[next].focus();
+    const options = noteSelectionOptions.filter(option => !option.hidden);
+    const index = options.indexOf(document.activeElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+      : (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : options.length - 1)) % options.length;
+    options[next].focus();
   }
 });
 document.addEventListener("pointerdown", event => {
@@ -3883,6 +4055,7 @@ const settingsSections = {
   active_contexts: {label: "맥락", fields: {topic: "주제", who: "관련 인물", summary: "요약"}},
   corrections: {label: "발음 교정", fields: {wrong: "잘못 인식되는 표현", right: "바른 표기"}},
   templates: {label: "템플릿"},
+  tutor: {label: "AI 튜터"},
   search: {label: "검색·동기화"},
 };
 let activeSettings = "terms";
@@ -3945,6 +4118,11 @@ async function showSettingsSection(section) {
   }
   card.innerHTML = '<p role="status">설정을 불러오는 중…</p>';
   try {
+    if (section === "tutor") {
+      const profile = await settingsJson("/api/settings/tutor");
+      if (request === settingsLoad) renderTutorSettings(card, profile);
+      return;
+    }
     if (section === "templates") {
       const data = await settingsJson("/api/templates");
       if (request !== settingsLoad) return;
@@ -3973,6 +4151,42 @@ document.getElementById("settingsNavigation").addEventListener("click", event =>
   showSettingsSection(button.dataset.settings);
   document.querySelector(`[data-settings="${activeSettings}"]`).focus();
 });
+
+function renderTutorSettings(card, profile) {
+  card.innerHTML = `
+    <div class="settings-pane-heading"><h3>AI 튜터</h3></div>
+    <div class="field tutor-connection-field">
+      <label for="tutorBackend">답변을 생성할 서비스</label>
+      <select id="tutorBackend">
+        <option value="model">일반 모델 API</option>
+        <option value="hermes" ${profile.hermes_available ? "" : "disabled"}>Hermes${profile.hermes_name === "Hermes" ? "" : " · " + escapeHtml(profile.hermes_name)}</option>
+      </select>
+      <p class="form-note">${profile.hermes_available
+        ? "다음 질문과 최근 대화가 선택한 서비스로 전달됩니다."
+        : "Hermes를 사용하려면 서버의 게이트웨이 연결과 로그인 계정 설정을 확인하세요."}</p>
+      <p role="status" class="form-note" id="tutorSettingsStatus"></p>
+    </div>`;
+  const select = card.querySelector("#tutorBackend");
+  const status = card.querySelector("#tutorSettingsStatus");
+  select.value = profile.backend;
+  select.onchange = async () => {
+    select.disabled = true;
+    status.textContent = "저장 중…";
+    try {
+      const saved = await settingsJson("/api/settings/tutor", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({backend: select.value})});
+      ++tutorProfileRevision;
+      document.getElementById("chatTitle").textContent = saved.display_name;
+      profile = saved;
+      settingsMessage("저장했습니다.", false, status);
+    } catch (error) {
+      select.value = profile.backend;
+      settingsMessage(error.message, true, status);
+    } finally {
+      select.disabled = false;
+    }
+  };
+}
 
 function glossaryRows() {
   return state.glossary.settings?.[activeSettings] || [];
