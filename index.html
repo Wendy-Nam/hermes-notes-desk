@@ -146,10 +146,11 @@
   .item-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 6px 8px 20px; }
   .item-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .item-count { flex: none; margin: 6px 14px 0; color: var(--muted); font-size: 12px; }
-  .list-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 12px; }
+  .list-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 14px 4px; }
   .list-navigation:has(#itemCount[hidden]) { display: none; }
-  .list-navigation .item-count { margin: 0; }
-  #itemRange { width: auto; min-height: 32px; padding-block: 3px; font-size: 12px; }
+  .list-navigation .item-count { margin: 0; font-weight: 600; }
+  .list-load-more { display: flex; justify-content: center; padding: 10px 8px 14px; }
+  .list-load-more .btn { font-size: 12px; color: var(--muted); }
   .sidebar-footer { flex-shrink: 0; margin-top: auto; border-top: 1px solid var(--rule); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: #EAEAE7; }
   .sidebar-settings {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 0 9px;
@@ -821,27 +822,71 @@
   }
   .settings-pane h3 { margin: 0; font-size: var(--text-heading); color: var(--ink-strong); }
   .settings-note, .settings-list small, .settings-status { color: var(--muted); font-size: var(--text-sm); }
+  .settings-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .settings-card-head h4 { margin: 0; font-size: var(--text-base); color: var(--ink-strong); }
+  .settings-pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px;
+    background: var(--surface); border: 1px solid var(--rule); color: var(--muted);
+    font-size: 11.5px; line-height: 1.3; font-weight: 650; white-space: nowrap;
+  }
+  .settings-pill.is-active { background: var(--accent-tint); border-color: transparent; color: var(--ink-strong); }
+  .settings-pill.is-cool { background: rgba(37, 84, 163, 0.09); border-color: transparent; color: var(--link); }
+  .settings-stack { display: grid; gap: 10px; }
+  .settings-subcard {
+    padding: 13px 15px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface);
+  }
+  .settings-subcard-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .settings-subcard-info { min-width: 0; flex: 1; }
+  .settings-subcard-info h4 { margin: 0 0 3px; font-size: 14px; color: var(--ink-strong); }
+  .settings-subcard-info p { margin: 0; }
+  .settings-subcard-info .settings-status { margin: 6px 0 0; }
+  .settings-disclosure {
+    margin: 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); overflow: hidden;
+  }
+  .settings-disclosure.vault-disclosure { background: var(--canvas); }
+  .settings-disclosure > summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 14px; cursor: pointer; list-style: none;
+    font-size: var(--text-sm); font-weight: 650; color: var(--ink-strong);
+  }
+  .settings-disclosure > summary::-webkit-details-marker { display: none; }
+  .settings-disclosure[open] > summary { border-bottom: 1px solid var(--rule); background: rgba(20, 22, 29, 0.02); }
+  .disclosure-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .disclosure-title small { font-weight: 500; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .disclosure-meta { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .disclosure-meta::after {
+    content: ""; width: 7px; height: 7px; border-right: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted);
+    transform: rotate(45deg) translateY(-1px); transition: transform 140ms var(--ease); margin-left: 2px;
+  }
+  .settings-disclosure[open] > summary .disclosure-meta::after { transform: rotate(-135deg) translateY(-1px); }
   .tutor-connection-field { margin-top: 1.25rem; max-width: 26rem; }
   .tutor-connection-field select { width: 100%; }
   .tutor-connection-field p { margin-block: .4rem 0; color: var(--muted); font-size: var(--text-sm); }
-  .connection-group { margin: 0 0 10px; border: 1px solid var(--rule); border-radius: 10px; }
+  .connection-group { margin: 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
   .connection-group summary {
-    padding: 10px 12px; cursor: pointer; color: var(--ink-strong); font-size: var(--text-sm); font-weight: 650;
+    padding: 11px 14px; cursor: pointer; color: var(--ink-strong); font-size: var(--text-sm); font-weight: 650;
   }
   .connection-group[open] > summary { border-bottom: 1px solid var(--rule); }
-  .connection-fields { padding: 14px 12px 0; }
-  .connection-key-status { margin: 6px 0; color: var(--muted); font-size: var(--text-sm); }
-  .connection-clear .connection-clear-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+  .connection-fields { padding: 14px; }
+  .connection-fields .field:last-child, .connection-primary .field:last-child, .settings-fields-inset .field:last-child { margin-bottom: 0; }
+  .connection-key-status { margin: 5px 0 0; color: var(--muted); font-size: var(--text-sm); }
+  .connection-clear { margin-top: 6px; }
+  .connection-clear .connection-clear-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-sm); }
   .connection-clear input[type="checkbox"] { flex: none; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); }
   .connection-clear-label span { word-break: keep-all; overflow-wrap: normal; }
-  .connection-advanced h4 { margin: 16px 0 4px; font-size: var(--text-sm); }
-  .connection-primary { margin: 0; padding: 14px 12px 10px; border: 0; min-width: 0; }
-  .settings-fields-inset { display: grid; gap: 12px; padding: 14px 12px; }
-  .settings-fields-inset textarea { min-height: 80px; resize: vertical; }
-  .connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .connection-advanced { margin-top: 14px; }
-  .connection-advanced > summary { min-height: 38px; }
-  .connection-key-controls { display: grid; gap: 10px; margin-bottom: 12px; }
+  .connection-advanced-sub { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); margin-top: 10px; }
+  .connection-advanced-sub h4 { margin: 0 0 8px; font-size: var(--text-sm); color: var(--ink-strong); }
+  .connection-advanced-sub .connection-fields { padding: 8px 0 0; }
+  .connection-primary { margin: 0; padding: 14px; border: 0; min-width: 0; }
+  .settings-fields-inset { display: grid; gap: 12px; padding: 14px; }
+  .settings-fields-inset .field { margin-bottom: 0; }
+  .settings-fields-inset textarea { min-height: 76px; resize: vertical; }
+  #connectionSettingsForm.settings-editor { max-width: none; }
+  .connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .connection-primary .connection-actions:first-child, .meeting-app > .connection-actions { margin-top: 0; }
+  .connection-advanced { margin-top: 0; }
+  .connection-advanced > summary { min-height: 40px; }
+  .connection-key-controls { display: grid; gap: 8px; margin-bottom: 10px; }
   .connection-test-status { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .connection-test-status:empty { display: none; }
   .connection-test-status[role="alert"] { color: #a22620; }
@@ -871,11 +916,12 @@
   .mcp-toggle[aria-checked="true"] { background: var(--accent-tint); color: var(--ink-strong); }
   .meeting-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .meeting-app {
+    display: flex; flex-direction: column;
     min-width: 0; padding: 15px 16px; border: 1px solid var(--rule); border-radius: 12px;
     background: var(--surface); transition: border-color .16s ease, box-shadow .16s ease;
   }
   .meeting-app:focus-within { border-color: color-mix(in srgb, var(--accent) 42%, var(--rule)); box-shadow: 0 0 0 3px var(--accent-tint); }
-  .meeting-app-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .meeting-app-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .meeting-app-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .meeting-app-mark {
     display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; border-radius: 10px;
@@ -888,17 +934,35 @@
   .meeting-app-mark[data-meeting-brand="google-meet"] { background-position-x: 75%; }
   .meeting-app-mark[data-meeting-brand="plaud"] { background-position-x: 100%; }
   .meeting-app-header h4 { margin: 0; overflow-wrap: anywhere; }
+  .meeting-app-badges { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; flex-wrap: wrap; flex: 0 0 auto; }
   .meeting-app-badge {
-    flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: var(--canvas);
-    color: var(--muted); font-size: 11px; line-height: 1.3; font-weight: 650;
+    flex: 0 0 auto; padding: 3px 8px; border-radius: 999px; background: var(--canvas); border: 1px solid var(--rule);
+    color: var(--muted); font-size: 11px; line-height: 1.3; font-weight: 650; white-space: nowrap;
   }
-  .meeting-app[data-connection-state="connected"] .meeting-app-badge,
-  .meeting-app[data-connection-state="enabled"] .meeting-app-badge { background: var(--accent-tint); color: var(--ink-strong); }
-  .meeting-app-status { margin: 10px 0; min-height: 1.4em; overflow-wrap: anywhere; }
-  .meeting-app .connection-actions { min-height: 34px; }
-  .meeting-app-editor { margin-top: 12px; border-top: 1px solid var(--rule); }
-  .meeting-app-editor > summary { padding: 11px 0 0; color: var(--muted); font-size: var(--text-sm); font-weight: 650; cursor: pointer; }
+  .meeting-app-badge[hidden] { display: none; }
+  .meeting-app-badge.is-connected,
+  .meeting-app[data-connection-state="connected"] .meeting-app-badge:first-child,
+  .meeting-app[data-connection-state="enabled"] .meeting-app-badge:first-child {
+    background: var(--accent-tint); border-color: transparent; color: var(--ink-strong);
+  }
+  .meeting-app-badge.is-auto {
+    background: rgba(37, 84, 163, 0.09); border-color: transparent; color: var(--link);
+  }
+  .meeting-app-status { margin: 10px 0 2px; font-size: var(--text-sm); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
+  .meeting-app-sub { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.4; min-height: 1.4em; overflow-wrap: anywhere; }
+  .meeting-app .connection-actions { min-height: 34px; margin-top: 2px; }
+  .meeting-app-editor { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--rule); }
+  .meeting-app-editor > summary {
+    display: flex; align-items: center; justify-content: space-between; padding: 4px 0 0;
+    color: var(--muted); font-size: var(--text-sm); font-weight: 650; cursor: pointer; list-style: none;
+  }
+  .meeting-app-editor > summary::-webkit-details-marker { display: none; }
+  .meeting-app-editor > summary::after {
+    content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg); transition: transform 140ms var(--ease);
+  }
   .meeting-app-editor[open] > summary { color: var(--ink-strong); }
+  .meeting-app-editor[open] > summary::after { transform: rotate(-135deg); }
   .meeting-apps:has(.meeting-app-editor[open]) > .meeting-app:not(:has(.meeting-app-editor[open])) { display: none; }
   .meeting-app:has(.meeting-app-editor[open]) { grid-column: 1 / -1; }
   .meeting-app-editor form { padding: 12px 0 0; display: grid; gap: 13px; }
@@ -912,7 +976,21 @@
   .meeting-composio-fields { padding-top: 4px; }
   .meeting-composio-fields .settings-editor-grid { margin-top: 10px; padding: 0; }
 
-  .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .settings-pane-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .glossary-quick-form {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 9px 11px; margin-bottom: 10px;
+    border: 1px solid var(--rule); border-radius: 10px; background: var(--canvas);
+  }
+  .glossary-quick-form input {
+    flex: 1 1 130px; min-width: 0; height: 34px; padding: 6px 10px;
+    border: 1px solid var(--rule-strong); border-radius: 8px;
+    background: var(--surface); font-size: var(--text-sm); outline: none;
+  }
+  .glossary-quick-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-tint); }
+  .glossary-quick-arrow { color: var(--muted); font-size: var(--text-sm); font-weight: 700; flex: 0 0 auto; }
+  #glossaryEntryForm.settings-editor { max-width: none; }
   .settings-pane [hidden] { display: none; }
   .settings-browse-header {
     position: sticky; top: -22px; z-index: 1; padding: 20px var(--settings-gutter) 10px;
@@ -1214,6 +1292,7 @@
     .ingest-form { padding: 16px; gap: 16px; }
     .ingest-meta { grid-template-columns: 1fr; gap: 12px; }
     .settings-pane-heading { flex-wrap: wrap; gap: 8px; }
+    .settings-subcard-row { flex-wrap: wrap; }
     .settings-task { grid-template-columns: minmax(0, 1fr); gap: 8px; min-height: 0; padding: 12px 0; }
     .settings-task > button, .settings-task > .btn { justify-self: start; }
     .meeting-apps { grid-template-columns: minmax(0, 1fr); }
@@ -1299,7 +1378,6 @@
 
     <div class="list-navigation">
       <p class="item-count" id="itemCount" role="status" hidden></p>
-      <select id="itemRange" aria-label="목록 구간으로 이동" hidden></select>
     </div>
     <div class="item-list" id="itemList" role="region" aria-label="노트 목록" tabindex="0"></div>
     <footer class="sidebar-footer">
@@ -1849,6 +1927,7 @@ let state = {
   listStatus: "",
   listError: false,
   listRequest: 0,
+  listVisibleCount: 30,
   navigationRequest: 0,
   itemRequest: 0,
   selectedMulti: new Set(),
@@ -2084,6 +2163,7 @@ async function loadItems({ quiet = false } = {}) {
     state.items = data.items.filter(item => !state.deletedItemIds.has(item.id));
     state.listFilter = filter;
     state.listError = false;
+    if (filterChanged) state.listVisibleCount = LIST_PAGE_SIZE;
     state.listStatus = state.items.length ? "" : (q || category ? "검색 조건에 맞는 노트가 없습니다." : kind === "study" ? "등록된 자료가 없습니다." : "등록된 전사가 없습니다.");
     if (filterChanged) document.getElementById("itemList").scrollTop = 0;
   } catch (e) {
@@ -2124,20 +2204,36 @@ function renderItemList() {
   const label = `${categoryLabel || "전체"}${filter.get("q") ? " 검색 결과" : ""} ${state.items.length.toLocaleString("ko-KR")}개`;
   if (count.textContent !== label) count.textContent = label;
   const scrollTop = box.scrollTop;
-  box.innerHTML = state.items.map(it => {
-    const active = it.id === state.currentId ? "active" : "";
-    const checked = state.selectedMulti.has(it.id) ? "checked" : "";
-    const snip = escapeHtml(it.view_snip || it.raw_snip).replace(/&lt;(\/?mark)&gt;/g, "<$1>");
-    const dt = (it.recorded_at || "").slice(5, 16);
-    const categoryLabel = it.kind === "study" ? MATERIAL_TYPES[it.source_category] || "자료" : CAT_NAMES[it.category] || it.category;
-    const metaParts = [
-      `<span class="cat-txt">${escapeHtml(categoryLabel)}</span>`,
-      meetingSourceName(it.source_type) || (it.source_category === "google_meet" ? "Google Meet" : ""),
-      it.series ? escapeHtml(it.series) : "",
-      dt ? escapeHtml(dt) : "",
-      it.duration ? escapeHtml(it.duration) : "",
-    ].filter(Boolean).join(" · ");
-    return `
+  if (state.currentId) {
+    const activeIdx = state.items.findIndex(it => it.id === state.currentId);
+    if (activeIdx >= state.listVisibleCount) state.listVisibleCount = activeIdx + 1;
+  }
+  const visible = state.items.slice(0, state.listVisibleCount);
+  const moreBtn = visible.length < state.items.length
+    ? `<div class="list-load-more" id="itemLoadMore"><button type="button" class="btn btn-ghost btn-sm" onclick="loadMoreItems()">더 보기 (${visible.length} / ${state.items.length})</button></div>`
+    : "";
+  box.innerHTML = visible.map(renderItemCardHtml).join("") + moreBtn;
+  box.scrollTop = scrollTop;
+  observeLoadMore();
+}
+
+const LIST_PAGE_SIZE = 30;
+let listLoadMoreObserver = null;
+
+function renderItemCardHtml(it) {
+  const active = it.id === state.currentId ? "active" : "";
+  const checked = state.selectedMulti.has(it.id) ? "checked" : "";
+  const snip = escapeHtml(it.view_snip || it.raw_snip).replace(/&lt;(\/?mark)&gt;/g, "<$1>");
+  const dt = (it.recorded_at || "").slice(5, 16);
+  const categoryLabel = it.kind === "study" ? MATERIAL_TYPES[it.source_category] || "자료" : CAT_NAMES[it.category] || it.category;
+  const metaParts = [
+    `<span class="cat-txt">${escapeHtml(categoryLabel)}</span>`,
+    meetingSourceName(it.source_type) || (it.source_category === "google_meet" ? "Google Meet" : ""),
+    it.series ? escapeHtml(it.series) : "",
+    dt ? escapeHtml(dt) : "",
+    it.duration ? escapeHtml(it.duration) : "",
+  ].filter(Boolean).join(" · ");
+  return `
       <div class="item-card ${active}" data-note-id="${escapeHtml(it.id)}">
         <div class="item-card-top">
           <input type="checkbox" aria-label="${escapeHtml(it.title)} 선택" ${checked}/>
@@ -2149,48 +2245,42 @@ function renderItemList() {
         <div class="item-meta">${metaParts}</div>
         ${snip ? `<div class="snip">${snip}</div>` : ""}
       </div>`;
-  }).join("");
-  box.scrollTop = scrollTop;
-  updateItemRanges();
 }
 
-const listRangeSize = 30;
-const itemRange = document.getElementById("itemRange");
-function updateItemRanges() {
-  const total = state.items.length;
-  itemRange.hidden = total <= listRangeSize;
-  if (itemRange.hidden) return;
-  if (itemRange.dataset.total !== String(total)) {
-    const options = [];
-    for (let i = 0; i < total; i += listRangeSize) {
-      options.push(new Option(`${i + 1}–${Math.min(i + listRangeSize, total)}번째`, String(i)));
-    }
-    itemRange.replaceChildren(...options);
-    itemRange.dataset.total = String(total);
+function observeLoadMore() {
+  if (listLoadMoreObserver) listLoadMoreObserver.disconnect();
+  const sentinel = document.getElementById("itemLoadMore");
+  if (!sentinel || typeof IntersectionObserver === "undefined") return;
+  if (!listLoadMoreObserver) {
+    listLoadMoreObserver = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) loadMoreItems();
+    }, { root: noteList, rootMargin: "140px" });
   }
-  syncItemRange();
+  listLoadMoreObserver.observe(sentinel);
 }
 
-function syncItemRange() {
-  if (itemRange.hidden || !noteList.children.length) return;
-  if (noteList.scrollTop + noteList.clientHeight >= noteList.scrollHeight - 2) {
-    itemRange.selectedIndex = itemRange.length - 1;
-    return;
+function loadMoreItems() {
+  const shown = Math.min(state.listVisibleCount, state.items.length);
+  if (shown >= state.items.length) return;
+  const nextCount = Math.min(state.items.length, shown + LIST_PAGE_SIZE);
+  state.listVisibleCount = nextCount;
+  const sentinel = document.getElementById("itemLoadMore");
+  if (!sentinel) return renderItemList();
+  const batch = state.items.slice(shown, nextCount).map(renderItemCardHtml).join("");
+  sentinel.insertAdjacentHTML("beforebegin", batch);
+  if (nextCount >= state.items.length) {
+    listLoadMoreObserver?.disconnect();
+    sentinel.remove();
+  } else {
+    const btn = sentinel.querySelector("button");
+    if (btn) btn.textContent = `더 보기 (${nextCount} / ${state.items.length})`;
   }
-  const top = noteList.getBoundingClientRect().top;
-  let start = 0, end = noteList.children.length - 1;
-  while (start < end) {
-    const mid = Math.floor((start + end) / 2);
-    if (noteList.children[mid].getBoundingClientRect().bottom <= top + 1) start = mid + 1;
-    else end = mid;
-  }
-  itemRange.selectedIndex = Math.floor(start / listRangeSize);
 }
 
-itemRange.addEventListener("change", () => {
-  const row = noteList.children[Number(itemRange.value)];
-  if (row) noteList.scrollTop += row.getBoundingClientRect().top - noteList.getBoundingClientRect().top;
-});
+function maybeLoadMoreItems() {
+  if (state.listStatus || state.listVisibleCount >= state.items.length) return;
+  if (noteList.scrollTop + noteList.clientHeight >= noteList.scrollHeight - 160) loadMoreItems();
+}
 
 const noteList = document.getElementById("itemList");
 const noteContextMenu = document.getElementById("noteContextMenu");
@@ -2272,7 +2362,7 @@ document.addEventListener("pointerdown", event => {
 let rangeFrame = 0;
 noteList.addEventListener("scroll", () => {
   closeNoteMenu();
-  if (!rangeFrame) rangeFrame = requestAnimationFrame(() => { rangeFrame = 0; syncItemRange(); });
+  if (!rangeFrame) rangeFrame = requestAnimationFrame(() => { rangeFrame = 0; maybeLoadMoreItems(); });
 }, { passive: true });
 window.addEventListener("resize", () => closeNoteMenu());
 
@@ -5861,10 +5951,17 @@ const settingsSections = {
 };
 const glossarySubSections = {
   terms: {label: "용어", fields: {term: "용어", domain: "분야", context: "사용 맥락"}},
+  corrections: {label: "발음 교정", fields: {wrong: "잘못 인식되는 표현", right: "바른 표기"}},
   people: {label: "인물", fields: {name: "이름", role: "역할", org: "소속", aliases: "다른 이름", context: "관련 맥락"}},
   organizations: {label: "조직·제품", fields: {name: "이름", category: "업종·유형", aliases: "다른 표기", context: "관련 맥락"}},
   active_contexts: {label: "맥락", fields: {topic: "주제", who: "관련 인물", summary: "요약"}},
-  corrections: {label: "발음 교정", fields: {wrong: "잘못 인식되는 표현", right: "바른 표기"}},
+};
+const glossaryQuickFields = {
+  terms: [["term", "새 용어 추가 (예: Jev)", true], ["domain", "분야 (선택)", false]],
+  corrections: [["wrong", "잘못된 표기 (예: Его)", true], ["right", "바른 표기 (예: Jev)", true]],
+  people: [["name", "새 인물 이름", true], ["org", "소속 (선택)", false]],
+  organizations: [["name", "새 조직·제품명", true], ["category", "유형 (선택)", false]],
+  active_contexts: [["topic", "새 맥락 주제", true], ["summary", "한 줄 요약 (선택)", false]],
 };
 let activeSettings = "general";
 let activeGlossarySection = "terms";
@@ -6231,9 +6328,13 @@ function meetingAppMarkup(provider, {name, workspace}) {
   return `<article class="meeting-app" data-meeting-provider="${provider}" aria-labelledby="meeting-${provider}">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="${provider}" aria-hidden="true"></span><h4 id="meeting-${provider}">${name}</h4></div>
-      <span class="meeting-app-badge" data-meeting-badge>연결 안 됨</span>
+      <div class="meeting-app-badges">
+        <span class="meeting-app-badge" data-meeting-badge>연결 안 됨</span>
+        <span class="meeting-app-badge is-auto" data-meeting-auto hidden>자동 수집</span>
+      </div>
     </div>
-    <p class="settings-note meeting-app-status" data-meeting-last></p>
+    <p class="meeting-app-status" data-meeting-last></p>
+    <p class="meeting-app-sub" data-meeting-sub></p>
     <div class="connection-actions">
       <button type="button" role="switch" class="btn btn-sm mcp-toggle" data-meeting-toggle aria-label="${name} 자동 동기화" aria-checked="false">자동 동기화 끔</button>
       <button type="button" class="btn btn-sm" data-meeting-sync>지금 동기화</button>
@@ -6301,9 +6402,13 @@ function renderGoogleMeetCardMarkup(connData) {
   return `<article class="meeting-app" data-google-meet-card aria-labelledby="meeting-google-meet">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="google-meet" aria-hidden="true"></span><h4 id="meeting-google-meet">Google Meet</h4></div>
-      <span class="meeting-app-badge" data-google-meet-badge>확인 중</span>
+      <div class="meeting-app-badges">
+        <span class="meeting-app-badge" data-google-meet-badge>확인 중</span>
+        <span class="meeting-app-badge is-auto" data-google-meet-auto hidden>자동 수집</span>
+      </div>
     </div>
-    <p class="settings-note meeting-app-status" data-google-meet-state>${routeNames[provider] || routeNames.auto}</p>
+    <p class="meeting-app-status" data-google-meet-state>${routeNames[provider] || routeNames.auto}</p>
+    <p class="meeting-app-sub" data-google-meet-sub></p>
     <details class="meeting-app-editor">
       <summary>동기화 설정</summary>
       <form id="googleMeetSettingsForm" autocomplete="off">
@@ -6328,9 +6433,13 @@ function plaudSettingsMarkup() {
   return `<article class="meeting-app" id="plaudCard" aria-labelledby="plaudName">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="plaud" aria-hidden="true"></span><h4 id="plaudName">PLAUD</h4></div>
-      <span class="meeting-app-badge" data-plaud-badge>확인 중</span>
+      <div class="meeting-app-badges">
+        <span class="meeting-app-badge" data-plaud-badge>확인 중</span>
+        <span class="meeting-app-badge is-auto" data-plaud-auto hidden>자동 수집</span>
+      </div>
     </div>
-    <p class="settings-note meeting-app-status" data-plaud-state></p>
+    <p class="meeting-app-status" data-plaud-state></p>
+    <p class="meeting-app-sub" data-plaud-sub></p>
     <div class="connection-actions"><button type="button" class="btn btn-sm" data-plaud-sync disabled>지금 동기화</button></div>
     <details class="meeting-app-editor"><summary>수집 설정</summary>
       <form>
@@ -6350,24 +6459,32 @@ async function bindPlaudSettings(panel, sortCards) {
   const save = form.querySelector('[type="submit"]');
   const sync = row.querySelector("[data-plaud-sync]");
   const status = row.querySelector("[data-plaud-state]");
+  const subStatus = row.querySelector("[data-plaud-sub]");
   const badge = row.querySelector("[data-plaud-badge]");
+  const autoBadge = row.querySelector("[data-plaud-auto]");
   const feedback = row.querySelector("[data-plaud-feedback]");
   const url = "/api/settings/plaud";
   let state;
   function paint(busy = false, resetForm = false) {
     const managed = state.scheduler === "notes_desk";
     const enabled = managed && state.enabled;
-    badge.textContent = state.configured ? enabled ? "자동 수집" : "연결됨" : "연결 안 됨";
+    badge.textContent = state.configured ? "연결됨" : "연결 안 됨";
+    autoBadge.hidden = !(state.configured && enabled);
     row.dataset.connectionState = enabled ? "enabled" : state.configured ? "connected" : "disconnected";
     const last = state.last_run;
-    const info = enabled ? `${state.interval_minutes}분마다 새 녹음 확인` : managed ? "자동 수집 꺼짐" : "외부 예약 사용";
-    const lastTime = last?.finished_at && new Date(last.finished_at);
-    const when = lastTime && Number.isFinite(lastTime.getTime()) ? lastTime.toLocaleString("ko-KR") + " · " : "";
-    const result = last?.status === "running" ? "수집 중" : last?.status
-      ? when + (last.status === "error" || last.failed ? "수집 오류" : `새 녹음 ${last.imported || 0}건`) : "";
     const providerCount = Number.isInteger(last?.provider_total) ? `PLAUD 원본 ${last.provider_total}건` : "";
-    status.textContent = state.configured ? [info, providerCount, result].filter(Boolean).join(" · ")
+    const scheduleInfo = enabled ? `${state.interval_minutes}분마다 새 녹음 확인` : managed ? "자동 수집 꺼짐" : "외부 예약 사용";
+    const lastTime = last?.finished_at && new Date(last.finished_at);
+    const when = lastTime && Number.isFinite(lastTime.getTime()) ? lastTime.toLocaleString("ko-KR") : "";
+    const runDetail = last?.status === "running"
+      ? "수집하는 중…"
+      : last?.status
+        ? [when, last.status === "error" || last.failed ? "수집 오류" : `새 녹음 ${last.imported || 0}건`].filter(Boolean).join(" · ")
+        : "";
+    status.textContent = state.configured
+      ? [scheduleInfo, providerCount].filter(Boolean).join(" · ")
       : "서버에서 공식 PLAUD MCP에 로그인하면 새 녹음을 가져올 수 있습니다.";
+    subStatus.textContent = state.configured ? (runDetail ? `최근 수집 · ${runDetail}` : "아직 수집한 기록이 없습니다.") : "";
     if (resetForm) {
       form.elements.enabled.checked = enabled;
       form.elements.interval_minutes.value = state.interval_minutes;
@@ -6468,13 +6585,17 @@ function renderMeetingSettings(card, data, connData = null) {
   function paintGoogleMeet(connection) {
     if (!googleCard) return;
     const badge = googleCard.querySelector("[data-google-meet-badge]");
+    const autoBadge = googleCard.querySelector("[data-google-meet-auto]");
     const status = googleCard.querySelector("[data-google-meet-state]");
+    const subStatus = googleCard.querySelector("[data-google-meet-sub]");
     const provider = connData?.values?.NOTES_DESK_GOOGLE_MEET_PROVIDER || "auto";
     const actual = {google: "Google Workspace", composio: "Composio"}[connection?.provider];
     const configured = {auto: "자동 · Google Workspace 우선", google: "Google Workspace 직접 연결", composio: "Composio"}[provider];
     googleCard.dataset.connectionState = actual ? "connected" : "disconnected";
     badge.textContent = actual ? "연결됨" : connection?.configured ? "수집 확인 전" : connection ? "연결 안 됨" : "확인 필요";
-    status.textContent = actual ? `최근 수집 · ${actual}` : configured;
+    if (autoBadge) autoBadge.hidden = !actual;
+    status.textContent = actual ? `${actual}로 수집 중` : configured;
+    if (subStatus) subStatus.textContent = actual ? `연결 경로 · ${configured}` : (connection?.configured ? "최근 수집 이력이 아직 없습니다." : "동기화 설정에서 경로를 확인해 주세요.");
     sortCards();
   }
 
@@ -6503,6 +6624,7 @@ function renderMeetingSettings(card, data, connData = null) {
     const editor = controls.parentElement;
     const toggle = row.querySelector("[data-meeting-toggle]");
     const badge = row.querySelector("[data-meeting-badge]");
+    const autoBadge = row.querySelector("[data-meeting-auto]");
     const sync = row.querySelector("[data-meeting-sync]");
     const remove = row.querySelector("[data-meeting-remove]");
     const authorize = row.querySelector("[data-meeting-authorize]");
@@ -6510,6 +6632,7 @@ function renderMeetingSettings(card, data, connData = null) {
     const token = controls.elements.token;
     const clearToken = controls.elements.clear_token;
     const status = row.querySelector("[data-meeting-last]");
+    const subStatus = row.querySelector("[data-meeting-sub]");
     const getEntry = () => entries.get(provider) || {enabled: false, has_token: false};
 
     function updateEntry(snapshot, syncOnly = false) {
@@ -6527,11 +6650,15 @@ function renderMeetingSettings(card, data, connData = null) {
       const canEnable = entry.has_token && (provider !== "callabo" || entry.workspace);
       const lastResult = entry.has_token ? meetingLastResult(entry.last_sync, schedule.timezone) : "계정을 연결해 주세요.";
       const startEnd = schedule.start === schedule.end ? "하루 종일" : `${schedule.start}~${schedule.end}`;
-      status.textContent = entry.enabled ? `${startEnd} · ${schedule.interval_minutes}분마다 / ${lastResult}` : lastResult;
+      status.textContent = entry.has_token
+        ? (entry.enabled ? `${startEnd} · ${schedule.interval_minutes}분마다 자동 수집` : "자동 동기화 꺼짐")
+        : "계정을 연결해 주세요.";
+      if (subStatus) subStatus.textContent = entry.has_token ? `최근 수집 · ${lastResult}` : "";
       toggle.disabled = busy || (!entry.enabled && !canEnable);
       toggle.setAttribute("aria-checked", String(entry.enabled));
       toggle.textContent = entry.enabled ? "자동 동기화 켬" : "자동 동기화 끔";
-      badge.textContent = entry.enabled ? "자동 동기화" : entry.has_token ? "연결됨" : "연결 안 됨";
+      badge.textContent = (entry.has_token || entry.enabled) ? "연결됨" : "연결 안 됨";
+      if (autoBadge) autoBadge.hidden = !entry.enabled;
       row.dataset.connectionState = entry.enabled ? "enabled" : entry.has_token ? "connected" : "disconnected";
       toggle.title = canEnable || entry.enabled ? "자동 동기화 설정" : `${meetingProviders[provider].name} 연결을 먼저 설정하세요.`;
       sync.disabled = busy || isSyncing || !entry.enabled || !canEnable;
@@ -6858,8 +6985,7 @@ function connectionFieldMarkup([key, label, type = "text", options = ""], data) 
     <label for="${id}">${label}</label>
     <input id="${id}" name="${key}" type="password" autocomplete="new-password" spellcheck="false"
            aria-describedby="${id}-status" data-connection-secret placeholder="${configured ? "새 키를 입력해 교체" : "API 키 입력"}" />
-    <p class="connection-key-status" id="${id}-status">${configured ? "설정됨 · 비워 두면 현재 키를 유지합니다." : "미설정"}
-      ${configured && pairedEndpoint ? "주소를 바꿀 때는 현재 키도 교체하거나 제거하세요." : ""}</p>
+    <p class="connection-key-status" id="${id}-status">${configured ? "설정됨 · 비워 두면 현재 키를 유지합니다." : "미설정"}</p>
     ${configured && !pairedEndpoint ? connectionClearMarkup(key, label, true) : ""}
   </div>`;
 }
@@ -6871,19 +6997,32 @@ function connectionClearMarkup(key, label, inField = false) {
 }
 
 function connectionPrimaryMarkup({key, title, fields}, active, data) {
-  return `<details class="connection-group" data-provider-panel="${key}" ${active ? "open" : ""}>
-    <summary>${title}</summary>
+  const endpointKey = key === "model" ? "LLM_BASE_URL" : "NOTES_DESK_HERMES_BASE_URL";
+  const secretKey = key === "model" ? "LLM_API_KEY" : "NOTES_DESK_HERMES_API_KEY";
+  const modelKey = key === "model" ? "NOTES_DESK_FAST_MODEL" : "NOTES_DESK_HERMES_MODEL";
+  const modelVal = data.values?.[modelKey] || "";
+  const isConfigured = Boolean(data.configured?.[secretKey] || data.values?.[endpointKey]);
+  const pill = active ? '<span class="settings-pill is-active">사용 중</span>'
+    : isConfigured ? '<span class="settings-pill">설정됨</span>'
+    : '<span class="settings-pill">미설정</span>';
+  return `<details class="connection-group settings-disclosure" data-provider-panel="${key}" ${active ? "open" : ""}>
+    <summary>
+      <span class="disclosure-title"><span>${title}</span>${modelVal ? `<small>${escapeHtml(modelVal)}</small>` : ""}</span>
+      <span class="disclosure-meta">${pill}</span>
+    </summary>
     <fieldset class="connection-primary" data-connection-group="${key}" aria-label="${title}">
-    ${fields.filter(([field]) => primaryConnectionFields[key].includes(field)).map(field =>
-      connectionFieldMarkup(modelChoicesProviders[field[0]] ? [field[0], "기본 모델", ...field.slice(2)] : field, data)).join("")}
-    <div class="connection-actions">
-      <button type="button" class="btn btn-sm" data-model-list-load="${key}"
-              aria-controls="connectionModelStatus-${key}">모델 목록 불러오기</button>
-      <button type="button" class="btn btn-sm" data-connection-test="${key}"
-              aria-controls="connectionTestStatus-${key}">연결 테스트</button>
-    </div>
-    <p class="form-note connection-test-status" id="connectionModelStatus-${key}" role="status" aria-live="polite"></p>
-    <p class="form-note connection-test-status" id="connectionTestStatus-${key}" role="status" aria-live="polite"></p>
+      <div class="settings-editor-grid">
+        ${fields.filter(([field]) => primaryConnectionFields[key].includes(field)).map(field =>
+          connectionFieldMarkup(modelChoicesProviders[field[0]] ? [field[0], "기본 모델", ...field.slice(2)] : field, data)).join("")}
+      </div>
+      <div class="connection-actions">
+        <button type="button" class="btn btn-sm" data-model-list-load="${key}"
+                aria-controls="connectionModelStatus-${key}">모델 목록 불러오기</button>
+        <button type="button" class="btn btn-sm" data-connection-test="${key}"
+                aria-controls="connectionTestStatus-${key}">연결 테스트</button>
+      </div>
+      <p class="form-note connection-test-status" id="connectionModelStatus-${key}" role="status" aria-live="polite"></p>
+      <p class="form-note connection-test-status" id="connectionTestStatus-${key}" role="status" aria-live="polite"></p>
     </fieldset>
   </details>`;
 }
@@ -6899,8 +7038,11 @@ function connectionAdvancedMarkup(data) {
   const testModels = connectionGroups.find(({key}) => key === "model").fields.filter(([key]) => connectionTestModelFields.has(key));
   const keys = [["LLM_API_KEY", "모델 API 키"], ["NOTES_DESK_HERMES_API_KEY", "Hermes API 키"]]
     .filter(([key]) => data.configured?.[key]);
-  return `<details class="connection-advanced connection-group" id="connectionAdvanced">
-    <summary>고급 설정</summary>
+  return `<details class="connection-advanced connection-group settings-disclosure" id="connectionAdvanced">
+    <summary>
+      <span class="disclosure-title"><span>고급 설정</span><small>용도별 모델 · 임베딩 · 전사</small></span>
+      <span class="disclosure-meta"></span>
+    </summary>
     <div class="connection-fields">
       <div class="field">
         <label for="connectionTutorBackend">작업공간 기본 제공자</label>
@@ -6911,7 +7053,7 @@ function connectionAdvancedMarkup(data) {
         <p class="form-note">제공자를 따로 지정하지 않은 계정에 적용됩니다.</p>
       </div>
       ${keys.length ? `<div class="connection-key-controls">${keys.map(([key, label]) => connectionClearMarkup(key, label)).join("")}</div>` : ""}
-      ${groups.map(({key, title, hint, fields}) => `<section class="connection-group" data-connection-advanced-group="${key}">
+      ${groups.map(({key, title, hint, fields}) => `<section class="connection-advanced-sub" data-connection-advanced-group="${key}">
         <h4>${title}</h4>
         ${hint ? `<p class="form-note">${hint}</p>` : ""}
         <div class="settings-editor-grid connection-fields">
@@ -7129,7 +7271,10 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
   card.innerHTML = `
     <div class="settings-pane-heading"><h3>AI 연결</h3></div>
     <section class="settings-group-card" aria-labelledby="tutorAccountHeading">
-      <h4 id="tutorAccountHeading">내 AI 튜터</h4>
+      <div class="settings-card-head">
+        <h4 id="tutorAccountHeading">내 AI 튜터</h4>
+        <span class="settings-pill is-active" id="tutorCurrentProvider"></span>
+      </div>
       <div class="settings-editor-grid">
         <div class="field">
           <label for="tutorBackend">답변 서비스</label>
@@ -7147,10 +7292,10 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
           </select>
         </div>
       </div>
-      <p class="form-note" id="tutorCurrentProvider"></p>
       <p class="settings-status" id="tutorSettingsStatus" role="status" aria-live="polite"></p>
+      ${connections ? '<div id="tutorPersonaSettings" style="margin-top:10px;"></div>' : ""}
     </section>
-    ${connections ? '<div id="tutorPersonaSettings"></div><div id="connectionAdmin"></div>' : ""}
+    ${connections ? '<section class="settings-group-card" id="connectionAdmin" style="margin-bottom:0;"></section>' : ""}
     ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ""}`;
   const backend = card.querySelector("#tutorBackend");
   const mode = card.querySelector("#tutorDefaultMode");
@@ -7166,7 +7311,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
     backend.value = current.backend_preference || current.backend;
     mode.value = current.default_mode || "auto";
     const currentProvider = current.backend === "hermes" ? "Hermes" : "일반 모델 API";
-    card.querySelector("#tutorCurrentProvider").textContent = `현재 사용 중 · ${currentProvider} · ${current.display_name}`;
+    card.querySelector("#tutorCurrentProvider").textContent = `${currentProvider} · ${current.display_name}`;
     const personaHint = persona?.querySelector("#tutorPersonaHint");
     if (personaHint) personaHint.textContent = tutorPersonaHint(current);
     ++tutorProfileRevision;
@@ -7219,22 +7364,32 @@ function tutorPersonaHint(profile) {
 }
 
 function renderTutorPersona(container, data, profile, onSaved, keepOpen = false) {
-  const fields = [
+  const shortFields = [
     ["tutor_name", "표시 이름", 60],
     ["learner_role", "학습자 역할", 160],
+  ];
+  const longFields = [
     ["work_context", "학습·업무 맥락", 1500],
     ["tone_rules", "답변 말투와 규칙", 3000],
   ];
-  container.innerHTML = `<details class="connection-group" ${keepOpen ? "open" : ""}>
-    <summary>일반 모델 페르소나</summary>
+  const tutorTitle = data.values?.tutor_name ? escapeHtml(data.values.tutor_name) : "";
+  container.innerHTML = `<details class="connection-group settings-disclosure" ${keepOpen ? "open" : ""}>
+    <summary>
+      <span class="disclosure-title"><span>일반 모델 페르소나</span>${tutorTitle ? `<small>${tutorTitle}</small>` : ""}</span>
+      <span class="disclosure-meta"></span>
+    </summary>
     <form class="settings-fields-inset">
       <p class="form-note" id="tutorPersonaHint"></p>
-      ${fields.map(([id, label, limit]) => `<div class="field">
-        <label for="tutor-persona-${id}">${label}</label>
-        ${limit > 160
-          ? `<textarea id="tutor-persona-${id}" name="${id}" maxlength="${limit}">${escapeHtml(data.values[id] || "")}</textarea>`
-          : `<input type="text" id="tutor-persona-${id}" name="${id}" maxlength="${limit}" value="${escapeHtml(data.values[id] || "")}" ${id === "tutor_name" ? "required" : ""} />`}
-      </div>`).join("")}
+      <div class="settings-editor-grid">
+        ${shortFields.map(([id, label, limit]) => `<div class="field">
+          <label for="tutor-persona-${id}">${label}</label>
+          <input type="text" id="tutor-persona-${id}" name="${id}" maxlength="${limit}" value="${escapeHtml(data.values[id] || "")}" ${id === "tutor_name" ? "required" : ""} />
+        </div>`).join("")}
+        ${longFields.map(([id, label, limit]) => `<div class="field wide">
+          <label for="tutor-persona-${id}">${label}</label>
+          <textarea id="tutor-persona-${id}" name="${id}" maxlength="${limit}">${escapeHtml(data.values[id] || "")}</textarea>
+        </div>`).join("")}
+      </div>
       <div class="connection-actions">
         <button type="submit" class="btn btn-primary btn-sm">페르소나 저장</button>
         ${data.customized ? '<button type="button" class="btn btn-sm" data-persona-reset>기본값으로 복원</button>' : ""}
@@ -7279,18 +7434,27 @@ function renderTutorPersona(container, data, profile, onSaved, keepOpen = false)
 function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model") {
   resetConnectionRequests(card);
   const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
+  const jevOn = data.values?.NOTES_DESK_JEV === "1";
   card.innerHTML = `
-    <div class="settings-pane-heading"><h4>작업공간 연결</h4></div>
-    <form class="settings-editor" id="connectionSettingsForm" autocomplete="off">
+    <div class="settings-card-head">
+      <h4>작업공간 연결</h4>
+      <span class="settings-note">노트 생성·검색·전사 모델</span>
+    </div>
+    <form class="settings-editor settings-stack" id="connectionSettingsForm" autocomplete="off">
       ${connectionGroups.filter(({key}) => primaryConnectionFields[key]).map(group =>
         connectionPrimaryMarkup(group, group.key === activeBackend, data)).join("")}
-      <details class="connection-advanced connection-group" id="jevConnection">
-        <summary>JEV · 추천과 검색</summary>
+      <details class="connection-group settings-disclosure" id="jevConnection">
+        <summary>
+          <span class="disclosure-title"><span>JEV · 추천과 검색</span></span>
+          <span class="disclosure-meta"><span class="settings-pill ${jevOn ? "is-active" : ""}">${jevOn ? "켜짐" : "꺼짐"}</span></span>
+        </summary>
         <div class="connection-fields">
-          ${connectionFieldMarkup(["JEV_API_KEY", "JEV API 키", "secret"], data)}
-          ${connectionFieldMarkup(["NOTES_DESK_JEV", "JEV 보정", "choice", [["0", "끄기"], ["1", "켜기"]]], data)}
-          ${connectionFieldMarkup(["NOTES_DESK_JEV_PRIVATE", "개인 노트 사용", "choice", [["inherit", "서버 설정 따르기"], ["0", "허용 안 함"], ["1", "허용"]]], data)}
-          <p class="form-note">${data.jev?.inherited ? "현재 서버의 JEV 연결을 사용합니다. " : ""}현재 개인 노트 사용은 ${data.jev?.private_allowed ? "허용" : "차단"} 상태입니다. 연결 테스트에는 예시 데이터만 사용합니다.</p>
+          <div class="settings-editor-grid">
+            ${connectionFieldMarkup(["JEV_API_KEY", "JEV API 키", "secret"], data)}
+            ${connectionFieldMarkup(["NOTES_DESK_JEV", "JEV 보정", "choice", [["0", "끄기"], ["1", "켜기"]]], data)}
+            ${connectionFieldMarkup(["NOTES_DESK_JEV_PRIVATE", "개인 노트 사용", "choice", [["inherit", "서버 설정 따르기"], ["0", "허용 안 함"], ["1", "허용"]]], data)}
+          </div>
+          <p class="form-note">${data.jev?.inherited ? "서버 기본 JEV 연결 사용 · " : ""}개인 노트 전송: ${data.jev?.private_allowed ? "허용" : "차단"} (테스트는 예시 데이터만 사용)</p>
           <div class="connection-actions"><button type="button" class="btn btn-sm" id="jevProbe">연결 테스트</button></div>
           <p class="settings-status" id="jevProbeStatus" role="status" aria-live="polite"></p>
         </div>
@@ -7416,8 +7580,10 @@ function glossaryRows() {
 const settingsBackButton = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>';
 const settingsNextIcon = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
 const settingsStatusMarkup = '<p id="settingsStatus" class="settings-status" role="status" aria-live="polite"></p>';
+const GLOSSARY_PAGE_SIZE = 40;
 let glossaryQuery = "";
 let glossaryScroll = 0;
+let glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
 let showDeletedGlossary = false;
 
 function confirmSettingsDeletion(name) {
@@ -7446,21 +7612,34 @@ function renderGlossarySettings() {
   const card = document.getElementById("settingsContent");
   const {label} = glossarySubSections[activeGlossarySection];
   selectedGlossaryKey = null;
+  const activeCount = key => (state.glossary.settings?.[key] || []).filter(row => !row.hidden).length;
+  const deletedCount = glossaryRows().filter(row => Boolean(row.hidden)).length;
   const subtabs = Object.entries(glossarySubSections).map(([key, def]) =>
-    `<button type="button" role="tab" data-glossary-tab="${key}" aria-selected="${key === activeGlossarySection ? "true" : "false"}">${def.label}</button>`
+    `<button type="button" role="tab" data-glossary-tab="${key}" aria-selected="${key === activeGlossarySection ? "true" : "false"}">${def.label} ${activeCount(key)}</button>`
   ).join("");
+  const quickDefs = glossaryQuickFields[activeGlossarySection] || [];
+  const quickHtml = showDeletedGlossary ? "" : `
+    <form class="glossary-quick-form" id="glossaryQuickAdd" autocomplete="off">
+      ${quickDefs.map(([name, placeholder, required], idx) =>
+        `${activeGlossarySection === "corrections" && idx === 1 ? '<span class="glossary-quick-arrow" aria-hidden="true">→</span>' : ""}<input type="text" name="${name}" maxlength="240" placeholder="${escapeHtml(placeholder)}" aria-label="${escapeHtml(placeholder)}" ${required ? "required" : ""} />`
+      ).join("")}
+      <button type="submit" class="btn btn-primary btn-sm">추가</button>
+    </form>`;
   card.innerHTML = `
     <div class="settings-browse-header">
-      <div class="settings-subtabs" role="tablist" aria-label="개인 사전 분류">${subtabs}</div>
       <div class="settings-pane-heading">
-        <h3>${label}</h3>
-        <button type="button" class="btn btn-primary btn-sm" id="glossaryNew" ${showDeletedGlossary ? "hidden" : ""}>+ 항목 추가</button>
+        <h3>사전</h3>
+        <div class="settings-pane-actions">
+          ${(deletedCount || showDeletedGlossary) ? `<button type="button" class="btn btn-ghost btn-sm" id="glossaryDeletedToggle" aria-pressed="${showDeletedGlossary ? "true" : "false"}">${showDeletedGlossary ? "활성 항목 보기" : `삭제됨 (${deletedCount})`}</button>` : ""}
+          <button type="button" class="btn btn-sm" id="glossaryNew" ${showDeletedGlossary ? "hidden" : ""}>+ 상세 추가</button>
+        </div>
       </div>
-      <label class="settings-search-field">
+      <div class="settings-subtabs" role="tablist" aria-label="개인 사전 분류">${subtabs}</div>
+      ${quickHtml}
+      <label class="settings-search-field" style="min-height:36px;">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
-        <input type="search" id="glossaryFilter" value="${escapeHtml(glossaryQuery)}" placeholder="${label} 찾기" aria-label="${label} 찾기"/>
+        <input type="search" id="glossaryFilter" value="${escapeHtml(glossaryQuery)}" placeholder="${label} 검색" aria-label="${label} 검색"/>
       </label>
-      <label class="settings-deleted-filter"><input type="checkbox" id="glossaryDeleted" ${showDeletedGlossary ? "checked" : ""}/>삭제한 항목 보기</label>
       ${settingsStatusMarkup}
     </div>
     <div class="settings-list" id="glossaryList" aria-label="${label} 목록"></div>`;
@@ -7471,29 +7650,49 @@ function renderGlossarySettings() {
       selectedGlossaryKey = null;
       glossaryQuery = "";
       glossaryScroll = 0;
+      glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
       showDeletedGlossary = false;
       renderGlossarySettings();
     };
   }
+  const quickForm = card.querySelector("#glossaryQuickAdd");
+  if (quickForm) {
+    quickForm.onsubmit = event => {
+      event.preventDefault();
+      const values = {};
+      for (const [k, v] of new FormData(quickForm)) {
+        const trimmed = String(v || "").trim();
+        if (trimmed) values[k] = trimmed;
+      }
+      if (!Object.keys(values).length) return;
+      saveGlossaryEntry(quickForm, "save", values, "");
+    };
+  }
   card.querySelector("#glossaryFilter").oninput = event => {
     glossaryQuery = event.target.value;
+    glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
     renderGlossaryList();
   };
   const add = card.querySelector("#glossaryNew");
   add.onclick = () => selectGlossaryEntry("");
-  const deleted = card.querySelector("#glossaryDeleted");
-  deleted.onchange = () => {
-    showDeletedGlossary = deleted.checked;
-    glossaryScroll = 0;
-    card.scrollTop = 0;
-    add.hidden = showDeletedGlossary;
-    settingsMessage("");
-    renderGlossaryList();
-  };
+  const deletedToggle = card.querySelector("#glossaryDeletedToggle");
+  if (deletedToggle) {
+    deletedToggle.onclick = () => {
+      showDeletedGlossary = !showDeletedGlossary;
+      glossaryScroll = 0;
+      glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
+      card.scrollTop = 0;
+      settingsMessage("");
+      renderGlossarySettings();
+    };
+  }
   card.querySelector("#glossaryList").onclick = event => {
     const button = event.target.closest("button");
     if (!button) return;
-    if (button.dataset.glossaryAction) {
+    if (button.id === "glossaryLoadMore") {
+      glossaryVisibleCount += GLOSSARY_PAGE_SIZE;
+      renderGlossaryList();
+    } else if (button.dataset.glossaryAction) {
       changeGlossaryVisibility(button, button.dataset.glossaryAction, button.dataset.glossaryTarget);
     } else if (button.dataset.glossaryKey) {
       selectGlossaryEntry(button.dataset.glossaryKey);
@@ -7509,7 +7708,11 @@ function renderGlossaryList() {
   const rows = glossaryRows()
     .filter(row => Boolean(row.hidden) === showDeletedGlossary)
     .filter(row => Object.keys(fields).some(field => String(row[field] ?? "").toLocaleLowerCase().includes(filter)));
-  document.getElementById("glossaryList").innerHTML = rows.length ? rows.map(row => {
+  const visible = rows.slice(0, glossaryVisibleCount);
+  const moreHtml = rows.length > visible.length
+    ? `<div class="list-load-more"><button type="button" class="btn btn-ghost btn-sm" id="glossaryLoadMore">더 보기 (${visible.length} / ${rows.length})</button></div>`
+    : "";
+  document.getElementById("glossaryList").innerHTML = visible.length ? visible.map(row => {
     const source = row.hidden ? "삭제됨" : (row.customized || row.source === "local" ? "개인" : row.source === "learned" ? "학습" : "기본");
     const title = escapeHtml(glossaryEntryName(row));
     const key = escapeHtml(row.key);
@@ -7518,12 +7721,12 @@ function renderGlossaryList() {
     return `<div class="settings-list-row">
       <button type="button" class="settings-row-open" data-glossary-key="${key}">
         <span><strong>${title}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</span>
-        <small>${source}</small>${settingsNextIcon}
+        <span class="settings-pill">${source}</span>${settingsNextIcon}
       </button>
       <button type="button" class="settings-row-action${row.hidden ? "" : " settings-danger"}" data-glossary-target="${key}"
         data-glossary-action="${row.hidden ? "restore" : "delete"}" aria-label="${title} ${verb}">${verb}</button>
     </div>`;
-  }).join("") : `<p class="settings-empty">${filter ? "검색 결과가 없습니다." : showDeletedGlossary ? "삭제한 항목이 없습니다." : "아직 등록된 항목이 없습니다."}</p>`;
+  }).join("") + moreHtml : `<p class="settings-empty">${filter ? "검색 결과가 없습니다." : showDeletedGlossary ? "삭제한 항목이 없습니다." : "아직 등록된 항목이 없습니다."}</p>`;
 }
 
 function selectGlossaryEntry(key) {
@@ -7632,7 +7835,11 @@ async function saveGlossaryEntry(source, action, changes, key) {
     if (request !== settingsLoad) return;
     state.glossary = data.glossary;
     if (action === "restore") showDeletedGlossary = false;
-    if (isEditor && source.isConnected) {
+    if (isEditor && source.id === "glossaryQuickAdd") {
+      glossaryScroll = 0;
+      renderGlossarySettings();
+      document.querySelector("#glossaryQuickAdd input")?.focus({preventScroll: true});
+    } else if (isEditor && source.isConnected) {
       selectedGlossaryKey = data.key;
       returnToGlossaryList();
     } else if (selectedGlossaryKey === null) {
@@ -7819,18 +8026,25 @@ function renderVaultFolders(container, data) {
   const labels = {transcript: "전사 폴더", study: "자료 폴더"};
   const folders = Object.entries(data.folders);
   const folderStatus = path => path.readable ? "읽기 가능" : "확인 필요";
+  const allReadable = folders.every(([, folder]) => folder.readable);
   container.removeAttribute("role");
   container.removeAttribute("aria-live");
   container.innerHTML = data.editable ? `
-    <details class="connection-group" ${container.dataset.open ? "open" : ""}>
-      <summary>가져올 폴더</summary>
+    <details class="connection-group settings-disclosure vault-disclosure" ${container.dataset.open ? "open" : ""}>
+      <summary>
+        <span class="disclosure-title"><span>가져올 폴더</span></span>
+        <span class="disclosure-meta"><span class="settings-pill ${allReadable ? "is-active" : ""}">${allReadable ? "연결됨" : "확인 필요"}</span></span>
+      </summary>
       <form class="settings-fields-inset">
-        <p class="form-note">폴더 바로 아래의 Markdown 파일을 가져옵니다. 비워 두면 서버 기본 경로를 사용합니다.</p>
+        <p class="form-note">각 폴더 바로 아래의 Markdown 파일을 가져옵니다. 비워 두면 서버 기본 경로를 사용합니다.</p>
         ${folders.map(([key, folder]) => `<div class="field">
-          <label for="vault-folder-${key}">${labels[key]} · ${folderStatus(folder)}</label>
+          <div class="settings-card-head" style="margin-bottom:6px;">
+            <label for="vault-folder-${key}" style="margin:0;">${labels[key]}</label>
+            <span class="settings-pill ${folder.readable ? "is-active" : ""}">${folderStatus(folder)}</span>
+          </div>
           <input type="text" id="vault-folder-${key}" name="${key}" maxlength="2048" spellcheck="false"
             value="${escapeHtml(folder.path)}" placeholder="${escapeHtml(folder.default_path)}" />
-          ${folder.root ? `<p class="form-note">볼트 · <code>${escapeHtml(folder.root)}</code></p>` : ""}
+          ${folder.root ? `<p class="form-note" style="margin-top:4px;">볼트 · <code>${escapeHtml(folder.root)}</code></p>` : ""}
         </div>`).join("")}
         <div class="connection-actions">
           <button type="submit" class="btn btn-sm btn-primary">폴더 저장</button>
@@ -7869,7 +8083,7 @@ function renderGeneralSettings(card, prefs) {
     <div class="settings-pane-heading"><h3>일반</h3></div>
 
     <section class="settings-group-card" aria-labelledby="genDefaultsHeading">
-      <h4 id="genDefaultsHeading">자동 생성 기본값</h4>
+      <div class="settings-card-head"><h4 id="genDefaultsHeading">자동 생성 기본값</h4></div>
       <label class="settings-toggle-row">
         <input type="checkbox" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
         <span><strong>새 녹음에 추천 템플릿 추가</strong><br/><span class="settings-note">녹음 분류에 맞는 보조 탭 하나를 자동으로 만듭니다.</span></span>
@@ -7891,23 +8105,38 @@ function renderGeneralSettings(card, prefs) {
     </section>
 
     <section class="settings-group-card" aria-labelledby="genSyncHeading" style="margin-bottom:0;">
-      <h4 id="genSyncHeading">검색·동기화</h4>
-      <div class="settings-task-list">
-        <div class="settings-task">
-          <div><h4>검색 색인</h4><div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
-          <p class="settings-status" role="status" aria-live="polite"></p></div>
-          <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
+      <div class="settings-card-head"><h4 id="genSyncHeading">검색·동기화</h4></div>
+      <div class="settings-stack">
+        <div class="settings-subcard">
+          <div class="settings-subcard-row">
+            <div class="settings-subcard-info">
+              <h4>검색 색인</h4>
+              <div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
+              <p class="settings-status" role="status" aria-live="polite"></p>
+            </div>
+            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
+          </div>
         </div>
-        <div class="settings-task">
-          <div><h4>Obsidian 볼트</h4><p class="settings-note">볼트의 문서와 전사본을 가져옵니다.</p>
-          <p class="settings-status" role="status" aria-live="polite"></p></div>
-          <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
+        <div class="settings-subcard">
+          <div class="settings-subcard-row">
+            <div class="settings-subcard-info">
+              <h4>Obsidian 볼트</h4>
+              <p class="settings-note">볼트의 문서와 전사본을 가져옵니다.</p>
+              <p class="settings-status" role="status" aria-live="polite"></p>
+            </div>
+            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
+          </div>
+          <div id="obsidianVaultFolders" style="margin-top:10px;" role="status" aria-live="polite"></div>
         </div>
-        <div id="obsidianVaultFolders" role="status" aria-live="polite"></div>
-        <div class="settings-task">
-          <div><h4>사전 학습</h4><p class="settings-note">서로 다른 노트 3건에서 원문 근거가 확인된 주요 용어와 이름만 등록합니다.</p>
-          <p class="settings-status" role="status" aria-live="polite"></p></div>
-          <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
+        <div class="settings-subcard">
+          <div class="settings-subcard-row">
+            <div class="settings-subcard-info">
+              <h4>사전 학습</h4>
+              <p class="settings-note">서로 다른 노트 3건에서 원문 근거가 확인된 주요 용어와 이름만 등록합니다.</p>
+              <p class="settings-status" role="status" aria-live="polite"></p>
+            </div>
+            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
+          </div>
         </div>
       </div>
     </section>`;
