@@ -475,6 +475,7 @@
   .md-body li { margin-bottom: 0.48em; line-height: 1.76; }
   .md-body li > ul, .md-body li > ol { margin-top: 0.35em; margin-bottom: 0.35em; }
   .md-body hr { margin: 1.8em 0; border: 0; border-top: 1px solid var(--rule); }
+  .md-body hr:has(+ h2), .md-body hr + hr { display: none; }
   .md-body strong { color: var(--ink-strong); font-weight: 650; }
   .md-body a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
   .md-body code {

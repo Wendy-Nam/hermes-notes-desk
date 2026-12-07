@@ -51,6 +51,8 @@ li { margin-bottom: 1.3mm; }
 li > ul, li > ol { margin-top: 1mm; margin-bottom: 1mm; }
 li.todo { list-style: none; margin-inline-start: -4mm; }
 hr { margin: 5.5mm 0; border: 0; border-top: 1px solid #e2dfd7; }
+hr + h2 { margin-top: 4mm; padding-top: 0; border-top: 0; }
+hr + hr { display: none; }
 blockquote, .callout {
   margin: 3.2mm 0;
   padding: 2.8mm 4.2mm;
