@@ -2834,7 +2834,7 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
 def recommend_study_template(raw_text: str, title: str = "", source_type: str = "") -> str:
     """Select the best-fit study template key based on source type, title, and content signals."""
     st = (source_type or "").lower().strip()
-    if st == "youtube":
+    if st in ("youtube", "video"):
         suggested = "video_summary"
     else:
         sample = f"{title}\n{raw_text[:4000]}".lower()

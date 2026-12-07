@@ -47,6 +47,37 @@ class YouTubeIngestTest(unittest.TestCase):
             ingest.ingest_url(self.video, templates=("video_summary",), _on_preview=stages.append)
         self.assertEqual(stages, ["Apify로 자막 받는 중", "Gemini가 영상을 보는 중 (보통 1~3분)"])
 
+    def test_local_video_goes_through_gemini_file_and_is_deleted(self):
+        stages = []
+        with tempfile.TemporaryDirectory() as folder:
+            video = Path(folder) / "clip.bin"
+            video.write_bytes(b"fixture video bytes")
+            with (
+                patch.object(ingest.ne, "ensure_dirs"),
+                patch.object(ingest.ne, "runtime_config", return_value={"GEMINI_API_KEY": "fixture-key"}),
+                patch.object(ingest, "_gemini_upload_video",
+                             return_value={"name": "files/abc", "uri": "https://g/files/abc", "state": "ACTIVE"}) as upload,
+                patch.object(ingest, "_gemini_youtube", return_value=("수업 영상", "시청 노트", "gemini-3.5-flash")) as gemini,
+                patch.object(ingest, "_gemini_delete_file") as delete,
+                patch.object(ingest, "_finalize_study_item", side_effect=lambda **kw: kw) as finalize,
+            ):
+                result = ingest.ingest_video(str(video), filename="lecture.MOV", templates=(), _on_preview=stages.append)
+        upload.assert_called_once()
+        self.assertEqual(upload.call_args.args[1], "video/quicktime")
+        gemini.assert_called_once_with("", "fixture-key", file_uri="https://g/files/abc", mime_type="video/quicktime")
+        delete.assert_called_once_with("files/abc", "fixture-key")
+        self.assertEqual((result["title"], result["extra"]["source_type"], result["source_ref"]),
+                         ("수업 영상", "video", "upload:lecture.MOV"))
+        self.assertEqual(stages[0], "영상을 Gemini에 올리는 중")
+        with self.assertRaises(ValueError):
+            ingest.ingest_video(str(video), filename="notes.pdf")
+
+    def test_uploaded_video_chapters_have_plain_timestamps(self):
+        reply = {"content": {"parts": [{"text": json.dumps({
+            "title": "제목", "overview": "개요", "chapters": [{"timestamp": "01:05", "heading": "도입", "summary": "내용"}]})}]}}
+        _title, body = ingest._render_youtube_analysis("", reply)
+        self.assertIn("### [01:05] 도입", body)
+
     def test_short_exact_captions_are_used_without_any_model(self):
         def run(args, **kwargs):
             self.assertEqual(args[-2:], ["--", self.canonical])

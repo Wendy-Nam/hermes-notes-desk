@@ -238,7 +238,7 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
                 env[key] = os.environ[key]
     env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
     command = ["docker", "exec", "-i", "-u", user, *env_args, container, "python3", "-c", script]
-    timeout = 7200 if func is doc_ingest.ingest_audio or func.__name__ == "run_notes_desk_sync" else 600
+    timeout = 7200 if func in (doc_ingest.ingest_audio, doc_ingest.ingest_video) or func.__name__ == "run_notes_desk_sync" else 600
     proc = (_stream_container_call(command, payload, timeout, _on_preview) if _on_preview else
             subprocess.run(command, input=payload, text=True, capture_output=True, timeout=timeout))
     if proc.returncode != 0:
@@ -270,6 +270,19 @@ def _audio_path(metadata: dict[str, Any]) -> Path | None:
 def _add_audio_availability(metadata: dict[str, Any], result: dict[str, Any]) -> None:
     path = _audio_path(metadata)
     result["has_audio"] = path is not None and path.is_file()
+
+
+def _hand_to_worker(*paths: Path) -> None:
+    """Give upload files to the state dir owner so the container user can read them.
+
+    The host service runs as root; files it creates are root-only 0600 and the
+    worker containers (uid 10000) cannot open them.
+    """
+    if not CONTAINER_NAME or os.geteuid() != 0:
+        return
+    owner = ne.STATE_DIR.stat()
+    for path in paths:
+        os.chown(path, owner.st_uid, owner.st_gid)
 
 
 def start_job(label: str, fn, *, preview_owner: str | None = None) -> str:
@@ -380,32 +393,39 @@ class NotesHandler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
 
-    def receive_audio_upload(self) -> None:
+    def receive_audio_upload(self, video: bool = False) -> None:
+        noun = "영상" if video else "녹음"
+        formats = doc_ingest.VIDEO_UPLOAD_FORMATS if video else doc_ingest.AUDIO_UPLOAD_FORMATS
         def fail(status: int, message: str) -> None:
             self.close_connection = True
             return self.send_json(status, {"ok": False, "error": message})
 
         if self.headers.get_content_type() != "application/octet-stream":
-            return fail(415, "녹음 파일 업로드 형식을 확인해 주세요.")
+            return fail(415, f"{noun} 파일 업로드 형식을 확인해 주세요.")
         lengths = self.headers.get_all("Content-Length", [])
         if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,12}", lengths[0]) or self.headers.get("Transfer-Encoding"):
-            return fail(411, "녹음 파일 크기를 확인할 수 없습니다.")
+            return fail(411, f"{noun} 파일 크기를 확인할 수 없습니다.")
         remaining = int(lengths[0])
         if remaining > doc_ingest.AUDIO_UPLOAD_MAX_BYTES:
             return fail(413, "최대 256MB까지 업로드할 수 있습니다.")
         if remaining <= 0:
-            return fail(400, "빈 녹음 파일입니다.")
+            return fail(400, f"빈 {noun} 파일입니다.")
         try:
             filename = unquote(self.headers.get("X-Notes-Filename", ""), errors="strict")
             title = unquote(self.headers.get("X-Notes-Title", ""), errors="strict").strip()
+            series = unquote(self.headers.get("X-Notes-Series", ""), errors="strict").strip()[:120]
+            difficulty = self.headers.get("X-Notes-Difficulty", "standard")
+            difficulty = difficulty if difficulty in ("beginner", "standard", "deep") else "standard"
+            generate = self.headers.get("X-Notes-Generate") != "0"
         except UnicodeError:
-            return fail(400, "녹음 파일 이름을 읽지 못했습니다.")
+            return fail(400, f"{noun} 파일 이름을 읽지 못했습니다.")
         if (not 1 <= len(filename) <= 255 or len(title) > 180
                 or any(char in filename for char in "\\/") or not filename.isprintable()
-                or title and not title.isprintable() or Path(filename).suffix.lower() not in doc_ingest.AUDIO_UPLOAD_FORMATS):
-            return fail(400, "녹음 파일 이름, 제목 또는 확장자를 확인해 주세요.")
+                or title and not title.isprintable() or Path(filename).suffix.lower() not in formats
+                or series and not series.isprintable()):
+            return fail(400, f"{noun} 파일 이름, 제목 또는 확장자를 확인해 주세요.")
         if not AUDIO_UPLOAD_SLOTS.acquire(blocking=False):
-            return fail(429, "다른 녹음을 처리 중입니다. 잠시 후 다시 시도해 주세요.")
+            return fail(429, "다른 녹음이나 영상을 처리 중입니다. 잠시 후 다시 시도해 주세요.")
 
         upload_path = None
         job_started = False
@@ -429,7 +449,20 @@ class NotesHandler(BaseHTTPRequestHandler):
                         remaining -= len(block)
             finally:
                 self.connection.settimeout(original_timeout)
+            _hand_to_worker(staging, upload_path)
             worker_path = str(_container_path(upload_path))
+
+            def process_video(publish):
+                try:
+                    payload = {"filename": filename, "title": title, "series": series, "difficulty": difficulty}
+                    if not generate:
+                        payload["templates"] = ()
+                    return _call_engine(doc_ingest.ingest_video, worker_path, _on_preview=publish, **payload)
+                finally:
+                    try:
+                        upload_path.unlink(missing_ok=True)
+                    finally:
+                        AUDIO_UPLOAD_SLOTS.release()
 
             def process():
                 try:
@@ -446,13 +479,14 @@ class NotesHandler(BaseHTTPRequestHandler):
                     finally:
                         AUDIO_UPLOAD_SLOTS.release()
 
-            jid = start_job("ingest_audio", process)
+            jid = (start_job("ingest_video", process_video, preview_owner=self.tutor_owner()) if video
+                   else start_job("ingest_audio", process))
             job_started = True
             return self.send_json(202, {"ok": True, "job_id": jid})
         except TimeoutError:
-            return fail(408, "녹음 업로드 시간이 초과됐습니다.")
+            return fail(408, f"{noun} 업로드 시간이 초과됐습니다.")
         except (OSError, ValueError):
-            return fail(503, "녹음 파일을 저장하지 못했습니다. 다시 시도해 주세요.")
+            return fail(503, f"{noun} 파일을 저장하지 못했습니다. 다시 시도해 주세요.")
         finally:
             if not job_started:
                 try:
@@ -1256,6 +1290,8 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.meeting_settings("sync", meeting[1])
         if path == "/api/ingest/audio":
             return self.receive_audio_upload()
+        if path == "/api/ingest/video":
+            return self.receive_audio_upload(video=True)
         if path == "/api/settings/mcp":
             return self.mcp_settings("add")
         mcp_item = MCP_SETTINGS_ITEM_ROUTE.fullmatch(path)
@@ -1411,6 +1447,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             with tempfile.NamedTemporaryFile(dir=up_dir, suffix=f"_{safe_fn}", delete=False) as upload:
                 upload.write(raw_bytes)
                 saved_path = Path(upload.name)
+            _hand_to_worker(up_dir, saved_path)
             payload = {
                 "title": str(body.get("title") or Path(fname).stem),
                 "series": str(body.get("series") or ""),

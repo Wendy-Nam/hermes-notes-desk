@@ -1928,9 +1928,9 @@
       <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
         <span id="ingestFileName">파일 선택 또는 끌어놓기</span>
-        <small>PDF · PPTX · DOCX · MD · TXT</small>
+        <small>PDF · PPTX · DOCX · MD · TXT · 영상(MP4 · MOV · WEBM, 256MB까지 Gemini 분석)</small>
       </button>
-      <input type="file" id="fileInput" hidden accept=".pdf,.pptx,.docx,.md,.txt"/>
+      <input type="file" id="fileInput" hidden accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp"/>
     </div>
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
@@ -9053,16 +9053,21 @@ async function submitUrlIngest(options = {}) {
   await runUrlIngest(body);
 }
 
-async function runUrlIngest(body) {
-  const label = body.analyze_video ? "Gemini 영상 시청 노트 생성"
-    : (body.generate_notes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
+// Toast the server-reported stage and the elapsed time on each poll.
+function stageToast(label) {
   const started = Date.now();
-  const showStage = j => {
+  return j => {
     if (j.status !== "running") return;
     const sec = Math.round((Date.now() - started) / 1000);
     const elapsed = sec >= 60 ? `${Math.floor(sec / 60)}분 ${sec % 60}초` : `${sec}초`;
     toast(`${label} · ${j.preview_text || "시작하는 중"} · ${elapsed}`, 60000);
   };
+}
+
+async function runUrlIngest(body) {
+  const label = body.analyze_video ? "Gemini 영상 시청 노트 생성"
+    : (body.generate_notes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
+  const showStage = stageToast(label);
   try {
     const r = await reqJson("/api/ingest/url", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -9078,7 +9083,39 @@ async function runUrlIngest(body) {
   }
 }
 
+const VIDEO_FILE_RE = /\.(mp4|m4v|mov|webm|avi|mpeg|mpg|wmv|3gp)$/i;
+
+async function uploadVideo(file) {
+  if (file.size > 256 * 1024 * 1024) {
+    toast(`${file.name}: 영상은 256MB까지 분석할 수 있습니다. 해상도를 낮추거나 나눠서 올려 주세요.`, 7000);
+    return;
+  }
+  const generateNotes = document.getElementById("ingestGenerateNotes").checked;
+  const headers = {
+    "Content-Type": "application/octet-stream",
+    "X-Notes-Filename": encodeURIComponent(file.name),
+    "X-Notes-Difficulty": document.getElementById("ingestDiff").value,
+    "X-Notes-Generate": generateNotes ? "1" : "0",
+  };
+  const title = document.getElementById("ingestTitle").value.trim();
+  const series = document.getElementById("ingestSeries").value.trim();
+  if (title) headers["X-Notes-Title"] = encodeURIComponent(title);
+  if (series) headers["X-Notes-Series"] = encodeURIComponent(series);
+  closeIngestModal();
+  const label = "영상 파일 Gemini 분석";
+  toast(`${file.name} 업로드 중...`, 600000);
+  try {
+    const r = await reqJson("/api/ingest/video", {method: "POST", headers, body: file});
+    const res = await pollJob(r.job_id, label, reqJson, null, stageToast(label));
+    await switchNav("study", res?.item_id);
+    if (res?.warning) toast(res.warning, 7000);
+  } catch (e) {
+    toast(`영상 분석 실패. ${e.message}`, 8000);
+  }
+}
+
 async function uploadFile(file) {
+  if (VIDEO_FILE_RE.test(file.name)) return uploadVideo(file);
   const generateNotes = document.getElementById("ingestGenerateNotes").checked;
   // Base64 in JSON grows ~4/3; the server accepts 40 MiB request bodies.
   if (file.size > 28 * 1024 * 1024) {
