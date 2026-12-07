@@ -2085,7 +2085,7 @@ async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onP
     if (j.status === "error") throw new Error(j.error || `${label} 실패`);
   }
   // ponytail: the server job keeps running; SSE progress would replace this message.
-  throw new Error(`${label}이(가) 아직 서버에서 진행 중입니다. 끝나면 목록에 나타나니 다시 요청하지 마세요.`);
+  throw Object.assign(new Error(`${label}이(가) 아직 서버에서 진행 중입니다. 끝나면 목록에 나타나니 다시 요청하지 마세요.`), { stillRunning: true });
 }
 
 function toggleToolsMenu(e) {
@@ -9050,17 +9050,31 @@ async function submitUrlIngest(options = {}) {
     generate_notes: generateNotes,
   };
   if (analyzeVideo) body.analyze_video = true;
+  await runUrlIngest(body);
+}
+
+async function runUrlIngest(body) {
+  const label = body.analyze_video ? "Gemini 영상 시청 노트 생성"
+    : (body.generate_notes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
+  const started = Date.now();
+  const showStage = j => {
+    if (j.status !== "running") return;
+    const sec = Math.round((Date.now() - started) / 1000);
+    const elapsed = sec >= 60 ? `${Math.floor(sec / 60)}분 ${sec % 60}초` : `${sec}초`;
+    toast(`${label} · ${j.preview_text || "시작하는 중"} · ${elapsed}`, 60000);
+  };
   try {
     const r = await reqJson("/api/ingest/url", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const label = analyzeVideo ? "Gemini 영상 시청 노트 생성" : (generateNotes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
-    const res = await pollJob(r.job_id, label);
+    const res = await pollJob(r.job_id, label, reqJson, null, showStage);
     await switchNav("study", res?.item_id);
     if (res?.warning) toast(res.warning, 7000);
   } catch (e) {
-    toast(`URL 가져오기 실패. ${e.message}`, 6000);
+    // A poll timeout means the job is still running; retrying would start a duplicate.
+    const retry = e.stillRunning ? null : { label: "다시 시도", onClick: () => runUrlIngest(body) };
+    toast(`URL 가져오기 실패. ${e.message}`, 15000, retry);
   }
 }
 

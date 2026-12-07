@@ -33,6 +33,20 @@ class YouTubeIngestTest(unittest.TestCase):
         self.assertEqual((title, body, meta["method"]), ("영상", "시청 노트", "gemini_video"))
         gemini.assert_called_once_with(self.canonical, "fixture-key", duration_seconds=0)
 
+    def test_ingest_reports_stages_to_the_job(self):
+        stages = []
+        with (
+            patch.object(ingest, "_youtube_command", return_value=None),
+            patch.object(ingest.ne, "ensure_dirs"),
+            patch.object(ingest, "_existing_youtube_item", return_value=None),
+            patch.object(ingest, "_apify_transcript", return_value=""),
+            patch.object(ingest.ne, "runtime_config", return_value={"GEMINI_API_KEY": "fixture-key"}),
+            patch.object(ingest, "_gemini_youtube", return_value=("영상", "시청 노트", "gemini-3.5-flash")),
+            patch.object(ingest, "_finalize_study_item", side_effect=lambda **kw: {"ok": True}),
+        ):
+            ingest.ingest_url(self.video, templates=("video_summary",), _on_preview=stages.append)
+        self.assertEqual(stages, ["Apify로 자막 받는 중", "Gemini가 영상을 보는 중 (보통 1~3분)"])
+
     def test_short_exact_captions_are_used_without_any_model(self):
         def run(args, **kwargs):
             self.assertEqual(args[-2:], ["--", self.canonical])

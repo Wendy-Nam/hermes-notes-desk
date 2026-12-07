@@ -1392,7 +1392,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                 if not isinstance(body.get("analyze_video"), bool):
                     return self.send_json(400, {"ok": False, "error": "analyze_video must be a boolean"})
                 payload["analyze_video"] = body["analyze_video"]
-            jid = start_job("ingest_url", lambda: _call_engine(doc_ingest.ingest_url, **payload))
+            jid = start_job("ingest_url", lambda publish: _call_engine(
+                doc_ingest.ingest_url, _on_preview=publish, **payload), preview_owner=self.tutor_owner())
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/ingest/upload":

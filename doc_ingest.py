@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import contextvars
 import hashlib
 import html as _html
 import http.client
@@ -176,6 +177,16 @@ def _fetch_public(url: str, *, max_bytes: int, hosts: set[str] | None = None, ti
                     raw.extend(chunk)
                 raise ValueError("가져올 자료가 제한된 크기를 초과합니다.")
     raise ValueError("가져오기 주소의 리디렉션이 너무 많습니다.")
+
+
+# Stage text for the running ingest job; each job thread gets its own value.
+_progress: contextvars.ContextVar = contextvars.ContextVar("ingest_progress", default=None)
+
+
+def _step(message: str) -> None:
+    report = _progress.get()
+    if report:
+        report(message)
 
 
 def _youtube_watch(url: str) -> str:
@@ -612,6 +623,7 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
     watch_url = _youtube_watch(url)
     command = _youtube_command()
     if not command:
+        _step("Apify로 자막 받는 중")
         captions = _apify_transcript(watch_url, ne.runtime_config().get("APIFY_API_TOKEN", "").strip())
         if captions:
             return _youtube_oembed_title(watch_url) or "YouTube 영상", captions, {"source_type": "youtube", "method": "apify_subtitles"}
@@ -620,6 +632,7 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
         key = ne.runtime_config().get("GEMINI_API_KEY", "").strip()
         if not key:
             raise ValueError("서버에 yt-dlp를 설치해 자막을 가져오거나, Gemini API 키를 설정해 공개 영상을 분석해 주세요.")
+        _step("Gemini가 영상을 보는 중 (보통 1~3분)")
         title, notes, model = _gemini_youtube(watch_url, key)
         return title, notes, {"source_type": "youtube", "method": "gemini_video", "model": model}
     env = {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "SYSTEMROOT")
@@ -632,6 +645,7 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
             "--proxy", proxy,
         ]
         title, dur_s, dur_str, can_download_audio = "", 0, "", False
+        _step("영상 정보·자막 확인 중")
         try:
             meta = subprocess.run(
                 [*args, "--dump-single-json", "--no-warnings", "--skip-download", "--", watch_url],
@@ -659,12 +673,14 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
             pass
 
         config = ne.runtime_config()
+        _step("Apify로 자막 받는 중")
         captions = _apify_transcript(watch_url, config.get("APIFY_API_TOKEN", "").strip())
         if captions:
             return (title or _youtube_oembed_title(watch_url) or "YouTube 영상"), captions, {
                 "source_type": "youtube", "duration": dur_str, "method": "apify_subtitles"}
         if not transcribe_audio:
             raise ValueError("가져올 공개 자막이 없습니다. ‘Gemini 시청 노트’ 버튼을 누르거나 AI 요약 생성을 선택해 주세요.")
+        _step("Gemini가 영상을 보는 중 (보통 1~3분)")
         try:
             analyzed_title, notes, model = _gemini_youtube(watch_url, config.get("GEMINI_API_KEY", "").strip(), duration_seconds=dur_s)
             return title or analyzed_title, notes, {"source_type": "youtube", "duration": dur_str, "method": "gemini_video", "model": model}
@@ -672,6 +688,7 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
             if not can_download_audio or not config.get("GROQ_API_KEY", "").strip():
                 raise
             try:
+                _step("영상 음성을 받아 전사하는 중")
                 audio = _youtube_audio(directory, args, watch_url, env)
                 from scripts.plaud_sync import transcribe_file
                 transcript, _segments = transcribe_file(str(audio))
@@ -1019,7 +1036,9 @@ def ingest_url(
     difficulty: str = "standard",
     templates: tuple[str, ...] | None = None,
     analyze_video: bool | None = None,
+    _on_preview=None,
 ) -> dict[str, Any]:
+    _progress.set(_on_preview)
     u = url.strip(" ")
     parsed, host, _ = _parse_public_url(u)
     ne.ensure_dirs()
@@ -1044,14 +1063,17 @@ def ingest_url(
         if analyze_video is True:
             watch_url = _youtube_watch(u)
             key = ne.runtime_config().get("GEMINI_API_KEY", "").strip()
+            _step("Gemini가 영상을 보는 중 (보통 1~3분)")
             detected_title, raw_text, model = _gemini_youtube(watch_url, key)
             extra = {"source_type": "youtube", "method": "gemini_video", "model": model}
         else:
             use_video_analysis = bool(selected_templates) if analyze_video is None else analyze_video
             detected_title, raw_text, extra = extract_youtube(u, transcribe_audio=use_video_analysis)
     elif host in _GITHUB_HOMES and _github_repo(parsed):
+        _step("저장소 내용 가져오는 중")
         detected_title, raw_text, extra = extract_github(u)
     else:
+        _step("웹 문서 가져오는 중")
         detected_title, raw_text, extra = extract_web_article(u)
 
     return _finalize_study_item(
@@ -1150,6 +1172,8 @@ def _finalize_study_item(
         pending.extend(templates)
         warning = "영상 자료를 저장했습니다. 교재를 만들려면 설정에서 일반 모델 API를 연결해 주세요."
     elif len(templates) > 1:
+        _step(f"AI 노트 {len(templates)}개 만드는 중")
+
         def _gen(tpl_key: str):
             return ne.generate_view(item_id, tpl_key, difficulty=difficulty)
 
@@ -1165,6 +1189,8 @@ def _finalize_study_item(
                     pending.append(tpl_key)
                     warning = "영상 자료를 저장했습니다. 만들지 못한 교재는 일반 모델 연결을 확인한 뒤 다시 생성해 주세요."
     else:
+        if templates:
+            _step("AI 노트 만드는 중")
         for tpl_key in templates:
             try:
                 res = ne.generate_view(item_id, tpl_key, difficulty=difficulty)
