@@ -68,7 +68,9 @@ _VIDEO_ID = re.compile(r"[a-zA-Z0-9_-]{11}\Z")
 _YOUTUBE_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash")
 _YOUTUBE_HQ_MODELS = ("gemini-3.5-flash", "gemini-2.5-flash")
 _YOUTUBE_MODEL_TIMEOUTS = (30, 46, 32)
-_YOUTUBE_LONG_MODEL_TIMEOUTS = (46, 62, 40)
+_YOUTUBE_LONG_MODEL_TIMEOUTS = (120, 120, 90)  # 330s, inside the 600s engine call limit
+# Uploaded files have no known duration and may be hour-long lectures; the job allows 7200s.
+_VIDEO_FILE_MODEL_TIMEOUTS = (240, 240, 180)
 _YOUTUBE_TIMESTAMP = re.compile(r"(?:(\d{1,3}):)?(\d{1,3}):([0-5]\d)\Z")
 _DOMAIN_TRANSITION = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
 _AMBIGUOUS_URL = re.compile(r"[\s\\\x00-\x1f\x7f]|%(?![0-9a-fA-F]{2})")
@@ -545,7 +547,8 @@ def _gemini_youtube(watch_url: str, key: str, *, duration_seconds: int = 0, high
         "generationConfig": gen_cfg,
     }).encode("utf-8")
     models = _YOUTUBE_HQ_MODELS if high_quality else _YOUTUBE_MODELS
-    budgets = _YOUTUBE_LONG_MODEL_TIMEOUTS if (high_quality or duration_seconds >= 900) else _YOUTUBE_MODEL_TIMEOUTS
+    budgets = (_VIDEO_FILE_MODEL_TIMEOUTS if file_uri else
+               _YOUTUBE_LONG_MODEL_TIMEOUTS if (high_quality or duration_seconds >= 900) else _YOUTUBE_MODEL_TIMEOUTS)
     deadline = time.monotonic() + sum(budgets)
     error = "Gemini에서 영상 시청 노트를 받지 못했습니다. 잠시 후 다시 시도해 주세요."
     for model, budget in zip(models, budgets):

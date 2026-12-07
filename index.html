@@ -2068,10 +2068,12 @@ async function reqJson(url, opts = {}) {
   return data;
 }
 
-async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null) {
+// maxWaitMs should cover the server-side timeout of the job, so the page waits until it ends.
+async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null, maxWaitMs = 6 * 60 * 1000) {
   toast(`${label} 진행 중...`, 60000);
-  for (let i = 0; i < 240; i++) {
-    const delay = i < 10 ? 500 : i < 30 ? 900 : 1500;
+  const started = Date.now();
+  for (let i = 0; Date.now() - started < maxWaitMs; i++) {
+    const delay = i < 10 ? 500 : i < 30 ? 900 : i < 230 ? 1500 : 3000;
     await new Promise(r => setTimeout(r, delay));
     const data = await readJob(`/api/jobs/${jobId}`);
     const j = data.job;
@@ -9073,7 +9075,7 @@ async function runUrlIngest(body) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const res = await pollJob(r.job_id, label, reqJson, null, showStage);
+    const res = await pollJob(r.job_id, label, reqJson, null, showStage, 11 * 60 * 1000);
     await switchNav("study", res?.item_id);
     if (res?.warning) toast(res.warning, 7000);
   } catch (e) {
@@ -9106,7 +9108,7 @@ async function uploadVideo(file) {
   toast(`${file.name} 업로드 중...`, 600000);
   try {
     const r = await reqJson("/api/ingest/video", {method: "POST", headers, body: file});
-    const res = await pollJob(r.job_id, label, reqJson, null, stageToast(label));
+    const res = await pollJob(r.job_id, label, reqJson, null, stageToast(label), 121 * 60 * 1000);
     await switchNav("study", res?.item_id);
     if (res?.warning) toast(res.warning, 7000);
   } catch (e) {
