@@ -310,3 +310,39 @@ class RagSearchTest(TestCase):
         ):
             hits = engine.rag_search(query)
             self.assertEqual([hit["item_id"] for hit in hits], ["harm_one", "harm_two"])
+
+
+    def test_scope_excludes_interviews_and_prefers_lessons(self):
+        self.add_source("iv", "PM 면접", "협업 장점 협업 장점 협업 장점", kind="transcript", category="memo")
+        self.add_source("meet", "주간 회의", "협업 장점 이야기", kind="transcript", category="meeting")
+        self.add_source("lesson", "토요반 수업", "협업 장점", kind="transcript", category="tutoring_out")
+        with patch("notes_jev.rerank_passages", side_effect=lambda q, hits, limit: hits[:limit]):
+            base = [h["item_id"] for h in engine.rag_search("협업 장점")]
+            scoped = [h["item_id"] for h in engine.rag_search(
+                "협업 장점", scope={"exclude": {"면접"}, "prefer": {"tutoring_out"}})]
+        self.assertIn("iv", base)
+        self.assertNotIn("iv", scoped)
+        self.assertEqual(scoped[0], "lesson")
+
+class RagScopeTest(TestCase):
+    def test_constraint_only_followups_inherit_topic_and_accumulate_filters(self):
+        history = [
+            {"role": "user", "content": "너가 생각하는 코치의 코칭 장점은 뭐야? 관련된 기록들만 쭉 찾아와서 분석해봐"},
+            {"role": "assistant", "content": "답변"},
+            {"role": "user", "content": "음? 전반적으로 여러 노트를 다 봐줘. 특히 수업."},
+            {"role": "assistant", "content": "답변"},
+        ]
+        query, scope = engine._rag_scope("면접 말구!", history)
+        self.assertNotIn("면접", query)
+        self.assertIn("장점", query)
+        self.assertEqual(scope["exclude"], {"면접"})
+        self.assertEqual(scope["prefer"], {"tutoring_out", "lecture"})
+
+    def test_substantive_question_does_not_inherit_and_only_filter(self):
+        query, scope = engine._rag_scope("파이프라인 리뷰 방법을 수업만 보고 알려줘",
+                                         [{"role": "user", "content": "면접 말고"}])
+        self.assertEqual(scope, {"only": {"tutoring_out", "lecture"}})
+        self.assertIn("파이프라인", query)
+        self.assertEqual(engine._rag_scope("조금만 더 자세히 파이프라인 리뷰 설명")[1], {})
+        self.assertEqual(engine._rag_scope("이거 말고 다른 예시 있어?")[1], {})
+

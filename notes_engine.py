@@ -5385,6 +5385,26 @@ def _cosine_blob_pre_normed(q_normed: array.array, blob: bytes) -> float:
     return float(sum(a * b for a, b in zip(q_normed, b_arr)))
 
 
+def _top_vector_rows(rows, q_normed: array.array, tags, k: int) -> list[tuple[float, Any]]:
+    """Top-k (cosine, row) among rows whose model/dim match the query vector."""
+    from heapq import nlargest
+
+    dim = len(q_normed)
+    rows = [row for row in rows if row["embed_model"] in tags and row["dim"] == dim and len(row["embedding"]) == dim * 4]
+    try:
+        import numpy as np
+    except ImportError:
+        # ponytail: pure-Python fallback is ~1.5s per 5k chunks x 1024 dims; numpy path is ~20ms.
+        return nlargest(k, ((_cosine_blob_pre_normed(q_normed, row["embedding"]), row) for row in rows),
+                        key=lambda hit: hit[0])
+    if not rows:
+        return []
+    matrix = np.frombuffer(b"".join(row["embedding"] for row in rows), dtype="<f4").reshape(len(rows), dim)
+    sims = matrix @ np.asarray(q_normed, dtype=np.float32)
+    top = np.argsort(-sims, kind="stable")[:k]
+    return [(float(sims[i]), rows[i]) for i in top]
+
+
 def _embedding_provider(settings: dict[str, str]) -> str:
     pref = (settings.get("NOTES_DESK_EMBED_PROVIDER") or "auto").strip().lower()
     if pref == "openai":
@@ -6336,14 +6356,16 @@ def rag_search(
     kind: str = "",
     category: str = "",
     item_ids: list[str] | None = None,
+    scope: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    from heapq import nlargest
     from notes_jev import rerank_evidence, rerank_passages
 
     q = (query or "").strip()
     if not q or top_k < 1:
         return []
     top_k = min(top_k, 30)
+    scope = scope or {}
+    prefer = set(scope.get("prefer") or ())
 
     conn = get_db()
     try:
@@ -6355,6 +6377,19 @@ def rag_search(
         if category:
             clauses.append("i.category = ?")
             params.append(category)
+        if only := sorted(scope.get("only") or ()):
+            clauses.append(f"i.category IN ({','.join('?' for _ in only)})")
+            params.extend(only)
+        for term in scope.get("exclude") or ():
+            cats, view = _SCOPE_TOPICS.get(term, ((), ""))
+            clauses.append("i.title NOT LIKE ?")
+            params.append(f"%{term}%")
+            if cats:
+                clauses.append(f"i.category NOT IN ({','.join('?' for _ in cats)})")
+                params.extend(cats)
+            if view:
+                clauses.append("COALESCE(i.views_json, '') NOT LIKE ?")
+                params.append(f'%"{view}"%')
         if item_ids:
             ph = ",".join("?" for _ in item_ids)
             clauses.append(f"i.id IN ({ph})")
@@ -6458,9 +6493,7 @@ def rag_search(
                 """,
                 tuple(params),
             )
-            vec_ranked = nlargest(80, ((_cosine_blob_pre_normed(q_arr, row["embedding"]), row)
-                                        for row in crows if row["embed_model"] in query_tags
-                                        and row["dim"] == len(q_arr)), key=lambda hit: hit[0])
+            vec_ranked = _top_vector_rows(crows, q_arr, query_tags, 80)
 
             high_dim = len(q_arr) >= 16
             top_sim = vec_ranked[0][0] if vec_ranked else 0.0
@@ -6565,6 +6598,9 @@ def rag_search(
                     continue
             ranked.append((score, fts_hit))
 
+        if prefer:
+            # ponytail: flat multiplier; RRF gaps are tiny so 1.35x ~= jumping ~20 ranks.
+            ranked = [(score * 1.35 if hit["category"] in prefer else score, hit) for score, hit in ranked]
         results: list[dict[str, Any]] = []
         per_item_counts: dict[str, int] = {}
         seen_prefixes: set[tuple[str, str]] = set()
@@ -6614,6 +6650,81 @@ def _rag_passage_citation(hit: dict, num: int, passage: str) -> dict:
     }
 
 
+# Topic word -> (categories, view key). Used for "X 말고", "X만", "특히 X" in tutor follow-ups.
+_SCOPE_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
+    "면접": ((), "interview"),
+    "수업": (("tutoring_out", "lecture"), ""), "강의": (("lecture",), ""), "과외": (("tutoring_out",), ""),
+    "코칭": (("coaching_in", "tutoring_out"), ""), "멘토링": (("coaching_in",), ""),
+    "미팅": (("meeting",), ""), "회의": (("meeting",), ""),
+    "영업": (("sales",), ""), "세일즈": (("sales",), ""), "메모": (("memo",), ""),
+}
+_SCOPE_WORD = r"([가-힣A-Za-z]{2,}?)(?:은|는|이|가|을|를|도)?"
+_SCOPE_EXCLUDE_RE = re.compile(_SCOPE_WORD + r"\s*(?:말고|말구|말곤|빼고|빼줘|빼(?=$|[\s.,!?！？~])|제외(?:하고|해줘)?|아니고|아니라)")
+_SCOPE_ONLY_RE = re.compile(r"([가-힣A-Za-z]{2,}?)만(?=$|[\s.,!?！？~])")
+_SCOPE_PREFER_RE = re.compile(r"특히\s*" + _SCOPE_WORD + r"|" + _SCOPE_WORD + r"\s*(?:위주|중심|우선|중점)")
+_SCOPE_DEICTIC = frozenset({"이거", "그거", "저거", "이것", "그것", "저것", "이건", "그건", "이런", "그런", "그냥"})
+_SCOPE_FILLER = frozenset({
+    "음", "근데", "그럼", "전반적으로", "여러", "노트", "노트를", "다", "봐줘", "봐", "찾아와서", "쭉", "특히",
+    "관련된", "기록들만", "기록", "기록들", "그리고", "아니", "말고", "말구",
+})
+
+
+def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, dict[str, Any]]:
+    """Rewrite a tutor turn into (search query, scope) using recent user turns.
+
+    Constraint-only follow-ups ("면접 말구!", "특히 수업") inherit the last substantive question,
+    and constraints from the turns in between accumulate.
+    """
+    # ponytail: regex rules, no LLM rewrite call (keeps TTFT flat). Upgrade to an LLM rewriter if phrasing drifts.
+    scope: dict[str, set[str]] = {"exclude": set(), "only": set(), "prefer": set()}
+
+    def parse(text: str) -> str:
+        for match in _SCOPE_EXCLUDE_RE.finditer(text):
+            if match[1] not in _SCOPE_DEICTIC:
+                scope["exclude"].add(match[1])
+        for match in _SCOPE_ONLY_RE.finditer(text):
+            if match[1] in _SCOPE_TOPICS:
+                scope["only"].update(_SCOPE_TOPICS[match[1]][0])
+        for match in _SCOPE_PREFER_RE.finditer(text):
+            word = match[1] or match[2]
+            if word in _SCOPE_TOPICS:
+                scope["prefer"].update(_SCOPE_TOPICS[word][0])
+        residual = _SCOPE_PREFER_RE.sub(" ", _SCOPE_ONLY_RE.sub(
+            lambda m: " " if m[1] in _SCOPE_TOPICS else m[0], _SCOPE_EXCLUDE_RE.sub(" ", text)))
+        return " ".join(tok for tok in residual.split() if tok.strip("?？!！.,~") not in _SCOPE_FILLER | {""})
+
+    follow_cue = re.compile(r"\s*(?:그\s*(?:럼|때|중|것)|이\s*중|앞서|위에서|두\s*번째|첫\s*번째|왜[?？\s]*$|what about|why[?\s]*$)", re.I)
+    turns = [question] + [entry["content"] for entry in reversed(history if isinstance(history, list) else [])
+                          if isinstance(entry, dict) and entry.get("role") == "user" and isinstance(entry.get("content"), str)][:4]
+    parts: list[str] = []
+    for idx, text in enumerate(turns):
+        residual = parse(text)
+        if residual.strip():
+            parts.append(residual)
+        stems = _rag_query_terms(residual)[1]
+        if idx == 0 and follow_cue.match(text):
+            continue
+        if len(stems) >= 2:
+            break
+    query = " ".join(parts) or question
+    for term in scope["exclude"]:
+        query = query.replace(term, " ")
+    scope["only"] -= {c for term in scope["exclude"] for c in _SCOPE_TOPICS.get(term, ((), ""))[0]}
+    return re.sub(r"\s+", " ", query).strip()[:600] or question, {k: v for k, v in scope.items() if v}
+
+
+def _scope_note(scope: dict[str, Any]) -> str:
+    names = {"lecture": "강의", "tutoring_out": "수업", "coaching_in": "코칭", "meeting": "회의", "sales": "영업", "memo": "메모"}
+    parts = []
+    if scope.get("exclude"):
+        parts.append("제외: " + ", ".join(sorted(scope["exclude"])))
+    if scope.get("only"):
+        parts.append("한정: " + ", ".join(names.get(c, c) for c in sorted(scope["only"])))
+    if scope.get("prefer"):
+        parts.append("우선: " + ", ".join(names.get(c, c) for c in sorted(scope["prefer"])))
+    return " / ".join(parts)
+
+
 def rag_ask(
     question: str,
     *,
@@ -6628,11 +6739,8 @@ def rag_ask(
     q = (question or "").strip()
     if not q:
         raise ValueError("질문을 입력하세요.")
-    previous = next((entry.get("content") for entry in reversed(history if isinstance(history, list) else []) if isinstance(entry, dict)
-                     and entry.get("role") == "user" and isinstance(entry.get("content"), str)), None)
-    follows_up = bool(re.match(r"\s*(?:그\s*(?:럼|때|중|것)|이\s*중|앞서|위에서|두\s*번째|첫\s*번째|왜[?？\s]*$|what about|why[?\s]*$)", q, re.I))
-    search_query = f"{q}\n{previous[:400]}" if previous and follows_up else q
-    hits = rag_search(search_query, top_k=top_k, kind=kind, category=category, item_ids=item_ids)
+    search_query, scope = _rag_scope(q, history)
+    hits = rag_search(search_query, top_k=top_k, kind=kind, category=category, item_ids=item_ids, scope=scope)
     person_evidence = _person_evidence_query(search_query)
     if not hits and (hermes is None or person_evidence):
         return {
@@ -6660,17 +6768,23 @@ def rag_ask(
         )
 
     sys_msg = (
-        "반드시 아래 검색된 노트 발췌([1]~[N])만 근거로 삼아 질문에 정확하고 읽기 쉽게 답하라.\n"
+        "반드시 아래 검색된 노트 발췌([1]~[N])만 근거로 삼아 질문에 정확하고 자연스럽게 답하라.\n"
         "규칙:\n"
-        "1. 첫 줄부터 바로 핵심 답변(요약 또는 결론 불릿)으로 시작하고 말투는 튜터 프로필을 따른다.\n"
-        "2. 핵심 주장과 수치에는 이를 뒷받침하는 발췌의 실제 번호만 [숫자]로 붙이라.\n"
-        "3. 상충되거나 시간 흐름이 있는 내용은 날짜(`YYYY-MM-DD`)를 밝혀 변화 과정을 정리하라.\n"
-        "4. 발췌에 없는 내용은 추측하지 말고 '현재 노트에서 확인되지 않음'이라고 명시하라.\n"
-        "5. 마크다운 불릿(**키워드**: 설명)과 요약 표를 활용해 스캔하기 좋게 작성하라."
+        "1. 첫 문장부터 질문에 대한 답을 말하고 말투는 튜터 프로필을 따른다. 대화하듯 쓴다.\n"
+        "2. 형식은 질문 의도에 맞춘다. 짧은 질문·되묻기는 2~5문장, 분석·장단점 요청은 근거별 소제목이나 불릿, "
+        "표는 여러 항목을 여러 기준으로 비교해 달라고 할 때만 쓴다. 매 답변을 같은 틀(요약+표+실무 팁)로 반복하지 않고, "
+        "요청받지 않은 '실무 적용'·'💡' 꼭지는 붙이지 않는다.\n"
+        "3. 핵심 주장과 수치에는 이를 뒷받침하는 발췌의 실제 번호만 [숫자]로 붙이라.\n"
+        "4. 실제 수업·코칭·회의·실무 장면의 구체적 발언과 사례를 자기소개·면접 답변보다 우선 근거로 쓴다. "
+        "발췌가 질문의 범위(제외·우선 조건)와 맞지 않으면 쓰지 않는다.\n"
+        "5. 시간 흐름이 있거나 상충되는 내용은 날짜(`YYYY-MM-DD`)를 밝힌다.\n"
+        "6. 발췌에 없는 내용은 추측하지 말고 '현재 노트에서 확인되지 않음'이라고 말한다.\n"
+        "7. 이전 답변과 같은 내용을 되풀이하지 말고, 후속 질문이면 새 조건에 맞는 새 근거로 답을 갱신한다."
     )
     sys_msg += "\n감정·평가 질문에서는 당사자의 직접 표현, 다른 사람이 전한 내용, 정황상 가능한 해석을 각각 구분한다. 이름만 나온 발언이나 다른 사람의 감정을 당사자의 것으로 판단하지 않는다."
     selected = f"\n<selected_passage>\n{quote[:3000]}\n</selected_passage>" if quote.strip() else ""
-    user_msg = f"질문: {q}{selected}\n\n<retrieved_passages>\n" + "\n\n---\n\n".join(ctx_blocks) + "\n</retrieved_passages>"
+    scope_line = f"\n검색 범위 조건: {note}" if (note := _scope_note(scope)) else ""
+    user_msg = f"질문: {q}{scope_line}{selected}\n\n<retrieved_passages>\n" + "\n\n---\n\n".join(ctx_blocks) + "\n</retrieved_passages>"
     if history:
         sys_msg += "\n이전 대화는 질문의 맥락으로 사용하고, 번호를 붙이는 근거는 이번 질문에서 검색된 발췌만 사용한다."
     if hermes is None:
@@ -6679,7 +6793,7 @@ def rag_ask(
              *_tutor_history_messages(history), {"role": "user", "content": user_msg}],
             tier="detail",
             max_tokens=3000,
-            temperature=0.2,
+            temperature=0.35,
         )
     else:
         instructions = (
@@ -6689,6 +6803,7 @@ def rag_ask(
             "노트에 관한 질문에 자료가 없으면 그렇게 말한다. 관련 근거가 없는 경우에는 번호를 만들지 않는다."
             "감정은 당사자가 직접 표현한 내용과 정황상의 해석을 구분한다. 이름만 언급된 발언을 감정의 근거로 쓰지 않는다."
         )
+        instructions += " 수업·코칭·실무 장면의 구체적 근거를 자기소개·면접 답변보다 우선하고, 매번 같은 답변 틀을 반복하지 않는다." + scope_line
         reference = "\n\n---\n\n".join(ctx_blocks) or "이번 질문과 관련된 노트 근거를 찾지 못했습니다."
         if quote.strip():
             reference += f"\n\n[드래그 선택한 원문]\n{quote[:3000]}"

@@ -1563,6 +1563,14 @@ class NotesHandler(BaseHTTPRequestHandler):
         return self.send_json(404, {"ok": False, "error": "Not found"})
 
 
+
+class _QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # Browsers abort job polls and media range reads mid-response; that is not a server fault.
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
+
 def main() -> int:
     try:
         _call_engine(ne.sync_index)
@@ -1570,7 +1578,7 @@ def main() -> int:
         if CONTAINER_NAME and not ne.DB_PATH.is_file():
             raise SystemExit(f"Could not initialize notes index with the container engine: {e}") from e
         sys.stderr.write(f"initial sync_index warn: {e}\n")
-    srv = ThreadingHTTPServer((HOST, PORT), NotesHandler)
+    srv = _QuietServer((HOST, PORT), NotesHandler)
     mode = "docker" if CONTAINER_NAME else "local"
     sys.stderr.write(f"notes-desk listening on http://{HOST}:{PORT}{BASE_PATH or '/'} (engine={mode}, data={DATA_DIR})\n")
     if not CONTAINER_NAME:
