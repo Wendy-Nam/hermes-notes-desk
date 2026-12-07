@@ -437,11 +437,14 @@ def load_glossary() -> dict[str, Any]:
         local_glossary = _local_glossary()
     except (ValueError, OSError, yaml.YAMLError):
         local_glossary = {}
-    for fname, bucket, cbucket in (
-        ("glossary.example.yaml", base, base_corr),
+    include_example = local_glossary.get("include_example_glossary", True) is not False
+    sources = (
+        (("glossary.example.yaml", base, base_corr),) if include_example else ()
+    ) + (
         ("glossary.local.yaml", local, local_corr),
         ("glossary.yaml", local, local_corr),
-    ):
+    )
+    for fname, bucket, cbucket in sources:
         p = (APP_DIR if fname.endswith(".example.yaml") else private_config_dir()) / fname
         if p.is_file() or fname == "glossary.local.yaml":
             try:
@@ -479,6 +482,7 @@ def load_glossary() -> dict[str, Any]:
         "local_corrections": local_corr,
         "learned_corrections": learned_corr,
         "settings": settings,
+        "include_example_glossary": include_example,
         "learned": {
             "updated_at": learned.get("updated_at") or "",
             "learned_item_count": len(learned.get("learned_item_ids") or []),
@@ -502,6 +506,14 @@ def save_local_glossary(terms: list[str] | None, corrections: dict[str, str] | N
             }
         _write_local_glossary(data)
         return {"terms": data.get("terms") or [], "corrections": data.get("corrections") or {}}
+
+
+def set_glossary_options(*, include_example_glossary: bool) -> dict[str, Any]:
+    with _glossary_write_lock():
+        data = _local_glossary()
+        data["include_example_glossary"] = bool(include_example_glossary)
+        _write_local_glossary(data)
+        return {"include_example_glossary": bool(include_example_glossary), "glossary": load_glossary()}
 
 
 def _merge_glossary_fields(section: str, target: dict, source: dict, names: list[str], cleaned: dict) -> dict:
@@ -547,6 +559,126 @@ def _base_glossary_keys(section: str) -> set[str]:
     return {_glossary_key("corrections", str(k).strip()) for k in corr if str(k).strip()} if isinstance(corr, dict) else set()
 
 
+def _purge_glossary_rows(
+    section: str,
+    targets: list[dict[str, Any]],
+    data: dict[str, Any],
+    entries: dict[str, Any],
+    learned: dict[str, Any],
+    base_keys: set[str],
+) -> bool:
+    key_field = GLOSSARY_FIELDS[section][0]
+    learned_dirty = False
+    for row in targets:
+        tkey = row["key"]
+        cand_keys = {k for k in (
+            tkey,
+            _glossary_key(section, str(row.get(key_field) or "")),
+            _glossary_key(section, str(((entries.get(tkey) or {}).get("fallback") or {}).get(key_field) or "")),
+        ) if k}
+        if section == "corrections":
+            for k in [k for k in learned["corrections"] if k == tkey or _glossary_key("corrections", k) in cand_keys]:
+                del learned["corrections"][k]
+                learned_dirty = True
+        else:
+            before = learned[section]
+            filtered = [item for item in before if _glossary_key(section, str(item.get(key_field) or "")) not in cand_keys]
+            if len(filtered) != len(before):
+                learned[section] = filtered
+                learned_dirty = True
+        if section == "terms" and isinstance(data.get("terms"), list):
+            data["terms"] = [t for t in data["terms"] if _glossary_key("terms", str(t)) not in cand_keys]
+        elif section == "corrections" and isinstance(data.get("corrections"), dict):
+            for k in [k for k in data["corrections"] if k == tkey or _glossary_key("corrections", k) in cand_keys]:
+                del data["corrections"][k]
+        if tkey in base_keys:
+            entries[tkey] = {"hidden": True, "purged": True}
+        else:
+            entries.pop(tkey, None)
+        for ek, ev in list(entries.items()):
+            if isinstance(ev, dict) and ev.get("merged_into") == tkey:
+                if ek in base_keys:
+                    entries[ek] = {"hidden": True, "purged": True}
+                else:
+                    entries.pop(ek, None)
+    return learned_dirty
+
+
+def bulk_glossary_action(section: str, keys: list[str], action: str) -> dict[str, Any]:
+    fields = GLOSSARY_FIELDS.get(section)
+    if not fields or action not in ("delete", "restore", "purge"):
+        raise ValueError("사전 일괄 작업 항목을 확인하세요.")
+    if not isinstance(keys, list):
+        raise ValueError("선택한 항목 목록 형식을 확인하세요.")
+    dedup_keys = list(dict.fromkeys(k.strip() for k in keys if isinstance(k, str) and k.strip()))[:500]
+    if not dedup_keys:
+        raise ValueError("선택한 항목이 없습니다.")
+
+    key_field = fields[0]
+    with _glossary_write_lock():
+        data = _local_glossary()
+        overlay = data.setdefault("settings_entries", {})
+        if not isinstance(overlay, dict) or not isinstance(overlay.setdefault(section, {}), dict):
+            raise ValueError("개인 사전 파일의 형식을 확인하세요.")
+        entries = overlay[section]
+        existing = {row["key"]: row for row in load_glossary()["settings"][section]}
+        targets = [existing[k] for k in dedup_keys if k in existing]
+        if not targets:
+            return {"count": 0, "glossary": load_glossary()}
+
+        if action == "purge":
+            learned = load_learned_glossary()
+            base_keys = _base_glossary_keys(section)
+            if _purge_glossary_rows(section, targets, data, entries, learned, base_keys):
+                save_learned_glossary(learned)
+            _write_local_glossary(data)
+            return {"count": len(targets), "glossary": load_glossary()}
+
+        if action == "delete":
+            affected = 0
+            for row in targets:
+                if row.get("hidden"):
+                    continue
+                tkey = row["key"]
+                changes = entries.get(tkey, {}).copy()
+                if not isinstance(changes.get("fallback"), dict):
+                    changes["fallback"] = {field: row[field] for field in fields if field in row}
+                fields_at_deletion = {field: row[field] for field in fields if field in row}
+                entries[tkey] = {**changes, **fields_at_deletion, "hidden": True}
+                affected += 1
+            if affected:
+                _write_local_glossary(data)
+            return {"count": affected, "glossary": load_glossary()}
+
+        active_names = {
+            _glossary_key(section, str(row.get(key_field) or ""))
+            for row in existing.values()
+            if not row.get("hidden")
+        }
+        restored_count = 0
+        conflicts = 0
+        for row in targets:
+            if not row.get("hidden"):
+                continue
+            norm = _glossary_key(section, str(row.get(key_field) or ""))
+            if not norm or norm in active_names:
+                conflicts += 1
+                continue
+            tkey = row["key"]
+            changes = entries.get(tkey, {}).copy()
+            if not isinstance(changes.get("fallback"), dict):
+                changes["fallback"] = {field: row[field] for field in fields if field in row}
+            restored = {field: row[field] for field in fields if field in row}
+            entries[tkey] = {**changes, **restored, "hidden": False}
+            active_names.add(norm)
+            restored_count += 1
+        if restored_count == 0 and conflicts > 0:
+            raise ValueError("같은 이름을 사용 중이어서 선택한 항목을 복원할 수 없습니다.")
+        if restored_count:
+            _write_local_glossary(data)
+        return {"count": restored_count, "conflicts": conflicts, "glossary": load_glossary()}
+
+
 def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> dict[str, Any]:
     fields = GLOSSARY_FIELDS.get(section)
     if not fields or action not in ("save", "hide", "restore", "reset", "delete", "purge", "purge_deleted"):
@@ -583,41 +715,8 @@ def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> di
             if not targets:
                 return {"key": "", "merged": False, "purged": 0, "glossary": load_glossary()}
             learned = load_learned_glossary()
-            learned_dirty = False
             base_keys = _base_glossary_keys(section)
-            for row in targets:
-                tkey = row["key"]
-                cand_keys = {k for k in (
-                    tkey,
-                    _glossary_key(section, str(row.get(key_field) or "")),
-                    _glossary_key(section, str(((entries.get(tkey) or {}).get("fallback") or {}).get(key_field) or "")),
-                ) if k}
-                if section == "corrections":
-                    for k in [k for k in learned["corrections"] if k == tkey or _glossary_key("corrections", k) in cand_keys]:
-                        del learned["corrections"][k]
-                        learned_dirty = True
-                else:
-                    before = learned[section]
-                    filtered = [item for item in before if _glossary_key(section, str(item.get(key_field) or "")) not in cand_keys]
-                    if len(filtered) != len(before):
-                        learned[section] = filtered
-                        learned_dirty = True
-                if section == "terms" and isinstance(data.get("terms"), list):
-                    data["terms"] = [t for t in data["terms"] if _glossary_key("terms", str(t)) not in cand_keys]
-                elif section == "corrections" and isinstance(data.get("corrections"), dict):
-                    for k in [k for k in data["corrections"] if k == tkey or _glossary_key("corrections", k) in cand_keys]:
-                        del data["corrections"][k]
-                if tkey in base_keys:
-                    entries[tkey] = {"hidden": True, "purged": True}
-                else:
-                    entries.pop(tkey, None)
-                for ek, ev in list(entries.items()):
-                    if isinstance(ev, dict) and ev.get("merged_into") == tkey:
-                        if ek in base_keys:
-                            entries[ek] = {"hidden": True, "purged": True}
-                        else:
-                            entries.pop(ek, None)
-            if learned_dirty:
+            if _purge_glossary_rows(section, targets, data, entries, learned, base_keys):
                 save_learned_glossary(learned)
             _write_local_glossary(data)
             return {"key": "" if action == "purge_deleted" else key, "merged": False, "purged": len(targets), "glossary": load_glossary()}
@@ -5286,13 +5385,27 @@ def _cosine_blob_pre_normed(q_normed: array.array, blob: bytes) -> float:
     return float(sum(a * b for a, b in zip(q_normed, b_arr)))
 
 
-def _configured_embedding(settings: dict[str, str]) -> tuple[str, str]:
+def _embedding_provider(settings: dict[str, str]) -> str:
+    pref = (settings.get("NOTES_DESK_EMBED_PROVIDER") or "auto").strip().lower()
+    if pref == "openai":
+        return "openai" if settings.get("OPENAI_EMBEDDING_MODEL") and settings.get("LLM_API_KEY") else ""
+    if pref == "gemini":
+        return "gemini" if settings.get("GEMINI_API_KEY") else ""
     if settings.get("GEMINI_API_KEY"):
+        return "gemini"
+    if settings.get("OPENAI_EMBEDDING_MODEL") and settings.get("LLM_API_KEY"):
+        return "openai"
+    return ""
+
+
+def _configured_embedding(settings: dict[str, str]) -> tuple[str, str]:
+    provider = _embedding_provider(settings)
+    if provider == "gemini":
         model = settings.get("NOTES_DESK_EMBED_MODEL", EMBED_MODEL_NAME).removeprefix("models/")
         return model, settings["GEMINI_API_KEY"]
-    model = settings.get("OPENAI_EMBEDDING_MODEL", "")
-    key = settings.get("LLM_API_KEY", "")
-    return (model, key) if model and key else ("", "")
+    if provider == "openai":
+        return settings.get("OPENAI_EMBEDDING_MODEL", ""), settings.get("LLM_API_KEY", "")
+    return "", ""
 
 
 def _embedding_endpoint_identity(url: str) -> str:
@@ -5303,7 +5416,7 @@ def _embedding_endpoint_identity(url: str) -> str:
 
 
 def _embedding_tags(settings: dict[str, str], model: str) -> tuple[str, ...]:
-    if not model or settings.get("GEMINI_API_KEY") or not settings.get("OPENAI_EMBEDDING_MODEL"):
+    if not model or _embedding_provider(settings) != "openai":
         # Gemini's fixed Google endpoint already has a stable identity.
         return (model,)
     address = _embedding_endpoint_identity(settings.get("LLM_BASE_URL", LLM_BASE))
@@ -5346,10 +5459,11 @@ def embed_texts(
     attempts = 1 if interactive or scheduled_retry else 5
 
     settings = runtime_config() if _settings is None else _settings
+    provider = _embedding_provider(settings)
     model_name, key = _configured_embedding(settings)
-    if not key:
+    if not key or not provider:
         return [], ""
-    if settings.get("GEMINI_API_KEY"):
+    if provider == "gemini":
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model_name, safe='')}:batchEmbedContents"
         headers = {"Content-Type": "application/json", "x-goog-api-key": key}
         out_vecs: list[list[float]] = []
@@ -5397,15 +5511,44 @@ def embed_texts(
 
     endpoint = settings.get("LLM_BASE_URL", LLM_BASE).rstrip("/")
     out_vecs = []
+    lower_model = model_name.lower()
+    include_dim = "gemini-embedding" in lower_model or "text-embedding-3" in lower_model
+    oai_attempts = 1 if interactive or scheduled_retry else 4
     for i in range(0, len(clean), 32):
         batch = clean[i:i + 32]
-        req = urllib.request.Request(
-            f"{endpoint}/embeddings",
-            data=json.dumps({"model": model_name, "input": batch}).encode("utf-8"),
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        )
-        data = _request_embeddings(req, timeout)
-        out_vecs.extend([d["embedding"] for d in sorted(data.get("data", []), key=lambda x: x.get("index", 0))])
+        payload: dict[str, Any] = {"model": model_name, "input": batch}
+        if include_dim:
+            payload["dimensions"] = EMBED_DIM
+        body = json.dumps(payload).encode("utf-8")
+        last_err: Exception | None = None
+        for attempt in range(oai_attempts):
+            req = urllib.request.Request(
+                f"{endpoint}/embeddings",
+                data=body,
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            )
+            try:
+                data = _request_embeddings(req, timeout)
+                out_vecs.extend([d["embedding"] for d in sorted(data.get("data", []), key=lambda x: x.get("index", 0))])
+                last_err = None
+                break
+            except urllib.error.HTTPError as e:
+                last_err = e
+                if e.code == 429 and attempt + 1 < oai_attempts:
+                    time.sleep(min(20, 4 * (attempt + 1)))
+                    continue
+                if e.code in (500, 502, 503, 504) and attempt + 1 < oai_attempts:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                raise
+            except Exception as e:
+                last_err = e
+                if attempt < min(2, oai_attempts - 1):
+                    time.sleep(1.5)
+                    continue
+                raise
+        if last_err:
+            raise last_err
     return out_vecs, model_name
 
 
@@ -5641,6 +5784,7 @@ def build_rag_index(limit: int = 0, force: bool = False) -> dict[str, Any]:
     errors: list[str] = []
     model_used = ""
 
+    delay_s = 0.15 if _embedding_provider(runtime_config()) == "openai" else 0.65
     for iid in ids:
         try:
             res = index_item_embeddings(iid, force=force)
@@ -5650,12 +5794,16 @@ def build_rag_index(limit: int = 0, force: bool = False) -> dict[str, Any]:
                 indexed += 1
                 chunks_written += int(res.get("chunks") or 0)
                 model_used = res.get("embed_model") or model_used
-                time.sleep(0.65)
+                time.sleep(delay_s)
             elif res.get("error") == "no_embedding_provider":
                 errors.append("no_embedding_provider")
                 break
         except Exception as e:
             errors.append(f"{iid}: {str(e)[:120]}")
+
+    if indexed > 0:
+        with closing(get_db()) as conn, conn:
+            conn.execute("DELETE FROM rag_retry_schedule WHERE scope = 'provider'")
 
     st = rag_status()
     return {
@@ -6286,10 +6434,10 @@ def rag_search(
         if conn.execute(f"SELECT 1 {vector_source} LIMIT 1", params).fetchone():
             try:
                 settings = runtime_config()
-                gemini_cooling_down = settings.get("GEMINI_API_KEY") and conn.execute(
+                provider_cooling_down = bool(_embedding_provider(settings)) and conn.execute(
                     "SELECT 1 FROM rag_retry_schedule WHERE scope = 'provider' AND retry_after > ?", (time.time(),),
                 ).fetchone()
-                if not gemini_cooling_down:
+                if not provider_cooling_down:
                     q_vecs, query_model = embed_texts([q], task_type="RETRIEVAL_QUERY", _settings=settings)
                     query_tags = _embedding_tags(settings, query_model)
             except (OSError, RuntimeError, ValueError):

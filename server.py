@@ -1136,10 +1136,17 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"ok": False, "error": "사전 입력 형식을 확인하세요."})
             terms = body.get("terms")
             corrections = body.get("corrections")
-            if (terms is not None and not isinstance(terms, list)) or (corrections is not None and not isinstance(corrections, dict)):
+            include_example = body.get("include_example_glossary")
+            if (
+                (terms is not None and not isinstance(terms, list))
+                or (corrections is not None and not isinstance(corrections, dict))
+                or (include_example is not None and not isinstance(include_example, bool))
+            ):
                 return self.send_json(400, {"ok": False, "error": "사전 입력 형식을 확인하세요."})
             try:
-                saved = ne.save_local_glossary(terms, corrections)
+                if include_example is not None:
+                    ne.set_glossary_options(include_example_glossary=include_example)
+                saved = ne.save_local_glossary(terms, corrections) if (terms is not None or corrections is not None) else {}
             except (ValueError, OSError, yaml.YAMLError):
                 return self.send_json(500, {"ok": False, "error": "개인 사전 파일의 형식과 쓰기 권한을 확인하세요."})
             return self.send_json(200, {"ok": True, "glossary": ne.load_glossary(), "saved": saved})
@@ -1149,9 +1156,12 @@ class NotesHandler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 return self.send_json(400, {"ok": False, "error": "사전 입력 형식을 확인하세요."})
             try:
-                result = ne.edit_glossary_entry(
-                    section, str(body.get("key") or ""), body.get("values", {}), str(body.get("action") or "save"),
-                )
+                if "keys" in body:
+                    result = ne.bulk_glossary_action(section, body.get("keys"), str(body.get("action") or ""))
+                else:
+                    result = ne.edit_glossary_entry(
+                        section, str(body.get("key") or ""), body.get("values", {}), str(body.get("action") or "save"),
+                    )
             except ValueError as e:
                 return self.send_json(400, {"ok": False, "error": str(e)})
             except (OSError, yaml.YAMLError):

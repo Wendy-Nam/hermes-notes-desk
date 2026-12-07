@@ -255,3 +255,37 @@ class GlossaryIdentityTest(unittest.TestCase):
         self.assertIn("LoRA", engine.load_glossary()["terms"])
         engine.edit_glossary_entry("terms", readded["key"], {}, "purge")
         self.assertEqual({row["key"] for row in engine.load_glossary()["settings"]["terms"]}, {"rag"})
+
+    def test_example_glossary_separation_and_bulk_actions(self):
+        (engine.APP_DIR / "glossary.example.yaml").write_text(
+            "terms:\n  - LoRA\n  - RAG\ncorrections:\n  라그: RAG\n", encoding="utf-8"
+        )
+        engine.edit_glossary_entry("terms", "", {"term": "MCP", "domain": "Protocol"}, "save")
+        self.assertTrue(engine.load_glossary()["include_example_glossary"])
+        self.assertIn("LoRA", engine.load_glossary()["terms"])
+        self.assertEqual(engine.load_glossary()["corrections"].get("라그"), "RAG")
+
+        toggled = engine.set_glossary_options(include_example_glossary=False)
+        self.assertFalse(toggled["include_example_glossary"])
+        self.assertFalse(toggled["glossary"]["include_example_glossary"])
+        self.assertNotIn("LoRA", toggled["glossary"]["terms"])
+        self.assertNotIn("라그", toggled["glossary"]["corrections"])
+        self.assertIn("MCP", toggled["glossary"]["terms"])
+
+        restored_opt = engine.set_glossary_options(include_example_glossary=True)
+        self.assertTrue(restored_opt["include_example_glossary"])
+        self.assertIn("LoRA", restored_opt["glossary"]["terms"])
+
+        self.add_people(("Alpha Person", "Role A"), ("Beta Person", "Role B"), ("Gamma Person", "Role C"))
+        del_res = engine.bulk_glossary_action("people", ["alpha person", "beta person"], "delete")
+        self.assertEqual(del_res["count"], 2)
+        hidden = {k for k, r in self.people().items() if r.get("hidden")}
+        self.assertEqual(hidden, {"alpha person", "beta person"})
+
+        rest_res = engine.bulk_glossary_action("people", ["alpha person"], "restore")
+        self.assertEqual(rest_res["count"], 1)
+        self.assertFalse(self.people()["alpha person"].get("hidden"))
+
+        purge_res = engine.bulk_glossary_action("people", ["beta person", "gamma person"], "purge")
+        self.assertEqual(purge_res["count"], 2)
+        self.assertEqual(set(self.people()), {"alpha person"})

@@ -1030,6 +1030,26 @@
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
     border-bottom: 1px solid var(--rule);
   }
+  .settings-list-row.has-check { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .glossary-bulk-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px 12px; padding: 8px 2px 4px; font-size: var(--text-xs); color: var(--muted);
+  }
+  .glossary-bulk-left, .glossary-bulk-right, .glossary-bulk-actions {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  }
+  .glossary-select-all, .glossary-example-toggle {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    color: var(--ink-soft); font-size: var(--text-xs); user-select: none;
+  }
+  .glossary-select-all input, .glossary-example-toggle input, .glossary-row-check input {
+    accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
+  }
+  .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
+  .glossary-row-check {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 36px; min-height: 44px; padding-left: 4px; cursor: pointer;
+  }
   .settings-list .settings-row-open {
     display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; align-items: center; gap: 10px;
     min-height: 50px; padding: 9px 9px; color: var(--ink); background: transparent;
@@ -1430,16 +1450,10 @@
       </div>
 
       <div class="viewbar-right" id="itemControls" style="display:none">
-        <div class="menu-wrap" id="createMenuWrap">
-          <button type="button" class="btn btn-primary btn-sm" id="createBtn" aria-haspopup="menu" aria-controls="createMenu" aria-expanded="false">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            만들기
-          </button>
-          <div class="tools-menu create-menu" id="createMenu" role="menu" aria-labelledby="createBtn">
-            <button type="button" class="tm-row" role="menuitem" data-create="template">템플릿 탭 추가</button>
-            <button type="button" class="tm-row" role="menuitem" data-create="diagram">도해 만들기</button>
-          </div>
-        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="createBtn" aria-label="템플릿 탭 추가">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          만들기
+        </button>
         <button class="btn btn-sm" id="splitBtn" onclick="toggleSplit()">
           <svg class="ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><line x1="12" x2="12" y1="3" y2="21"/></svg>
           <span id="splitLabel">원본 비교</span>
@@ -2049,61 +2063,10 @@ function closeToolsMenu() {
 }
 document.addEventListener("click", () => closeToolsMenu());
 
-const createMenu = document.getElementById("createMenu");
 const createButton = document.getElementById("createBtn");
-const createOptions = [...createMenu.querySelectorAll("[data-create]")];
-
-function closeCreateMenu(restoreFocus = false) {
-  createMenu.classList.remove("show");
-  createButton.setAttribute("aria-expanded", "false");
-  if (restoreFocus) createButton.focus();
-}
-
-function openCreateMenu(index = 0) {
-  if (!state.currentId || state.editMode) return;
-  createMenu.classList.add("show");
-  createButton.setAttribute("aria-expanded", "true");
-  const {left} = createButton.getBoundingClientRect();
-  const position = Math.max(8, Math.min(left, window.innerWidth - createMenu.offsetWidth - 8));
-  createMenu.style.left = `${position - left}px`;
-  createOptions[index].focus();
-}
-
 createButton.addEventListener("click", () => {
-  if (createMenu.classList.contains("show")) closeCreateMenu(true);
-  else openCreateMenu();
+  if (state.currentId && !state.editMode) openTemplatePicker();
 });
-createButton.addEventListener("keydown", event => {
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    openCreateMenu(event.key === "ArrowUp" ? createOptions.length - 1 : 0);
-  }
-});
-createMenu.addEventListener("click", event => {
-  const option = event.target.closest("[data-create]");
-  if (!option) return;
-  closeCreateMenu(true);
-  ({template: openTemplatePicker, diagram: openDiagramPicker})[option.dataset.create]();
-});
-createMenu.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    event.stopPropagation();
-    event.preventDefault();
-    closeCreateMenu(true);
-  } else if (event.key === "Tab") {
-    closeCreateMenu(true);
-  } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-    event.preventDefault();
-    const index = createOptions.indexOf(document.activeElement);
-    const next = event.key === "Home" ? 0 : event.key === "End" ? createOptions.length - 1
-      : (index + (event.key === "ArrowDown" ? 1 : createOptions.length - 1)) % createOptions.length;
-    createOptions[next].focus();
-  }
-});
-document.addEventListener("pointerdown", event => {
-  if (!event.target.closest("#createMenuWrap")) closeCreateMenu();
-});
-window.addEventListener("resize", () => closeCreateMenu(createMenu.contains(document.activeElement)));
 
 // Navigation & Sidebar
 const libraryFilters = {
@@ -5931,7 +5894,6 @@ document.addEventListener("keydown", event => {
 // Shared helper to enter non-item full-paper modes cleanly (zero broken IDs)
 function prepareWorkspaceMode(modeTitle) {
   closeViewTabMenu();
-  closeCreateMenu();
   closeNoteSelection();
   document.getElementById("tocRail").classList.add("empty");
   document.getElementById("audioBar").classList.remove("show");
@@ -6060,6 +6022,7 @@ async function settingsJson(url, opts = {}) {
 
 function openSettings(section = activeSettings) {
   const targetSection = resolveSettingsTarget(section);
+  selectedGlossaryKeys.clear();
   const modal = document.getElementById("settingsModal");
   if (!modal.open) modal.showModal();
   return showSettingsSection(targetSection);
@@ -6152,6 +6115,7 @@ document.getElementById("settingsNavigation").addEventListener("click", event =>
   const button = event.target.closest("[data-settings]");
   if (!button || button.dataset.settings === activeSettings) return;
   selectedGlossaryKey = null;
+  selectedGlossaryKeys.clear();
   glossaryQuery = "";
   glossaryScroll = 0;
   showDeletedGlossary = false;
@@ -6988,6 +6952,7 @@ const connectionGroups = [
     ["NOTES_DESK_HERMES_DISPLAY_NAME", "튜터 표시 이름"],
   ]},
   {key: "embedding", title: "검색 임베딩", fields: [
+    ["NOTES_DESK_EMBED_PROVIDER", "임베딩 경로", "choice", [["auto", "자동 · Gemini API 우선"], ["openai", "일반 모델 API (OmniRoute 등)"], ["gemini", "Gemini API 직접 연결"]]],
     ["GEMINI_API_KEY", "Gemini API 키", "secret"],
     ["NOTES_DESK_EMBED_MODEL", "Gemini 임베딩 모델"],
     ["OPENAI_EMBEDDING_MODEL", "일반 모델 API의 임베딩 모델"],
@@ -7698,6 +7663,15 @@ let glossaryQuery = "";
 let glossaryScroll = 0;
 let glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
 let showDeletedGlossary = false;
+const selectedGlossaryKeys = new Set();
+
+function filteredGlossaryRows() {
+  const {fields} = glossarySubSections[activeGlossarySection];
+  const filter = glossaryQuery.trim().toLocaleLowerCase();
+  return glossaryRows()
+    .filter(row => Boolean(row.hidden) === showDeletedGlossary)
+    .filter(row => Object.keys(fields).some(field => String(row[field] ?? "").toLocaleLowerCase().includes(filter)));
+}
 
 function confirmSettingsDeletion(name) {
   return confirmDeletion("항목 삭제", `“${name}” 항목을 삭제할까요?`);
@@ -7754,6 +7728,18 @@ function renderGlossarySettings() {
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
         <input type="search" id="glossaryFilter" value="${escapeHtml(glossaryQuery)}" placeholder="${label} 검색" aria-label="${label} 검색"/>
       </label>
+      <div class="glossary-bulk-bar">
+        <div class="glossary-bulk-left">
+          <label class="glossary-select-all"><input type="checkbox" id="glossarySelectAll" /> 전체 선택</label>
+          <span class="glossary-selected-count" id="glossarySelectedCount" hidden></span>
+        </div>
+        <div class="glossary-bulk-right">
+          <div class="glossary-bulk-actions" id="glossaryBulkActions" hidden></div>
+          <label class="glossary-example-toggle" id="glossaryExampleWrap">
+            <input type="checkbox" id="glossaryIncludeExample" ${state.glossary.include_example_glossary !== false ? "checked" : ""}/> 기본 예제 사전 포함
+          </label>
+        </div>
+      </div>
       ${settingsStatusMarkup}
     </div>
     <div class="settings-list" id="glossaryList" aria-label="${label} 목록"></div>`;
@@ -7762,6 +7748,7 @@ function renderGlossarySettings() {
       if (tab.dataset.glossaryTab === activeGlossarySection) return;
       activeGlossarySection = tab.dataset.glossaryTab;
       selectedGlossaryKey = null;
+      selectedGlossaryKeys.clear();
       glossaryQuery = "";
       glossaryScroll = 0;
       glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
@@ -7787,12 +7774,73 @@ function renderGlossarySettings() {
     glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
     renderGlossaryList();
   };
+  const includeExampleBox = card.querySelector("#glossaryIncludeExample");
+  if (includeExampleBox) {
+    includeExampleBox.onchange = async () => {
+      const checked = includeExampleBox.checked;
+      const request = settingsLoad;
+      includeExampleBox.disabled = true;
+      settingsMessage("");
+      try {
+        const data = await settingsJson("/api/glossary", {
+          method: "PUT", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({include_example_glossary: checked}),
+        });
+        if (request !== settingsLoad) return;
+        state.glossary = data.glossary;
+        selectedGlossaryKeys.clear();
+        renderGlossarySettings();
+        settingsMessage(checked ? "기본 예제 사전을 포함했습니다." : "기본 예제 사전을 분리했습니다.");
+      } catch (error) {
+        includeExampleBox.checked = !checked;
+        if (request === settingsLoad) settingsMessage(error.message, true);
+      } finally {
+        if (includeExampleBox.isConnected) includeExampleBox.disabled = false;
+      }
+    };
+  }
+  const selectAllBox = card.querySelector("#glossarySelectAll");
+  if (selectAllBox) {
+    selectAllBox.onchange = () => {
+      const rows = filteredGlossaryRows();
+      if (selectAllBox.checked) rows.forEach(row => selectedGlossaryKeys.add(row.key));
+      else rows.forEach(row => selectedGlossaryKeys.delete(row.key));
+      for (const cb of card.querySelectorAll('#glossaryList input[data-glossary-select]')) {
+        cb.checked = selectedGlossaryKeys.has(cb.dataset.glossarySelect);
+      }
+      syncGlossaryBulkBar(rows);
+    };
+  }
+  const bulkActions = card.querySelector("#glossaryBulkActions");
+  if (bulkActions) {
+    bulkActions.onclick = async event => {
+      const button = event.target.closest("button[data-bulk-action]");
+      if (!button) return;
+      const action = button.dataset.bulkAction;
+      if (action === "clear") {
+        selectedGlossaryKeys.clear();
+        for (const cb of card.querySelectorAll('#glossaryList input[data-glossary-select]')) cb.checked = false;
+        syncGlossaryBulkBar(filteredGlossaryRows());
+        return;
+      }
+      const validSet = new Set(filteredGlossaryRows().map(row => row.key));
+      const keys = [...selectedGlossaryKeys].filter(k => validSet.has(k));
+      if (!keys.length) return;
+      const confirmLabel = action === "purge" ? "선택 영구 삭제" : "선택 삭제";
+      const confirmMsg = action === "purge"
+        ? `선택한 ${label} ${keys.length}건을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`
+        : `선택한 ${label} ${keys.length}건을 삭제할까요?`;
+      if ((action === "delete" || action === "purge") && !await confirmDeletion(confirmLabel, confirmMsg, action === "purge" ? "영구 삭제" : "삭제")) return;
+      if (button.isConnected) await runBulkGlossaryAction(button, action, keys);
+    };
+  }
   const add = card.querySelector("#glossaryNew");
   add.onclick = () => selectGlossaryEntry("");
   const deletedToggle = card.querySelector("#glossaryDeletedToggle");
   if (deletedToggle) {
     deletedToggle.onclick = () => {
       showDeletedGlossary = !showDeletedGlossary;
+      selectedGlossaryKeys.clear();
       glossaryScroll = 0;
       glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
       card.scrollTop = 0;
@@ -7808,7 +7856,15 @@ function renderGlossarySettings() {
       }
     };
   }
-  card.querySelector("#glossaryList").onclick = event => {
+  const listEl = card.querySelector("#glossaryList");
+  listEl.onchange = event => {
+    const cb = event.target.closest('input[data-glossary-select]');
+    if (!cb) return;
+    if (cb.checked) selectedGlossaryKeys.add(cb.dataset.glossarySelect);
+    else selectedGlossaryKeys.delete(cb.dataset.glossarySelect);
+    syncGlossaryBulkBar(filteredGlossaryRows());
+  };
+  listEl.onclick = event => {
     const button = event.target.closest("button");
     if (!button) return;
     if (button.id === "glossaryLoadMore") {
@@ -7824,12 +7880,80 @@ function renderGlossarySettings() {
   card.scrollTop = glossaryScroll;
 }
 
+function syncGlossaryBulkBar(rows) {
+  const selectAll = document.getElementById("glossarySelectAll");
+  const countEl = document.getElementById("glossarySelectedCount");
+  const actionsEl = document.getElementById("glossaryBulkActions");
+  const validKeys = new Set(rows.map(row => row.key));
+  for (const key of [...selectedGlossaryKeys]) {
+    if (!validKeys.has(key)) selectedGlossaryKeys.delete(key);
+  }
+  const selectedCount = selectedGlossaryKeys.size;
+  if (selectAll) {
+    selectAll.disabled = !rows.length;
+    selectAll.checked = rows.length > 0 && selectedCount === rows.length;
+    selectAll.indeterminate = selectedCount > 0 && selectedCount < rows.length;
+  }
+  if (countEl) {
+    countEl.hidden = !selectedCount;
+    countEl.textContent = selectedCount ? `${selectedCount}건 선택됨` : "";
+  }
+  if (actionsEl) {
+    actionsEl.hidden = !selectedCount;
+    if (selectedCount) {
+      actionsEl.innerHTML = showDeletedGlossary
+        ? `<button type="button" class="btn btn-sm" data-bulk-action="restore">선택 복원 (${selectedCount})</button>
+           <button type="button" class="btn btn-sm settings-danger" data-bulk-action="purge">선택 영구 삭제 (${selectedCount})</button>
+           <button type="button" class="btn btn-ghost btn-sm" data-bulk-action="clear">선택 해제</button>`
+        : `<button type="button" class="btn btn-sm settings-danger" data-bulk-action="delete">선택 삭제 (${selectedCount})</button>
+           <button type="button" class="btn btn-sm settings-danger" data-bulk-action="purge">선택 영구 삭제 (${selectedCount})</button>
+           <button type="button" class="btn btn-ghost btn-sm" data-bulk-action="clear">선택 해제</button>`;
+    } else {
+      actionsEl.innerHTML = "";
+    }
+  }
+}
+
+async function runBulkGlossaryAction(button, action, keys) {
+  const section = activeGlossarySection;
+  const request = settingsLoad;
+  const progress = {delete: "삭제 중…", restore: "복원 중…", purge: "영구 삭제 중…"};
+  const restoreBusy = setButtonBusy(button, progress[action] || "처리 중…");
+  const allBtns = [...document.querySelectorAll("#glossaryBulkActions button, #glossaryIncludeExample")];
+  const prevDisabled = allBtns.map(el => [el, el.disabled]);
+  allBtns.forEach(el => { el.disabled = true; });
+  settingsMessage("");
+  try {
+    const data = await settingsJson(`/api/glossary/sections/${section}`, {
+      method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({keys, action}),
+    });
+    if (request !== settingsLoad) return;
+    state.glossary = data.glossary;
+    selectedGlossaryKeys.clear();
+    if ((action === "restore" || action === "purge") && !glossaryRows().some(row => row.hidden)) {
+      showDeletedGlossary = false;
+    }
+    glossaryScroll = document.getElementById("settingsContent").scrollTop;
+    renderGlossarySettings();
+    const n = data.count ?? keys.length;
+    const msg = action === "delete"
+      ? `${n}건의 항목을 삭제했습니다.`
+      : action === "restore"
+        ? (data.conflicts ? `${n}건을 복원했습니다. (이름 중복 ${data.conflicts}건 제외)` : `${n}건의 항목을 복원했습니다.`)
+        : `${n}건의 항목을 영구 삭제했습니다.`;
+    settingsMessage(msg);
+  } catch (error) {
+    if (request === settingsLoad) settingsMessage(error.message, true);
+  } finally {
+    restoreBusy();
+    prevDisabled.forEach(([el, disabled]) => { if (el.isConnected) el.disabled = disabled; });
+  }
+}
+
 function renderGlossaryList() {
-  const {fields} = glossarySubSections[activeGlossarySection];
   const filter = glossaryQuery.trim().toLocaleLowerCase();
-  const rows = glossaryRows()
-    .filter(row => Boolean(row.hidden) === showDeletedGlossary)
-    .filter(row => Object.keys(fields).some(field => String(row[field] ?? "").toLocaleLowerCase().includes(filter)));
+  const rows = filteredGlossaryRows();
   const visible = rows.slice(0, glossaryVisibleCount);
   const moreHtml = rows.length > visible.length
     ? `<div class="list-load-more"><button type="button" class="btn btn-ghost btn-sm" id="glossaryLoadMore">더 보기 (${visible.length} / ${rows.length})</button></div>`
@@ -7838,6 +7962,7 @@ function renderGlossaryList() {
     const source = row.hidden ? "삭제됨" : (row.customized || row.source === "local" ? "개인" : row.source === "learned" ? "학습" : "기본");
     const title = escapeHtml(glossaryEntryName(row));
     const key = escapeHtml(row.key);
+    const checked = selectedGlossaryKeys.has(row.key) ? " checked" : "";
     const description = {terms: row.domain, people: [row.role, row.org].filter(Boolean).join(" · "), organizations: row.category, active_contexts: row.who}[activeGlossarySection];
     const rowActions = row.hidden
       ? `<div class="settings-row-actions">
@@ -7845,7 +7970,8 @@ function renderGlossaryList() {
           <button type="button" class="settings-row-action settings-danger" data-glossary-target="${key}" data-glossary-action="purge" aria-label="${title} 영구 삭제">영구 삭제</button>
         </div>`
       : `<button type="button" class="settings-row-action settings-danger" data-glossary-target="${key}" data-glossary-action="delete" aria-label="${title} 삭제">삭제</button>`;
-    return `<div class="settings-list-row">
+    return `<div class="settings-list-row has-check">
+      <label class="glossary-row-check"><input type="checkbox" data-glossary-select="${key}"${checked} aria-label="${title} 선택" /></label>
       <button type="button" class="settings-row-open" data-glossary-key="${key}">
         <span><strong>${title}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</span>
         <span class="settings-pill">${source}</span>${settingsNextIcon}
@@ -7853,6 +7979,7 @@ function renderGlossaryList() {
       ${rowActions}
     </div>`;
   }).join("") + moreHtml : `<p class="settings-empty">${filter ? "검색 결과가 없습니다." : showDeletedGlossary ? "삭제한 항목이 없습니다." : "아직 등록된 항목이 없습니다."}</p>`;
+  syncGlossaryBulkBar(rows);
 }
 
 function selectGlossaryEntry(key) {

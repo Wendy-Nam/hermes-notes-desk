@@ -183,6 +183,13 @@ class ConnectionRuntimeTest(unittest.TestCase):
         self.save(clear=["GEMINI_API_KEY"])
         self.assertEqual(engine.embed_texts(["sample"]), ([[1, 2]], "vector-openai"))
         self.assertEqual(calls[-1][:2], ("/v1/embeddings", "Bearer embedding-openai-key"))
+        self.save({
+            "GEMINI_API_KEY": "embedding-gemini-key",
+            "NOTES_DESK_EMBED_PROVIDER": "openai",
+            "OPENAI_EMBEDDING_MODEL": "gemini/gemini-embedding-001",
+        })
+        self.assertEqual(engine.embed_texts(["sample"]), ([[1, 2]], "gemini/gemini-embedding-001"))
+        self.assertEqual(calls[-1][2]["dimensions"], engine.EMBED_DIM)
         self.save(clear=["LLM_API_KEY"])
         self.assertEqual(engine.embed_texts(["sample"]), ([], ""))
 
