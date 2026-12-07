@@ -966,6 +966,7 @@
     background: rgba(37, 84, 163, 0.09); border-color: transparent; color: var(--link);
   }
   .meeting-app-status { margin: 10px 0 2px; font-size: var(--text-sm); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
+  .meeting-app-sub.is-error { color: #a22620; }
   .meeting-app-sub { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.4; min-height: 1.4em; overflow-wrap: anywhere; }
   .meeting-app .connection-actions { min-height: 34px; margin-top: 2px; }
   .meeting-app-editor { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--rule); }
@@ -2052,7 +2053,8 @@ async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onP
     }
     if (j.status === "error") throw new Error(j.error || `${label} 실패`);
   }
-  throw new Error("작업 시간 초과");
+  // ponytail: the server job keeps running; SSE progress would replace this message.
+  throw new Error(`${label}이(가) 아직 서버에서 진행 중입니다. 끝나면 목록에 나타나니 다시 요청하지 마세요.`);
 }
 
 function toggleToolsMenu(e) {
@@ -6471,6 +6473,7 @@ function plaudSettingsMarkup() {
     </div>
     <p class="meeting-app-status" data-plaud-state></p>
     <p class="meeting-app-sub" data-plaud-sub></p>
+    <p class="meeting-app-sub" data-plaud-auth></p>
     <div class="connection-actions"><button type="button" class="btn btn-sm" data-plaud-sync disabled>지금 동기화</button></div>
     <details class="meeting-app-editor"><summary>수집 설정</summary>
       <form>
@@ -6478,6 +6481,15 @@ function plaudSettingsMarkup() {
         <div class="field"><label for="plaudInterval">수집 간격 (분)</label>
           <input type="number" id="plaudInterval" name="interval_minutes" min="1" max="1440" required disabled></div>
         <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm" disabled>저장</button></div>
+      </form>
+    </details>
+    <details class="meeting-app-editor" data-plaud-token-editor><summary>로그인 토큰 교체</summary>
+      <form data-plaud-token-form autocomplete="off">
+        <div class="field"><label for="plaudToken">tokens-mcp.json 내용</label>
+          <textarea id="plaudToken" name="token" rows="4" spellcheck="false" required
+            placeholder='{"access_token": "…", "refresh_token": "…", "expires_at": 0}'></textarea></div>
+        <p class="form-note">PLAUD 공식 MCP로 로그인해 만든 <code>~/.plaud/tokens-mcp.json</code> 내용을 붙여넣으세요. 저장 전에 PLAUD에서 갱신해 보고, 거절되면 기존 연결을 유지합니다. 토큰은 서버에만 저장되며 다시 표시되지 않습니다.</p>
+        <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm">토큰 저장</button></div>
       </form>
     </details>
     <p class="connection-test-status" data-plaud-feedback role="status" aria-live="polite"></p>
@@ -6494,12 +6506,24 @@ async function bindPlaudSettings(panel, sortCards) {
   const badge = row.querySelector("[data-plaud-badge]");
   const autoBadge = row.querySelector("[data-plaud-auto]");
   const feedback = row.querySelector("[data-plaud-feedback]");
+  const authLine = row.querySelector("[data-plaud-auth]");
+  const tokenEditor = row.querySelector("[data-plaud-token-editor]");
+  const tokenForm = row.querySelector("[data-plaud-token-form]");
   const url = "/api/settings/plaud";
   let state;
   function paint(busy = false, resetForm = false) {
     const managed = state.scheduler === "notes_desk";
     const enabled = managed && state.enabled;
-    badge.textContent = state.configured ? "연결됨" : "연결 안 됨";
+    const auth = state.auth || {};
+    const stamp = ms => Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleString("ko-KR", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
+    badge.textContent = auth.state === "error" ? "인증 오류" : state.configured ? "연결됨" : "연결 안 됨";
+    authLine.textContent = auth.state === "error"
+      ? `인증 · 토큰 갱신 실패${stamp(auth.error_at) ? ` (${stamp(auth.error_at)})` : ""} · 아래에서 새 로그인 토큰을 저장해 주세요.`
+      : auth.state === "ok"
+        ? ["인증 · PLAUD 로그인 토큰 (자동 갱신)", stamp(auth.expires_at) && `만료 ${stamp(auth.expires_at)}`, stamp(auth.updated_at) && `마지막 갱신 ${stamp(auth.updated_at)}`].filter(Boolean).join(" · ")
+        : "인증 · 로그인 토큰 없음";
+    authLine.classList.toggle("is-error", auth.state === "error");
+    if (auth.state !== "ok") tokenEditor.open = true;
     autoBadge.hidden = !(state.configured && enabled);
     row.dataset.connectionState = enabled ? "enabled" : state.configured ? "connected" : "disconnected";
     const last = state.last_run;
@@ -6555,6 +6579,22 @@ async function bindPlaudSettings(panel, sortCards) {
         paint(false, saved);
         if (document.activeElement === document.body && row.contains(trigger)) trigger.focus({preventScroll: true});
       }
+    }
+  };
+  tokenForm.onsubmit = async event => {
+    event.preventDefault();
+    const restore = setButtonBusy(tokenForm.querySelector('[type="submit"]'), "확인 중…");
+    settingsMessage("", false, feedback);
+    try {
+      state = await settingsJson(url + "/token", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({token: tokenForm.elements.token.value})});
+      tokenForm.reset();
+      tokenEditor.open = false;
+      settingsMessage("PLAUD 로그인 토큰을 저장했습니다.", false, feedback);
+    } catch (error) { settingsMessage(error.message, true, feedback); }
+    finally {
+      restore();
+      if (row.isConnected) paint(false, true);
     }
   };
   sync.onclick = async () => {
@@ -6971,6 +7011,9 @@ const connectionGroups = [
     ["NOTES_DESK_COMPOSIO_DRIVE_ACCOUNT_ID", "Drive 연결 계정 ID"],
     ["NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID", "Docs 연결 계정 ID"],
     ["NOTES_DESK_COMPOSIO_USER_ID", "Composio 사용자 ID"],
+  ]},
+  {key: "youtube", title: "YouTube 자막", hint: "서버에서 YouTube 자막을 직접 받지 못할 때 Apify로 자막을 가져옵니다. 영상 1건당 약 $0.01이 Apify 계정에 청구됩니다. 비워 두면 Gemini 영상 분석으로 넘어갑니다.", fields: [
+    ["APIFY_API_TOKEN", "Apify API 토큰", "secret"],
   ]},
   {key: "transcription", title: "음성 전사", fields: [
     ["GROQ_API_KEY", "Groq API 키", "secret"],
@@ -8865,6 +8908,11 @@ async function submitUrlIngest(options = {}) {
 
 async function uploadFile(file) {
   const generateNotes = document.getElementById("ingestGenerateNotes").checked;
+  // Base64 in JSON grows ~4/3; the server accepts 40 MiB request bodies.
+  if (file.size > 28 * 1024 * 1024) {
+    toast(`${file.name}: 파일이 28MB를 넘어 올릴 수 없습니다. 나눠서 올려 주세요.`, 6000);
+    return;
+  }
   closeIngestModal();
   toast(`${file.name} 업로드 중...`);
   try {

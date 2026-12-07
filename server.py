@@ -572,7 +572,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             if self.headers.get_content_type() != "application/json":
                 return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
             try:
-                payload = self.read_json_body(limit=4096)
+                payload = self.read_json_body(limit=20000 if operation == "token" else 4096)
                 if not isinstance(payload, dict) or (operation == "sync" and payload):
                     raise ValueError
             except (UnicodeError, ValueError):
@@ -1245,6 +1245,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         path, _ = self.norm_path()
         if path == "/api/settings/plaud/sync":
             return self.plaud_settings("sync")
+        if path == "/api/settings/plaud/token":
+            return self.plaud_settings("token")
         if path == "/api/settings/meeting-connectors/readray/authorize":
             return self.readray_oauth()
         meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)

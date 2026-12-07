@@ -45,7 +45,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, parse_qs, quote, urljoin, urlsplit
-from urllib.request import Request
+from urllib.request import Request, urlopen
 
 APP_DIR = Path(os.environ.get("NOTES_DESK_APP_DIR") or Path(__file__).resolve().parent)
 if str(APP_DIR) not in sys.path:
@@ -398,6 +398,48 @@ def extract_docx(file_path: Path) -> tuple[str, dict[str, Any]]:
     return "\n\n".join(blocks), {"source_type": "docx"}
 
 
+# ponytail: one fixed actor; its input is {videoUrl, targetLanguage}. Make it a setting if it ever breaks.
+_APIFY_TRANSCRIPT_URL = "https://api.apify.com/v2/acts/pintostudio~youtube-transcript-scraper/run-sync-get-dataset-items"
+
+
+def _apify_transcript(watch_url: str, token: str) -> str:
+    """Fetch captions through Apify when YouTube blocks the server's own requests."""
+    if not token:
+        return ""
+    body = json.dumps({"videoUrl": watch_url, "targetLanguage": "ko"}).encode()
+    request = Request(_APIFY_TRANSCRIPT_URL, data=body, method="POST", headers={
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=180) as response:
+            items = json.loads(response.read(8 * 1024 * 1024))
+    except (OSError, ValueError):
+        return ""
+    cues = []
+    for item in items if isinstance(items, list) else []:
+        segments = (item.get("data") or item.get("segments")) if isinstance(item, dict) else None
+        for segment in segments if isinstance(segments, list) else []:
+            if not isinstance(segment, dict):
+                continue
+            text = re.sub(r"\s+", " ", _html.unescape(str(segment.get("text") or ""))).strip()
+            try:
+                start = int(float(segment.get("start") or 0))
+            except (TypeError, ValueError):
+                continue
+            if text:
+                cues.append(f"[{ne.format_mmss(start)}] {text}")
+    return "\n".join(cues)
+
+
+def _youtube_oembed_title(watch_url: str) -> str:
+    """oEmbed still answers when YouTube asks the server to sign in."""
+    try:
+        with urlopen(Request("https://www.youtube.com/oembed?format=json&url=" + quote(watch_url, safe=""),
+                             headers={"Accept": "application/json"}), timeout=15) as response:
+            return str(json.loads(response.read(65536)).get("title") or "").strip()[:200]
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def _parse_vtt_srt(text: str) -> str:
     cues = []
     timing = re.compile(r"((?:\d{2,3}:)?\d{2}:\d{2})[.,]\d+\s*-->")
@@ -570,6 +612,9 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
     watch_url = _youtube_watch(url)
     command = _youtube_command()
     if not command:
+        captions = _apify_transcript(watch_url, ne.runtime_config().get("APIFY_API_TOKEN", "").strip())
+        if captions:
+            return _youtube_oembed_title(watch_url) or "YouTube 영상", captions, {"source_type": "youtube", "method": "apify_subtitles"}
         if not transcribe_audio:
             raise ValueError("자막 원문을 가져오려면 서버에 yt-dlp를 설치하거나 자막 파일을 올려 주세요.")
         key = ne.runtime_config().get("GEMINI_API_KEY", "").strip()
@@ -613,9 +658,13 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
         except (subprocess.SubprocessError, OSError, ValueError, TypeError, AttributeError):
             pass
 
+        config = ne.runtime_config()
+        captions = _apify_transcript(watch_url, config.get("APIFY_API_TOKEN", "").strip())
+        if captions:
+            return (title or _youtube_oembed_title(watch_url) or "YouTube 영상"), captions, {
+                "source_type": "youtube", "duration": dur_str, "method": "apify_subtitles"}
         if not transcribe_audio:
             raise ValueError("가져올 공개 자막이 없습니다. ‘Gemini 시청 노트’ 버튼을 누르거나 AI 요약 생성을 선택해 주세요.")
-        config = ne.runtime_config()
         try:
             analyzed_title, notes, model = _gemini_youtube(watch_url, config.get("GEMINI_API_KEY", "").strip(), duration_seconds=dur_s)
             return title or analyzed_title, notes, {"source_type": "youtube", "duration": dur_str, "method": "gemini_video", "model": model}
@@ -974,9 +1023,15 @@ def ingest_url(
     u = url.strip(" ")
     parsed, host, _ = _parse_public_url(u)
     ne.ensure_dirs()
-    digest = hashlib.sha1(u.encode()).hexdigest()[:8]
-    item_id = f"study_{digest}"
     is_youtube = host in _YOUTUBE_HOMES
+    source_ref = u
+    if is_youtube:
+        try:
+            source_ref = _youtube_watch(u)
+        except ValueError:
+            pass
+    item_id = ((_existing_youtube_item(source_ref) if is_youtube else None)
+               or f"study_{hashlib.sha1(source_ref.encode()).hexdigest()[:8]}")
     if templates is None:
         prefs = ne.get_workspace_preferences()
         pref_key = "default_youtube_templates" if is_youtube else "default_study_templates"
@@ -1003,12 +1058,27 @@ def ingest_url(
         item_id=item_id,
         title=title or detected_title,
         raw_text=raw_text,
-        source_ref=u,
+        source_ref=source_ref,
         series=series,
         difficulty=difficulty,
         templates=selected_templates,
         extra=extra,
     )
+
+
+def _existing_youtube_item(watch_url: str) -> str | None:
+    """Reuse the item for the same video, including ones saved under a youtu.be/shorts/?si= address."""
+    if not watch_url.startswith("https://www.youtube.com/watch?v="):
+        return None
+    with closing(ne.get_db()) as conn:
+        rows = conn.execute("SELECT id, source_ref FROM items WHERE kind = 'study' AND (source_ref LIKE '%youtu%')").fetchall()
+    for row in rows:
+        try:
+            if _youtube_watch(row["source_ref"]) == watch_url:
+                return row["id"]
+        except ValueError:
+            continue
+    return None
 
 
 def _finalize_study_item(

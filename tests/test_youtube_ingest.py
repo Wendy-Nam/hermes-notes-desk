@@ -69,13 +69,14 @@ class YouTubeIngestTest(unittest.TestCase):
                 patch.object(ingest, "_youtube_command", return_value=command),
                 patch.object(ingest, "_youtube_proxy"),
                 patch.object(ingest.subprocess, "run", return_value=SimpleNamespace(stdout="{}")),
-                patch.object(ingest.ne, "runtime_config") as config,
+                patch.object(ingest.ne, "runtime_config", return_value={"APIFY_API_TOKEN": "apify-fixture"}),
+                patch.object(ingest, "_apify_transcript", return_value="") as apify,
                 patch.object(ingest, "_gemini_youtube") as gemini,
                 patch.object(ingest, "_youtube_audio") as audio,
             ):
                 with self.assertRaisesRegex(ValueError, "yt-dlp|공개 자막"):
                     ingest.extract_youtube(self.video, transcribe_audio=False)
-                config.assert_not_called()
+                apify.assert_called_once_with(self.canonical, "apify-fixture")
                 gemini.assert_not_called()
                 audio.assert_not_called()
 
@@ -187,6 +188,7 @@ class YouTubeIngestTest(unittest.TestCase):
             with (
                 patch.object(ingest.ne, "STUDY_DIR", root),
                 patch.object(ingest.ne, "ensure_dirs"),
+                patch.object(ingest, "_existing_youtube_item", return_value=None),
                 patch.object(ingest.ne, "item_dir", return_value=item),
                 patch.object(ingest.ne, "load_meta", return_value={}),
                 patch.object(ingest.ne, "save_meta") as save,
@@ -319,6 +321,7 @@ class YouTubeIngestTest(unittest.TestCase):
             with (
                 patch.object(ingest.ne, "STUDY_DIR", root),
                 patch.object(ingest.ne, "ensure_dirs"),
+                patch.object(ingest, "_existing_youtube_item", return_value=None),
                 patch.object(ingest.ne, "item_dir", return_value=item),
                 patch.object(ingest.ne, "load_meta", return_value={}),
                 patch.object(ingest.ne, "save_meta"),
@@ -334,6 +337,37 @@ class YouTubeIngestTest(unittest.TestCase):
         self.assertEqual(yt_res["views"], ["video_summary"])
         self.assertEqual(web_res["views"], ["study_guide", "executive"])
         self.assertEqual([c.args[1] for c in gen.call_args_list], ["video_summary", "study_guide", "executive"])
+
+    def test_apify_transcript_parses_segments_and_skips_without_token(self):
+        import io
+        payload = json.dumps([{"data": [{"start": "0.28", "dur": "4.4", "text": "첫 &amp; 문장"},
+                                        {"start": "75.9", "dur": "2", "text": "  둘째\n문장 "},
+                                        {"start": "x", "text": "버림"}]}]).encode()
+        with patch.object(ingest, "urlopen", return_value=io.BytesIO(payload)) as opened:
+            self.assertEqual(ingest._apify_transcript(self.canonical, ""), "")
+            opened.assert_not_called()
+            self.assertEqual(ingest._apify_transcript(self.canonical, "apify-fixture-token"),
+                             "[00:00] 첫 & 문장\n[01:15] 둘째 문장")
+            request = opened.call_args.args[0]
+            self.assertEqual(json.loads(request.data)["videoUrl"], self.canonical)
+            self.assertEqual(request.get_header("Authorization"), "Bearer apify-fixture-token")
+        with patch.object(ingest, "urlopen", side_effect=OSError("down")):
+            self.assertEqual(ingest._apify_transcript(self.canonical, "apify-fixture-token"), "")
+
+    def test_same_video_under_another_address_reuses_the_item(self):
+        import sqlite3
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.execute("CREATE TABLE items (id TEXT, kind TEXT, source_ref TEXT)")
+        conn.executemany("INSERT INTO items VALUES (?, ?, ?)", [
+            ("study_old", "study", "https://youtu.be/dQw4w9WgXcQ?si=tracking"),
+            ("study_pdf", "study", "doc.pdf"),
+        ])
+        with patch.object(ingest.ne, "get_db", return_value=conn), patch.object(ingest, "closing", lambda c: __import__("contextlib").nullcontext(c)):
+            self.assertEqual(ingest._existing_youtube_item("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "study_old")
+            self.assertIsNone(ingest._existing_youtube_item("https://www.youtube.com/watch?v=aaaaaaaaaaa"))
+        self.assertEqual(ingest._youtube_watch("https://www.youtube.com/shorts/dQw4w9WgXcQ"),
+                         "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
 
     def test_call_engine_unwraps_container_value_error_without_traceback(self):
         fake_proc = SimpleNamespace(returncode=2, stdout="", stderr="__NOTES_VALUE_ERROR__:가져올 공개 자막이 없습니다.\n")

@@ -3395,6 +3395,17 @@ def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] |
         guidance, tokens = brief_map[scale]
         return prefix + guidance, tokens, scale
 
+    if template_key == "easy" and chars >= 800:
+        # The easy note picks what matters; long sources should not turn it into a second detailed note.
+        easy_map = {
+            "short": ("짧은 자료다. 핵심 2~3개만 쉬운 말로 600~1,200자 안팎으로 설명하라.", 2000),
+            "medium": ("중간 분량 자료다. 꼭 알아야 할 핵심 3~5개를 골라 1,200~2,500자로 쉽게 설명하라.", 3600),
+            "long": ("긴 자료다. 전체를 복원하지 말고 핵심 5~7개만 골라 2,000~3,500자로 쉽게 설명하라.", 4800),
+            "very_long": ("장편 자료다. 전체를 복원하지 말고 핵심 5~7개만 골라 2,500~4,000자로 쉽게 설명하라.", 5600),
+        }
+        guidance, tokens = easy_map[scale]
+        return prefix + guidance, tokens, scale
+
     is_deep_tpl = template_key in _DEEP_SCALE_TEMPLATES
     short_entry = (
         "매우 짧은 자료(약 800자 미만)다. 원문 분량보다 길게 부풀리지 말고, 확인된 사실·결론·약속만 150~400자(핵심 2~4줄 또는 1개 섹션)로 아주 간결하게 정리하라. 원문에 없는 섹션·배경·억지 분석·빈 체크리스트를 만들지 마라.",

@@ -60,7 +60,7 @@ class PlaudFileListingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             token = folder / "token.json"
-            token.write_text("{}", encoding="utf-8")
+            token.write_text('{"access_token": "fixture-access", "refresh_token": "fixture-refresh"}', encoding="utf-8")
             with (
                 patch.multiple(plaud_sync, STATE_DIR=str(folder), TOKEN_PATH=str(token),
                                LOCK_PATH=str(folder / "sync.lock")),
@@ -84,6 +84,42 @@ class PlaudFileListingTest(unittest.TestCase):
                 self.assertEqual(plaud_sync.run_notes_desk_sync(scheduled=True)["status"], "skipped")
                 self.assertEqual(plaud_sync.run_notes_desk_sync()["status"], "complete")
                 self.assertEqual(poll.call_count, 2)
+
+
+    def test_token_upload_validates_with_plaud_and_keeps_previous_on_reject(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            token = folder / "token.json"
+            old = {"access_token": "old-access-0001", "refresh_token": "old-refresh-0001"}
+            token.write_text(json.dumps(old), encoding="utf-8")
+            new = {"access_token": "new-access-0001", "refresh_token": "new-refresh-0001", "expires_at": 1, "extra": "x"}
+
+            def accept(tok):
+                tok = {**tok, "access_token": "renewed-access-01", "expires_at": 9_999_999_999_999}
+                plaud_sync.save_token(tok)
+                return tok
+
+            with patch.multiple(plaud_sync, STATE_DIR=str(folder), TOKEN_PATH=str(token),
+                                TOKEN_ERROR_PATH=str(folder / "err.json")):
+                with patch.object(plaud_sync, "refresh_token", side_effect=RuntimeError("401")):
+                    status, body = plaud_sync.sync_settings("", True, operation="token", payload={"token": json.dumps(new)})
+                    self.assertEqual(status, 400)
+                    self.assertEqual(json.loads(token.read_text()), old)
+                    self.assertEqual(plaud_sync.token_status()["state"], "ok")
+                    plaud_sync._store_sync_json(Path(plaud_sync.TOKEN_ERROR_PATH), {"at": 5, "error": "HTTPError"})
+                    self.assertEqual(plaud_sync.token_status()["state"], "error")
+                self.assertEqual(plaud_sync.sync_settings("", True, operation="token", payload={"token": "{}"})[0], 400)
+                with patch.object(plaud_sync, "refresh_token", side_effect=accept):
+                    status, body = plaud_sync.sync_settings("", True, operation="token", payload={"token": new})
+                self.assertEqual((status, body["configured"]), (200, True))
+                saved = json.loads(token.read_text())
+                self.assertEqual(saved["refresh_token"], "new-refresh-0001")
+                self.assertNotIn("extra", saved)
+                self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+                self.assertNotIn("new-refresh-0001", json.dumps(body))
+                self.assertEqual(body["auth"]["expires_at"], 9_999_999_999_999)
+                Path(plaud_sync.TOKEN_ERROR_PATH).unlink()
+                self.assertEqual(plaud_sync.token_status()["state"], "ok")
 
 
 class PlaudCoreViewsTest(unittest.TestCase):
@@ -135,7 +171,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
         folder = engine.STATE_DIR / "plaud"
         folder.mkdir()
         token = folder / "token.json"
-        token.write_text("{}", encoding="utf-8")
+        token.write_text('{"access_token": "fixture-access", "refresh_token": "fixture-refresh"}', encoding="utf-8")
         with (
             patch.multiple(plaud_sync, STATE_DIR=str(folder), TOKEN_PATH=str(token),
                            LOCK_PATH=str(folder / "sync.lock"), STATE_PATH=str(folder / "seen.json"),
@@ -293,6 +329,15 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(self.note_dir().joinpath("views/brief.md").read_text(encoding="utf-8"), "## 요약\n\n- 최종 결정 하나.\n- 명시한 조건만.\n")
         self.assertEqual(detail.read_bytes(), original)
         self.assertFalse(second.joinpath("views/brief.md").exists())
+
+    def test_easy_note_is_offered_everywhere_and_stays_short_on_long_sources(self):
+        templates = engine.load_templates()
+        self.assertIn("easy", templates["transcript"])
+        self.assertIn("easy", templates["study"])
+        easy, easy_tokens, _ = engine._length_guidance("easy", "가" * 30000)
+        detailed, detailed_tokens, _ = engine._length_guidance("detailed", "가" * 30000)
+        self.assertIn("2,500~4,000자", easy)
+        self.assertLess(easy_tokens, detailed_tokens)
 
     def test_tutoring_title_beats_lecture_keyword(self):
         for title in ("[수업] AI 자동화 과외 - 예시님", "[수업] 설치 지원", "파이썬 과외 3회차"):

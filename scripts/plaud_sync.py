@@ -73,6 +73,7 @@ STATE_DIR = str(_state_dir)
 STATE_PATH = os.path.join(STATE_DIR, "plaud-seen.json")
 LOCK_PATH = os.path.join(STATE_DIR, "plaud-sync.lock")
 LOG_PATH = os.path.join(STATE_DIR, "plaud-sync.log")
+TOKEN_ERROR_PATH = os.path.join(STATE_DIR, "plaud-token-error.json")
 INBOX_DIR = os.environ.get("NOTES_DESK_INBOX_DIR", os.path.join(DATA_DIR, "vaults", "work-wiki", "02_work", "plaud-inbox"))
 AUDIO_DIR = os.environ.get("NOTES_DESK_AUDIO_DIR", os.path.join(DATA_DIR, "vaults", "work-wiki", "04_assets", "plaud-audio"))
 ENV_PATH = os.environ.get("NOTES_DESK_ENV_PATH", os.path.join(DATA_DIR, ".env"))
@@ -491,6 +492,7 @@ def refresh_token(tok: dict) -> dict:
     if data.get("expires_in"):
         tok["expires_at"] = int(time.time() * 1000) + int(data["expires_in"]) * 1000
     save_token(tok)
+    Path(TOKEN_ERROR_PATH).unlink(missing_ok=True)
     log("token refreshed")
     return tok
 
@@ -508,8 +510,65 @@ def ensure_token(force: bool = False) -> dict:
                     body = e.read().decode()[:200]
                 except Exception:
                     pass
+            code = f" HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else ""
+            _store_sync_json(Path(TOKEN_ERROR_PATH), {"at": int(time.time() * 1000), "error": f"{type(e).__name__}{code}"})
             raise RuntimeError(f"token refresh failed: {e} {body}") from e
     return tok
+
+
+def token_status() -> dict:
+    """Describe the PLAUD login without exposing token values."""
+    path = Path(TOKEN_PATH)
+    try:
+        tok = json.loads(path.read_text(encoding="utf-8"))
+        updated = int(path.stat().st_mtime * 1000)
+    except (OSError, ValueError):
+        return {"state": "missing"}
+    if not isinstance(tok, dict) or not isinstance(tok.get("refresh_token"), str) or not tok["refresh_token"]:
+        return {"state": "missing"}
+    expires = tok.get("expires_at") if type(tok.get("expires_at")) is int else None
+    try:
+        failure = json.loads(Path(TOKEN_ERROR_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        failure = None
+    return {"state": "error" if isinstance(failure, dict) else "ok", "expires_at": expires,
+            "updated_at": updated, **({"error_at": failure.get("at")} if isinstance(failure, dict) else {})}
+
+
+def upload_token(payload: dict) -> None:
+    raw = payload.get("token")
+    try:
+        tok = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        tok = None
+    if (not isinstance(tok, dict) or any(not isinstance(tok.get(k), str) or not 10 <= len(tok[k]) <= 8192
+                                         for k in ("access_token", "refresh_token"))):
+        raise ValueError("access_token과 refresh_token이 들어 있는 tokens-mcp.json 내용을 붙여넣어 주세요.")
+    clean = {"access_token": tok["access_token"], "refresh_token": tok["refresh_token"],
+             "token_type": str(tok.get("token_type") or "bearer")[:20],
+             "expires_at": tok["expires_at"] if type(tok.get("expires_at")) is int else 0}
+    path = Path(TOKEN_PATH)
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = None
+    error_path = Path(TOKEN_ERROR_PATH)
+    previous_error = error_path.read_bytes() if error_path.is_file() else None
+    # ponytail: no lock against a sync refreshing at the same moment; uploads are rare admin actions.
+    _store_sync_json(path, clean)
+    try:
+        ensure_token(force=True)
+    except Exception:
+        if isinstance(previous, dict):
+            _store_sync_json(path, previous)
+        else:
+            path.unlink(missing_ok=True)
+        # A rejected upload says nothing about the token that stays in use.
+        if previous_error is None:
+            error_path.unlink(missing_ok=True)
+        else:
+            _store_sync_json(error_path, json.loads(previous_error))
+        raise ValueError("PLAUD가 이 토큰을 받아들이지 않았습니다. 이전 연결을 그대로 유지합니다.") from None
 
 
 def api_get(tok: dict, path: str):
@@ -751,18 +810,21 @@ def sync_settings(login: str, local_admin: bool, *, operation: str, payload: dic
     baseline = installation_settings(engine.load_env_map(), os.environ)
     if not is_settings_admin(baseline, login, local_admin):
         return 403, {"ok": False, "error": "PLAUD 수집을 관리할 권한이 없습니다."}
-    configured = Path(TOKEN_PATH).is_file()
     try:
+        if operation == "token":
+            upload_token(payload or {})
         settings = update_sync_preferences(payload) if operation == "update" else _sync_preferences()
     except ValueError as error:
         return 400, {"ok": False, "error": str(error)}
+    auth = token_status()
+    configured = auth["state"] != "missing"
     if operation == "sync" and not configured:
         return 409, {"ok": False, "error": "서버에 PLAUD 계정 연결이 필요합니다."}
-    return 200, {"ok": True, **settings, "configured": configured, "last_run": _last_sync_run()}
+    return 200, {"ok": True, **settings, "configured": configured, "auth": auth, "last_run": _last_sync_run()}
 
 
 def run_notes_desk_sync(*, scheduled: bool = False) -> dict:
-    if not Path(TOKEN_PATH).is_file():
+    if token_status()["state"] == "missing":
         return _sync_result("skipped")
     try:
         result = _sync_entry(["--limit", str(_SYNC_BATCH_SIZE)], origin="scheduled" if scheduled else "manual")
