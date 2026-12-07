@@ -345,6 +345,12 @@
     padding: 6px 24px; display: none; align-items: center; gap: 12px; flex-shrink: 0;
   }
   .audio-bar.show { display: flex; }
+  .video-bar { background: var(--glass); border-bottom: 1px solid var(--rule); padding: 6px 24px; flex-shrink: 0; }
+  .video-bar[hidden] { display: none; }
+  .video-bar-head { display: flex; align-items: center; gap: 10px; }
+  .video-frame { display: none; width: min(100%, calc(42vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 8px 0 4px; }
+  .video-bar.open .video-frame { display: block; }
+  .video-frame iframe { width: 100%; height: 100%; border: 0; border-radius: 8px; background: #000; }
   .audio-bar audio { flex: 1 0 160px; height: 30px; min-width: 0; }
   .seg-group {
     display: inline-flex; background: rgba(20, 22, 29, 0.055); padding: 2px; border-radius: 8px; gap: 2px;
@@ -1531,6 +1537,17 @@
         <button class="seg-btn" onclick="setSpeed(1.25)">1.25x</button>
         <button class="seg-btn" onclick="setSpeed(1.5)">1.5x</button>
         <button class="seg-btn" onclick="setSpeed(2)">2x</button>
+      </div>
+    </div>
+
+    <div class="video-bar" id="videoBar" hidden>
+      <div class="video-bar-head">
+        <button type="button" class="btn btn-sm" id="videoToggle" aria-expanded="false" aria-controls="videoFrame">영상 보기</button>
+        <span class="form-note">타임스탬프를 누르면 이 화면에서 그 시점부터 재생합니다.</span>
+      </div>
+      <div class="video-frame" id="videoFrame">
+        <iframe id="videoPlayer" title="YouTube 영상" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
       </div>
     </div>
 
@@ -3194,7 +3211,11 @@ document.getElementById("readerCard").addEventListener("change", async event => 
 
 document.addEventListener("click", event => {
   const badge = event.target.closest("button.ts-badge[data-timestamp]");
-  if (badge) jumpToTimestamp(badge.dataset.timestamp);
+  if (badge) return jumpToTimestamp(badge.dataset.timestamp);
+  const link = event.target.closest("#readerCard a[href], #splitContent a[href]");
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const sec = youtubeLinkSeconds(link);
+  if (sec !== null && seekVideo(sec)) event.preventDefault();
 });
 
 function autoResizeTitle(el) {
@@ -3440,7 +3461,86 @@ function audioViewIsActive() {
   return state.activeView === "refined" || state.activeView === "raw" || splitOpen;
 }
 
+const YOUTUBE_EMBED_ORIGIN = "https://www.youtube-nocookie.com";
+
+function youtubeVideoId(meta) {
+  if (meta?.kind !== "study" || meta.source_type !== "youtube") return "";
+  try {
+    const url = new URL(meta.source_ref || "");
+    const id = url.hostname === "youtu.be" ? url.pathname.slice(1)
+      : url.searchParams.get("v") || url.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]{11})/)?.[1];
+    return /^[\w-]{11}$/.test(id || "") ? id : "";
+  } catch {
+    return "";
+  }
+}
+
+function youtubeCommand(func, args = []) {
+  document.getElementById("videoPlayer").contentWindow?.postMessage(
+    JSON.stringify({event: "command", func, args}), YOUTUBE_EMBED_ORIGIN);
+}
+
+function setVideoOpen(open) {
+  const bar = document.getElementById("videoBar");
+  bar.classList.toggle("open", open);
+  const toggle = document.getElementById("videoToggle");
+  toggle.textContent = open ? "영상 접기" : "영상 보기";
+  toggle.setAttribute("aria-expanded", String(open));
+  if (!open) youtubeCommand("pauseVideo");
+}
+
+function updateVideoView() {
+  const bar = document.getElementById("videoBar");
+  const id = youtubeVideoId(state.detail?.meta);
+  if (bar.dataset.videoId !== id) {
+    bar.dataset.videoId = id;
+    document.getElementById("videoPlayer").removeAttribute("src");
+    setVideoOpen(false);
+  }
+  bar.hidden = !id;
+}
+
+// Returns false when the open item has no video, so callers fall back to the transcript.
+function seekVideo(sec, autoplay = true) {
+  const id = document.getElementById("videoBar").dataset.videoId;
+  if (!id) return false;
+  const frame = document.getElementById("videoPlayer");
+  setVideoOpen(true);
+  if (!frame.getAttribute("src")) {
+    frame.src = `${YOUTUBE_EMBED_ORIGIN}/embed/${id}?enablejsapi=1&playsinline=1&rel=0&start=${Math.floor(sec)}`
+      + `&autoplay=${autoplay ? 1 : 0}&origin=${encodeURIComponent(location.origin)}`;
+  } else {
+    youtubeCommand("seekTo", [sec, true]);
+    if (autoplay) youtubeCommand("playVideo");
+  }
+  return true;
+}
+
+document.getElementById("videoToggle").addEventListener("click", () => {
+  const bar = document.getElementById("videoBar");
+  if (bar.classList.contains("open")) setVideoOpen(false);
+  else if (!document.getElementById("videoPlayer").getAttribute("src")) seekVideo(0, false);
+  else setVideoOpen(true);
+});
+
+function youtubeLinkSeconds(link) {
+  const id = document.getElementById("videoBar").dataset.videoId;
+  if (!id) return null;
+  try {
+    const url = new URL(link.href);
+    if (!/(^|\.)youtube\.com$|^youtu\.be$/.test(url.hostname)) return null;
+    const linked = url.hostname === "youtu.be" ? url.pathname.slice(1) : url.searchParams.get("v");
+    const t = url.searchParams.get("t") || url.searchParams.get("start");
+    if (linked !== id || !t) return null;
+    const parts = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+    return parts ? (+parts[1] || 0) * 3600 + (+parts[2] || 0) * 60 + (+parts[3] || 0) : null;
+  } catch {
+    return null;
+  }
+}
+
 function updateAudioView() {
+  updateVideoView();
   const player = document.getElementById("audioPlayer");
   const active = audioViewIsActive();
   document.getElementById("audioBar").classList.toggle("show", active);
@@ -3477,6 +3577,7 @@ function jumpToTimestamp(ts) {
   const player = document.getElementById("audioPlayer");
   const kind = state.detail?.meta?.kind;
   if (kind !== "transcript" && kind !== "study") return;
+  if (kind === "study" && seekVideo(sec)) return;
   const splitOpen = document.getElementById("workspaceBody").classList.contains("split");
   if (!splitOpen) {
     if (kind === "study") {
