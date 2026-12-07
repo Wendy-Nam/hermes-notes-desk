@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import gzip
 import hashlib
 import json
 import mimetypes
@@ -903,10 +904,19 @@ class NotesHandler(BaseHTTPRequestHandler):
         return result
 
     def send_bytes(self, code: int, data: bytes, ctype: str, *, cache: str = "no-store", csp: str = "") -> None:
+        compressible = ctype.startswith(("text/", "application/javascript", "application/json"))
+        gzipped = compressible and len(data) > 4096 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if gzipped:
+            # ponytail: compresses per request; mermaid (3MB) is immutable-cached by the browser, so this runs rarely.
+            data = gzip.compress(data, 6)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
+        if compressible:
+            self.send_header("Vary", "Accept-Encoding")
+        if gzipped:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("X-Content-Type-Options", "nosniff")
         if csp:
             self.send_header("Content-Security-Policy", csp)

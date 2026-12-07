@@ -294,6 +294,12 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(detail.read_bytes(), original)
         self.assertFalse(second.joinpath("views/brief.md").exists())
 
+    def test_tutoring_title_beats_lecture_keyword(self):
+        for title in ("[수업] AI 자동화 과외 - 예시님", "[수업] 설치 지원", "파이썬 과외 3회차"):
+            with self.subTest(title=title):
+                self.assertEqual(engine._guess_category_from_text("강의 내용 설명", title), "tutoring_out")
+        self.assertEqual(engine._guess_category_from_text("", "AI 수업 세미나 특강"), "lecture")
+
     def test_sales_title_tiebreak_keeps_training_and_internal_sessions_out(self):
         self.assertEqual(engine.CATEGORY_LABELS["meeting"], "회의")
         for title in ("신규 고객 영업 미팅", "영업콜: 견적 설명", "세일즈-콜", "ACME SALES CALL WITH THE CLIENT TEAM"):

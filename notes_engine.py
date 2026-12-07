@@ -2204,11 +2204,21 @@ def reclassify_sales(*, apply: bool = False) -> dict[str, int | bool]:
     return {"ok": True, "candidates": candidates, "changed": changed}
 
 
+_TUTORING_TITLE_CUE = re.compile(r"^\s*\[(?:수업|과외)\]|과외|수강생|튜터링")
+
+
+def _tutoring_title(title: str) -> bool:
+    # "수업" alone also appears in lectures I attend, so only the title prefix or tutoring words count.
+    return bool(_TUTORING_TITLE_CUE.search(title or ""))
+
+
 def _guess_category_from_text(summary_text: str, title: str) -> str:
     if _interview_recording(title):
         return "memo"
     if _explicit_customer_sales_title(title):
         return "sales"
+    if _tutoring_title(title):
+        return "tutoring_out"
     internal_or_training = bool(_NON_CUSTOMER_SALES_TITLE_CUE.search(title or ""))
     blob = f"{title}\n{summary_text}"
     if "종류: 강의" in blob or any(
@@ -2555,7 +2565,8 @@ def sync_index() -> dict[str, int]:
                     meta.update({
                         "kind": "transcript",
                         "category": category if category in CATEGORY_LABELS and category != "study" else (
-                            "sales" if _explicit_customer_sales_title(title) else "meeting"
+                            "sales" if _explicit_customer_sales_title(title)
+                            else "tutoring_out" if _tutoring_title(title) else "meeting"
                         ),
                         "title": title,
                         "orig_title": meta.get("orig_title") or fm.get("title") or title,
@@ -3257,7 +3268,8 @@ def persist_synced_recording(provider, *, external_id, title, recorded_at, trans
             return {"item_id": item_id, "status": "unchanged"}
         folder = item_dir(item_id)
         interview = _interview_recording(title, script)
-        category = "memo" if interview else "sales" if _explicit_customer_sales_title(title) else "meeting"
+        category = ("memo" if interview else "sales" if _explicit_customer_sales_title(title)
+                    else "tutoring_out" if _tutoring_title(title) else "meeting")
         meta = {"id": item_id, "kind": "transcript", "category": category, "title": title.strip() or "회의 기록",
                 "source_type": provider, "source_ref": source_url, "recorded_at": recorded_at or "",
                 "source_version": version, "external_id": external_id, "chars": len(script),
@@ -3939,7 +3951,7 @@ def process_recording(
                 pass
 
     primary_md = _read_transcript(d / "views" / "brief.md") or _read_transcript(d / "views" / "detailed.md") or refined[:3000]
-    short_lines = [ln.strip() for ln in primary_md.splitlines() if ln.strip() and not ln.startswith("#") and not ln.startswith("```")][:4]
+    short_lines = [ln.strip().replace("**", "") for ln in primary_md.splitlines() if ln.strip() and not ln.startswith("#") and not ln.startswith("```")][:4]
     return {
         "item_id": item_id,
         "title": cls["title"],
