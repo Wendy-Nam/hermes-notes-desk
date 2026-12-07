@@ -422,7 +422,10 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertLess(short_tokens, long_tokens)
         self.assertIn("150~400자", short_note)
         self.assertIn("350~800자", mid_short_note)
-        self.assertIn("5,000~9,000자", long_note)
+        self.assertIn("5,500~9,500자", long_note)
+        mid_note, mid_tokens, mid_scale = engine._length_guidance("study_guide", "중간 원문 " * 600, {"duration": "12:00"})
+        self.assertEqual((mid_scale, mid_tokens), ("medium", 6000))
+        self.assertIn("1,800~3,500자", mid_note)
 
         engine.save_meta("scale_item", {"kind": "study", "title": "RAG 특강", "recorded_at": "2026-12-07 10:00 KST", "duration": "03:00"})
         engine.item_dir("scale_item").joinpath("raw.txt").write_text("짧은 RAG 설명 원문입니다.", encoding="utf-8")
@@ -451,6 +454,28 @@ class PlaudCoreViewsTest(unittest.TestCase):
         )
         self.assertEqual((clamped_scale, clamped_tokens), ("short", 1200))
         self.assertIn("원문 분량 약", clamped_note)
+
+        # Non-lecture templates inject matched person/org aliases & apply markdown-safe post-corrections.
+        engine.save_learned_glossary({
+            "people": [{"name": "김지수", "aliases": ["Jisu Kim"]}],
+            "organizations": [{"name": "노바AI", "aliases": ["누바 AI"]}],
+            "terms": [],
+            "active_contexts": [],
+            "corrections": {},
+        })
+        engine.save_local_glossary([], {"누바 AI": "노바AI"})
+        engine.save_meta("meet_gloss", {"kind": "transcript", "category": "meeting", "title": "Google Meet 세션", "recorded_at": "2026-12-07 11:00 KST", "duration": "03:00"})
+        engine.item_dir("meet_gloss").joinpath("raw.txt").write_text("Jisu Kim이 누바 AI 설정을 공유했습니다.", encoding="utf-8")
+        engine.index_item("meet_gloss")
+        fake_md = "## 회의 요약\n\n누바 AI와 `누바 AI` 및 https://example.com/누바%20AI 를 확인함.\n\n```text\n누바 AI\n```"
+        with patch.object(engine, "llm_chat", return_value=(fake_md, "role-chat")) as llm:
+            mg = engine.generate_view("meet_gloss", "meeting", visual="none")
+        self.assertTrue(mg["ok"])
+        prompt_sent = llm.call_args.args[0][1]["content"]
+        self.assertIn("Jisu Kim → 김지수", prompt_sent)
+        saved_md = engine.item_dir("meet_gloss").joinpath("views/meeting.md").read_text(encoding="utf-8")
+        self.assertIn("노바AI와 `누바 AI` 및 https://example.com/누바%20AI", saved_md)
+        self.assertIn("```text\n누바 AI\n```", saved_md)
 
         self.assertEqual(engine.recommend_study_template("Abstract\nMethodology\nBaseline ablation results", source_type="pdf"), "paper_report")
         self.assertEqual(engine.recommend_study_template("Redis vs Kafka 트레이드오프 비교", title="Redis vs Kafka", source_type="web"), "comparison")

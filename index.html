@@ -382,7 +382,7 @@
     border: 1px solid rgba(20, 22, 29, 0.06); border-radius: 16px;
     padding: 42px 44px;
     box-shadow: 0 1px 2px rgba(20, 24, 38, 0.04), 0 12px 32px rgba(20, 24, 38, 0.035);
-    font-size: var(--reader-size); line-height: 1.78; word-break: keep-all; overflow-wrap: anywhere;
+    font-size: var(--reader-size); line-height: 1.82; letter-spacing: -0.008em; word-break: keep-all; overflow-wrap: anywhere;
   }
 
   /* Editorial Document Header inside Reader Paper */
@@ -462,16 +462,19 @@
   /* Editorial Markdown Typography (strict 3-step scale) */
   .md-body h1 { display: none; }
   .md-body h2 {
-    font-size: var(--text-heading); font-weight: 700; letter-spacing: -0.02em; line-height: 1.38;
-    color: var(--ink-strong); margin: 2em 0 0.7em; padding-top: 0.4em;
+    font-size: clamp(1.18rem, 1.35vw, 1.32rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.38;
+    color: var(--ink-strong); margin: 2.1em 0 0.75em; padding-top: 1.15em; border-top: 1px solid var(--rule);
   }
+  .md-body > h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
   .md-body h3 {
-    font-size: var(--text-body); font-weight: 700; color: var(--ink-strong);
-    margin: 1.45em 0 0.5em;
+    font-size: 1.03em; font-weight: 700; color: #1F3B4D;
+    margin: 1.55em 0 0.55em;
   }
-  .md-body p { margin: 0 0 0.95em; }
+  .md-body p { margin: 0 0 1.05em; }
   .md-body ul, .md-body ol { padding-left: 1.35em; margin: 0 0 1.05em; }
-  .md-body li { margin-bottom: 0.42em; }
+  .md-body li { margin-bottom: 0.48em; line-height: 1.76; }
+  .md-body li > ul, .md-body li > ol { margin-top: 0.35em; margin-bottom: 0.35em; }
+  .md-body hr { margin: 1.8em 0; border: 0; border-top: 1px solid var(--rule); }
   .md-body strong { color: var(--ink-strong); font-weight: 650; }
   .md-body a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
   .md-body code {
@@ -499,19 +502,22 @@
   .callout-title { font-weight: 700; font-size: var(--text-sm); margin-bottom: 4px; color: var(--ink-strong); }
   .callout > div > p:last-child { margin-bottom: 0; }
 
-  .table-wrap { overflow-x: auto; margin: 1.1em 0; }
-  .md-body table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  .table-wrap { overflow-x: auto; margin: 1.2em 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+  .md-body table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.58; }
   .md-body th {
-    text-align: left; font-weight: 650; color: var(--ink-strong);
+    text-align: left; font-weight: 650; color: var(--ink-strong); background: var(--canvas);
     padding: 10px 12px; border-bottom: 1.5px solid var(--rule-strong);
   }
   .md-body td { padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  .md-body tbody tr:nth-child(even) { background: rgba(20, 22, 29, 0.018); }
+  .md-body tbody tr:last-child td { border-bottom: 0; }
 
   details {
-    margin: 0.9em 0; padding: 11px 16px; border-radius: 10px;
+    margin: 0.95em 0; padding: 12px 16px; border-radius: 10px;
     background: #F9F9F7; border: 1px solid var(--rule);
   }
   details summary { cursor: pointer; font-weight: 650; color: var(--ink-strong); }
+  details[open] > summary { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
 
   /* Speaker-Diarized Dialogue Rendering */
   .dialogue-stream { display: flex; flex-direction: column; gap: 18px; }
@@ -1491,8 +1497,8 @@
         <button type="button" class="btn btn-primary btn-sm" id="generationRetry" hidden>다시 시도</button>
         <button type="button" class="btn btn-ghost btn-sm" id="generationDismiss" hidden>닫기</button>
       </div>
-      <details class="generation-preview" id="generationPreview" open hidden>
-        <summary id="generationPreviewHeading">작성 중인 초안 · 저장 전</summary>
+      <details class="generation-preview" id="generationPreview" hidden>
+        <summary id="generationPreviewHeading">저장되지 않은 초안 · 생성 실패</summary>
         <pre id="generationPreviewText"></pre>
       </details>
     </div>
@@ -1731,8 +1737,8 @@
     <div class="template-settings">
       <label for="templateVisual">본문 시각자료</label>
       <select id="templateVisual" class="btn btn-sm" name="visual">
+        <option value="none" selected>없음 (빠름)</option>
         <option value="auto">자동</option>
-        <option value="none">없음</option>
         <option value="diagram">도해</option>
         <option value="image">이미지</option>
       </select>
@@ -2017,8 +2023,9 @@ async function reqJson(url, opts = {}) {
 
 async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null) {
   toast(`${label} 진행 중...`, 60000);
-  for (let i = 0; i < 180; i++) {
-    await new Promise(r => setTimeout(r, 2000));
+  for (let i = 0; i < 240; i++) {
+    const delay = i < 10 ? 500 : i < 30 ? 900 : 1500;
+    await new Promise(r => setTimeout(r, delay));
     const data = await readJob(`/api/jobs/${jobId}`);
     const j = data.job;
     onProgress?.(j);
@@ -2645,9 +2652,10 @@ function renderGenerationNotice() {
   document.getElementById("generationDismiss").hidden = !failed;
   document.getElementById("generationExistingSummary").hidden = !showExisting;
   const previewPanel = document.getElementById("generationPreview");
-  previewPanel.hidden = !preview;
-  document.getElementById("generationPreviewHeading").textContent = failed ? "저장되지 않은 초안 · 생성 실패" : "작성 중인 초안 · 저장 전";
-  document.getElementById("generationPreviewText").textContent = preview;
+  previewPanel.hidden = !failed || !preview;
+  if (!failed) previewPanel.open = false;
+  document.getElementById("generationPreviewHeading").textContent = "저장되지 않은 초안 · 생성 실패";
+  document.getElementById("generationPreviewText").textContent = failed ? preview : "";
 }
 
 function updateGenerationPreview(itemId, viewKey, text) {
@@ -4384,7 +4392,7 @@ async function openTemplatePicker() {
   templateGenerationModel.options[1].disabled = true;
   templateGenerationModelStatus.hidden = true;
   document.getElementById("templateLevel").value = templateForView(state.activeView)?.difficulty || "standard";
-  document.getElementById("templateVisual").value = "auto";
+  document.getElementById("templateVisual").value = "none";
   const customInput = document.getElementById("templateCustomInstruction");
   if (customInput) customInput.value = "";
   updateTemplatePickerButton(form);

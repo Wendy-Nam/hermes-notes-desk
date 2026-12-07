@@ -239,7 +239,7 @@ class ViewLifecycleTest(unittest.TestCase):
         self.assertEqual((self.folder / "views" / "brief.md").read_text(encoding="utf-8"), "## Existing brief")
 
     def test_source_extraction_shared_across_templates_until_transcript_changes(self):
-        source = "긴 원문입니다. " * 10001
+        source = "긴 원문입니다. " * 18001
         script = self.folder / "refined.md"
         script.write_text(source)
         with (

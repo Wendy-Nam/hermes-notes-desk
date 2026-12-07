@@ -2792,6 +2792,37 @@ def _apply_deterministic_corrections(text: str, corrections: dict[str, str]) -> 
     )
 
 
+_INLINE_CODE_OR_URL_RE = re.compile(r"(`+[^`]*?`+|https?://[^\s)>\]\"']+)")
+
+
+def _apply_markdown_corrections(text: str, corrections: dict[str, str]) -> str:
+    """Apply deterministic STT corrections to Markdown prose without altering code blocks, inline code, or URLs."""
+    if not text or not corrections:
+        return text
+    out_lines: list[str] = []
+    fence = ""
+    for line in text.splitlines(keepends=True):
+        stripped = line.lstrip()
+        fence_match = re.match(r"^(`{3,}|~{3,})(.*)$", stripped.rstrip("\r\n"))
+        if fence_match:
+            delimiter, info = fence_match.groups()
+            if not fence:
+                fence = delimiter
+            elif delimiter[0] == fence[0] and len(delimiter) >= len(fence) and not info.strip():
+                fence = ""
+            out_lines.append(line)
+            continue
+        if fence:
+            out_lines.append(line)
+            continue
+        parts = _INLINE_CODE_OR_URL_RE.split(line)
+        for idx in range(0, len(parts), 2):
+            if parts[idx]:
+                parts[idx] = _apply_deterministic_corrections(parts[idx], corrections)
+        out_lines.append("".join(parts))
+    return "".join(out_lines)
+
+
 def _paragraph_fallback(text: str) -> str:
     """Break dense ASR blocks into 3-sentence readable paragraphs while keeping timestamps."""
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
@@ -2895,7 +2926,7 @@ def refine_transcript_text(
                 return idx, cleaned_out
         return idx, _apply_deterministic_corrections(ch, corrections)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, max(1, len(chunks)))) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, max(1, len(chunks)))) as ex:
         results = list(ex.map(_refine_one, enumerate(chunks)))
     results.sort(key=lambda x: x[0])
     return "\n\n".join(r[1] for r in results if r[1])
@@ -2969,7 +3000,7 @@ def _map_reduce_prepare(source_text: str, goal_hint: str, *, chat=None) -> str:
         )
         return idx, f"### [구간 {idx + 1}/{total} 상세 추출]\n{out.strip()}"
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, max(1, len(chunks)))) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, max(1, len(chunks)))) as ex:
         mapped = list(ex.map(_extract_chunk, enumerate(chunks)))
     mapped.sort(key=lambda x: x[0])
     return "\n\n".join(x[1] for x in mapped)
@@ -3183,7 +3214,7 @@ def _complete_detailed_recording(draft: str, source: str, prepared: str, *, mode
             return ""
         return extra.strip() if extra.lstrip().startswith("### ") else ""
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, max(1, len(portions)))) as pool:
         additions = [part for part in dict.fromkeys(pool.map(supplement, portions)) if part and part not in draft]
     if not additions:
         return draft
@@ -3233,6 +3264,10 @@ def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] |
     chars = len(source_text.strip())
     if chars < 800:
         scale = "short"
+    elif chars >= 22000:
+        scale = "very_long"
+    elif template_key in _BRIEF_SCALE_TEMPLATES:
+        scale = _heuristic_source_scale(source_text, meta)
     else:
         heuristic = _heuristic_source_scale(source_text, meta)
         scale = choose_note_scale(template_key, heuristic, source_text, meta)
@@ -3260,16 +3295,16 @@ def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] |
     deep_map = {
         "short": short_entry,
         "medium": (
-            "중간 분량 자료(약 5~20분 또는 1,500~8,000자)다. 원문 밀도에 맞춰 핵심 4~7개 포인트로 이유·구체 사례·조건을 연결해 1,200~2,800자 분량으로 균형 있게 작성하라.",
-            4200,
+            "중간 분량 자료(약 5~20분 또는 1,500~8,000자)다. 피상적 1줄 요약으로 뭉개지 말고 핵심 4~7개 주제마다 원리·이유·구체 사례·수치·적용 조건을 충실히 연결해 1,800~3,500자 분량으로 작성하라.",
+            6000 if is_deep_tpl else 4800,
         ),
         "long": (
-            "긴 자료(약 20~50분 또는 8,000~22,000자)다. 6~10개 핵심 포인트 또는 주요 전환점마다 근거·수치·실습 절차·질의응답을 빠짐없이 보존해 3,200~6,200자 분량으로 충실히 작성하라.",
-            8500 if is_deep_tpl else 7000,
+            "긴 자료(약 20~50분 또는 8,000~22,000자)다. 6~10개 핵심 포인트 또는 주요 전환점마다 근거·수치·실습 절차·질의응답을 빠짐없이 보존해 3,500~6,800자 분량으로 충실히 작성하라.",
+            9500 if is_deep_tpl else 7500,
         ),
         "very_long": (
-            "장편 자료(약 50분 이상 또는 22,000자 이상)다. 후반부를 성급히 줄이지 말고 전 구간의 핵심 개념·절차·예외·사례·시점/쪽수 근거를 충실히 복원해 5,000~9,000자 이상으로 작성하라.",
-            10000 if is_deep_tpl else 8000,
+            "장편 자료(약 50분 이상 또는 22,000자 이상)다. 후반부를 성급히 줄이지 말고 전 구간의 핵심 개념·절차·예외·사례·시점/쪽수 근거를 충실히 복원해 5,500~9,500자 이상으로 작성하라.",
+            12000 if is_deep_tpl else 9000,
         ),
     }
     guidance, tokens = deep_map[scale]
@@ -3284,16 +3319,25 @@ def _lecture_glossary_hint(glossary: dict, evidence: str, title: str) -> str:
     hint = f"{title}\n{evidence}"
     rows = glossary.get("settings", {})
     corrections = _contextual_glossary_rows(
-        [row for row in rows.get("corrections", []) if not row.get("hidden")], hint, ("wrong", "right"), 10,
+        [row for row in rows.get("corrections", []) if not row.get("hidden")], hint, ("wrong", "right"), 12,
     )
     spellings = [f"{row['wrong']} → {row['right']}" for row in corrections if row.get("wrong") and row.get("right")]
-    for section, field in (("terms", "term"), ("organizations", "name"), ("people", "name")):
+    for section, field in (("people", "name"), ("organizations", "name"), ("terms", "term")):
         matches = _contextual_glossary_rows(
-            [row for row in rows.get(section, []) if not row.get("hidden")], hint, (field,), 5,
+            [row for row in rows.get(section, []) if not row.get("hidden")], hint, (field,), 6,
         )
-        spellings.extend(row[field] for row in matches if row.get(field))
+        for row in matches:
+            target = str(row.get(field) or "").strip()
+            if not target:
+                continue
+            if section in ("people", "organizations"):
+                for alias in row.get("aliases") or []:
+                    alias_s = str(alias or "").strip()
+                    if len(alias_s) >= 2 and alias_s != target and _glossary_mention(alias_s).search(hint):
+                        spellings.append(f"{alias_s} → {target}")
+            spellings.append(target)
     picked = []
-    remaining = 700
+    remaining = 900
     for spelling in dict.fromkeys(re.sub(r"\s+", " ", value).strip() for value in spellings):
         if not spelling or len(spelling) > 160 or len(spelling) + 2 > remaining:
             continue
@@ -3302,8 +3346,8 @@ def _lecture_glossary_hint(glossary: dict, evidence: str, title: str) -> str:
     if not picked:
         return ""
     return (
-        "\n[이 원문에 나온 용어의 등록 표기]\n"
-        "화제와 맞는 경우 화살표 오른쪽의 등록 표기를 쓰고, 관련 없는 이름이나 용어를 추가하지 않는다.\n"
+        "\n[이 원문에 나온 용어·인물·조직의 등록 표기]\n"
+        "아래 원문에 해당 대상이 등장할 때는 화살표 오른쪽의 등록 표기를 우선 사용하고, 관련 없는 이름이나 용어를 추가하지 않는다.\n"
         + "- " + "\n- ".join(picked)
     )
 
@@ -3369,7 +3413,7 @@ def _write_lecture_sections(source: str, draft_section, *, section_chars: int = 
                 content = f"> 원문 시점 {label}\n\n{first}{newline}{body}"
         return content.strip(), used_model
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(sections))) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, max(1, len(sections)))) as executor:
         written = list(executor.map(lambda entry: write(entry[1], entry[0], preview=entry[0] == 0), enumerate(sections)))
     return "\n\n".join(content for content, _ in written), written[0][1]
 
@@ -3447,13 +3491,13 @@ def generate_view(
     # Give medium-length notes one synthesis pass. If the connected model has a
     # smaller context window, retry with the same chunk preparation as long notes.
     lecture = template_key == "lecture"
-    lecture_glossary = load_glossary() if lecture else {}
+    view_glossary = load_glossary()
     lecture_spellings = ", ".join(dict.fromkeys(
-        term for term in lecture_glossary.get("corrections", {}).values()
+        term for term in view_glossary.get("corrections", {}).values()
         if 2 <= len(term) <= 40 and not re.search(r"[\r\n]", term) and _glossary_mention(term).search(source_text)
-    ))
-    direct = lecture or 14000 < len(source_text) <= 80000
-    prepared = source_text if lecture or len(source_text) <= 80000 else _cached_source_facts(d, source_text, generation_model, prepare)
+    )) if lecture else ""
+    direct = lecture or 14000 < len(source_text) <= 160000
+    prepared = source_text if lecture or len(source_text) <= 160000 else _cached_source_facts(d, source_text, generation_model, prepare)
     series_ctx = _related_series_context(item_id, meta)
     length_note, max_tokens, note_scale = _length_guidance(template_key, source_text, meta)
     if visual == "auto" and note_scale == "short" and template_key not in ("lecture", "study_guide", "paper_report"):
@@ -3517,8 +3561,9 @@ def generate_view(
 
     def draft(evidence: str, *, detect_limit: bool, section_instruction: str = "", preview: bool = True):
         prompt = f"{user_msg}\n<source>\n{evidence}\n</source>{section_instruction or guidance}"
-        if lecture_glossary:
-            prompt += _lecture_glossary_hint(lecture_glossary, evidence, str(meta.get("title") or ""))
+        glossary_hint = _lecture_glossary_hint(view_glossary, evidence, str(meta.get("title") or ""))
+        if glossary_hint:
+            prompt += glossary_hint
         if lecture_spellings and section_instruction:
             continuity = lecture_spellings[:201].rsplit(", ", 1)[0] if len(lecture_spellings) > 200 else lecture_spellings
             prompt += ("\n[전체 강의에서 확인되는 등록 표기]\n"
@@ -3559,9 +3604,10 @@ def generate_view(
 
     if not content.strip():
         raise ValueError("템플릿 응답이 비어 있습니다. 다시 생성해 주세요.")
-    if template_key == "detailed" and len(source_text) >= 14000 and len(content.strip()) < 4000:
+    if template_key in ("detailed", "study_guide") and len(source_text) >= 14000 and len(content.strip()) < 4500:
         content = _complete_detailed_recording(content, source_text, prepared, model=model, tier=tier,
                                                **({"chat": chat} if generation_model != "default" else {}))
+    content = _apply_markdown_corrections(content, view_glossary.get("corrections") or {})
     content, artifact, visual_warning = _template_visual(item_id, view_key, content, visual)
     if not content.strip():
         raise ValueError("템플릿 응답이 비어 있습니다. 다시 생성해 주세요.")
