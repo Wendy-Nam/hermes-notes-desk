@@ -11,6 +11,15 @@ from scripts import plaud_sync
 
 
 class PlaudFileListingTest(unittest.TestCase):
+    def test_recording_start_controls_local_day_independently_of_title_and_upload(self):
+        self.assertEqual(engine.format_dated_title("새 녹음", "", use_today=False), "새 녹음")
+        for stamp in ("2030-01-01T16:30:00", "2030-01-01T16:30:00Z", "2030-01-02T01:30:00+09:00"):
+            meta = {"start_at": stamp, "name": "2040-05-01 12:14", "created_at": "2040-05-01"}
+            self.assertEqual(plaud_sync._resolve_kst_stamp(meta), ("2030-01-02 01:30", "2030-01-02"))
+        self.assertEqual(plaud_sync._resolve_kst_stamp({"start_at": "invalid", "created_at": "2030-01-02"}), ("", ""))
+        self.assertEqual(plaud_sync._resolve_kst_stamp({"start_at": "1700000000000"}),
+                         plaud_sync._resolve_kst_stamp({"start_at": 1700000000}))
+
     def test_file_listing_follows_provider_pages_and_deduplicates(self):
         token = {}
         pages = [
@@ -28,6 +37,24 @@ class PlaudFileListingTest(unittest.TestCase):
         with patch.object(plaud_sync, "api_get", side_effect=[page, page]) as request:
             self.assertEqual(plaud_sync.list_files({}), [{"id": "recording"}])
         self.assertEqual(request.call_count, 2)
+
+    def test_capture_paths_share_legacy_locks_and_honor_explicit_token_path(self):
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp)
+            home = data / "home"
+            legacy_state = data / "data/state"
+            legacy_token = home / ".plaud/tokens-mcp.json"
+            token, state = plaud_sync._capture_paths({}, data, home)
+            self.assertEqual(token, data / "config/plaud/tokens-mcp.json")
+            self.assertEqual(state, data / "state/notes-desk/plaud")
+            legacy_token.parent.mkdir(parents=True)
+            legacy_token.touch()
+            legacy_state.mkdir(parents=True)
+            (legacy_state / "plaud-seen.json").touch()
+            self.assertEqual(plaud_sync._capture_paths({}, data, home), (legacy_token, legacy_state))
+            new_token = data / "private/test-token.json"
+            config = {"NOTES_DESK_PLAUD_TOKEN_FILE": str(new_token), "PLAUD_STATE_DIR": str(legacy_state)}
+            self.assertEqual(plaud_sync._capture_paths(config, data, home), (new_token, legacy_state))
 
     def test_managed_sync_changes_scheduler_and_prevents_double_polling(self):
         with tempfile.TemporaryDirectory() as tmp:

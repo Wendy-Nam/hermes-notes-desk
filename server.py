@@ -38,6 +38,8 @@ if BASE_PATH == "/":
 HERE = Path(__file__).resolve().parent
 IN_CONTAINER = Path("/.dockerenv").exists()
 CONTAINER_NAME = os.environ.get("NOTES_DESK_CONTAINER", "").strip()
+TRANSCRIPTION_CONTAINER = os.environ.get("NOTES_DESK_TRANSCRIPTION_CONTAINER", "").strip()
+TRANSCRIPTION_USER = os.environ.get("NOTES_DESK_TRANSCRIPTION_USER", "").strip()
 CONTAINER_DATA_DIR = Path(os.environ.get("NOTES_DESK_CONTAINER_DATA_DIR", "/opt/data"))
 
 
@@ -192,6 +194,14 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
             kwargs["_on_preview"] = _on_preview
         return func(*args, **kwargs)
 
+    transcription = bool(TRANSCRIPTION_CONTAINER and (
+        func is doc_ingest.ingest_audio or func.__module__ == "scripts.plaud_sync"
+    ))
+    container = TRANSCRIPTION_CONTAINER if transcription else CONTAINER_NAME
+    user = TRANSCRIPTION_USER if transcription else "hermes"
+    if not user:
+        raise RuntimeError("Notes Desk transcription worker user is missing.")
+
     payload = json.dumps([args, kwargs], ensure_ascii=False)
     script = "\n".join((
         "import sys, json",
@@ -213,18 +223,20 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
         "NOTES_DESK_DATA_DIR": str(CONTAINER_DATA_DIR),
         "NOTES_DESK_APP_DIR": str(CONTAINER_APP_DIR),
     }
-    for key in ("NOTES_DESK_STATE_DIR", "NOTES_DESK_INBOX_DIR", "NOTES_DESK_STUDY_DIR", "NOTES_DESK_AUDIO_DIR", "NOTES_DESK_ENV_PATH"):
+    for key in ("NOTES_DESK_STATE_DIR", "NOTES_DESK_INBOX_DIR", "NOTES_DESK_STUDY_DIR", "NOTES_DESK_AUDIO_DIR",
+                "NOTES_DESK_ENV_PATH", "NOTES_DESK_CONFIG_DIR", "NOTES_DESK_PLAUD_TOKEN_FILE", "NOTES_DESK_PLAUD_STATE_DIR",
+                "NOTES_DESK_VAULT_ROOT"):
         value = os.environ.get(key)
         if value:
             env[key] = str(_container_path(Path(value)))
-    if func is connection_settings.service_settings or func.__module__ in {
+    if func in (connection_settings.service_settings, ne.service_tutor_persona, ne.service_vault_imports) or func.__module__ in {
         "mcp_connections", "meeting_sync", "readray_sync", "scripts.plaud_sync",
     }:
         for key in ("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "NOTES_DESK_HERMES_TUTOR_LOGIN"):
             if key in os.environ:
                 env[key] = os.environ[key]
     env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
-    command = ["docker", "exec", "-i", "-u", "hermes", *env_args, CONTAINER_NAME, "python3", "-c", script]
+    command = ["docker", "exec", "-i", "-u", user, *env_args, container, "python3", "-c", script]
     timeout = 7200 if func is doc_ingest.ingest_audio or func.__name__ == "run_notes_desk_sync" else 600
     proc = (_stream_container_call(command, payload, timeout, _on_preview) if _on_preview else
             subprocess.run(command, input=payload, text=True, capture_output=True, timeout=timeout))
@@ -679,7 +691,7 @@ class NotesHandler(BaseHTTPRequestHandler):
     def tutor_identity_answer(self, owner: str) -> str:
         config = ne.runtime_config()
         if self.tutor_backend(owner, config) == "model":
-            return "지금 이 대화는 AI 튜터의 일반 모델 API를 사용합니다."
+            return f"지금 이 대화의 튜터는 ‘{ne.load_tutor_persona()['tutor_name']}’입니다. 일반 모델 API를 사용합니다."
         if not self.hermes_login_matches(config):
             return "이 대화의 Hermes 연결을 사용하려면 계정 설정을 확인해 주세요."
         profile = self.tutor_profile(config)
@@ -699,7 +711,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             if not isinstance(body, dict) or (want_backend is None and want_mode is None):
                 raise TutorSessionError(400, "튜터 설정 항목을 확인하세요.")
             if want_backend is not None:
-                if want_backend not in ("hermes", "model"):
+                if want_backend not in ("hermes", "model", "inherit"):
                     raise TutorSessionError(400, "튜터 연결 방식을 선택하세요.")
                 if want_backend == "hermes" and not self.hermes_login_matches(config):
                     raise TutorSessionError(403, "이 계정에 연결된 Hermes가 없습니다.")
@@ -712,13 +724,52 @@ class NotesHandler(BaseHTTPRequestHandler):
                 store.set_default_mode(owner, want_mode, fallback_backend=self.tutor_backend(owner, config))
         backend = self.tutor_backend(owner, config)
         mode = store.default_mode(owner, "auto")
+        personal_backend = store.backend_preference(owner) or "inherit"
         return {
             "backend": backend,
+            "backend_preference": personal_backend,
             "default_mode": mode,
             "hermes_available": profile["available"],
             "hermes_name": profile["name"],
-            "display_name": profile["name"] if backend == "hermes" and profile["available"] else "AI 튜터",
+            "display_name": profile["name"] if backend == "hermes" else ne.load_tutor_persona()["tutor_name"],
         }
+
+    def vault_import_settings(self, *, write: bool = False) -> None:
+        login = self.who()
+        local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+        payload = None
+        if write:
+            if self.headers.get_content_type() != "application/json":
+                return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
+            try:
+                payload = self.read_json_body(limit=16 * 1024)
+            except (UnicodeError, ValueError):
+                self.close_connection = True
+                return self.send_json(400, {"ok": False, "error": "Obsidian 폴더 요청을 확인하세요."})
+        try:
+            status, result = _call_engine(ne.service_vault_imports, login, local_admin, write=write, payload=payload)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.log_message("Vault folder settings unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "Obsidian 폴더 설정을 열지 못했습니다."})
+        return self.send_json(status, result)
+
+    def tutor_persona(self, *, write: bool = False) -> None:
+        login = self.who()
+        local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+        payload = None
+        if write:
+            if self.headers.get_content_type() != "application/json":
+                return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
+            try:
+                payload = self.read_json_body(limit=32 * 1024)
+            except (UnicodeError, ValueError):
+                return self.send_json(400, {"ok": False, "error": "페르소나 수정 요청을 확인하세요."})
+        try:
+            status, result = _call_engine(ne.service_tutor_persona, login, local_admin, write=write, payload=payload)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.log_message("Tutor persona unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "튜터 페르소나 설정을 열지 못했습니다."})
+        return self.send_json(status, result)
 
     def tutor_hermes_context(self, *, owner: str, session_id: str, request_id: str) -> dict[str, str] | None:
         config = ne.runtime_config()
@@ -938,6 +989,10 @@ class NotesHandler(BaseHTTPRequestHandler):
 
         if path == "/api/settings/tutor":
             return self.tutor_result(self.tutor_preferences)
+        if path == "/api/settings/tutor/persona":
+            return self.tutor_persona()
+        if path == "/api/settings/obsidian":
+            return self.vault_import_settings()
 
         if path == "/api/settings/connections":
             return self.connection_settings()
@@ -1059,6 +1114,10 @@ class NotesHandler(BaseHTTPRequestHandler):
         path, _ = self.norm_path()
         if path == "/api/settings/connections":
             return self.connection_settings(write=True)
+        if path == "/api/settings/tutor/persona":
+            return self.tutor_persona(write=True)
+        if path == "/api/settings/obsidian":
+            return self.vault_import_settings(write=True)
         if path == "/api/settings/plaud":
             return self.plaud_settings("update")
         meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)

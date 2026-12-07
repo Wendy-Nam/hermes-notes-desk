@@ -29,8 +29,20 @@ ALLOWLIST="${NOTES_DESK_ALLOWED_LOGINS_FILE:-/var/lib/notes-desk/allowed_logins.
 UNIT_DIR=/etc/systemd/system
 DOCKER_SOCKET=/var/run/docker.sock
 DOCKER_CONFIG_DIR=/var/lib/notes-desk
+TRANSCRIPTION_CONTAINER=${NOTES_DESK_TRANSCRIPTION_CONTAINER-}
+if [[ ! ${NOTES_DESK_TRANSCRIPTION_CONTAINER+x} && -r $UNIT_DIR/notes-desk.service ]]; then
+  while IFS= read -r line; do
+    if [[ $line == Environment=NOTES_DESK_TRANSCRIPTION_CONTAINER=* ]]; then
+      TRANSCRIPTION_CONTAINER=${line#*=NOTES_DESK_TRANSCRIPTION_CONTAINER=}
+      break
+    fi
+  done < "$UNIT_DIR/notes-desk.service"
+fi
 
 [[ $CONTAINER =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || fail "Invalid Docker container name."
+[[ -z $TRANSCRIPTION_CONTAINER || $TRANSCRIPTION_CONTAINER =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] ||
+  fail "Invalid Notes Desk transcription container name."
+[[ $TRANSCRIPTION_CONTAINER != "$CONTAINER" ]] || fail "Use a separate Notes Desk transcription container."
 [[ $BASE_PATH =~ ^(/[a-zA-Z0-9_-]+)+$ ]] || fail "Set NOTES_DESK_BASE_PATH to a path such as /notes."
 [[ $PORT =~ ^[1-9][0-9]{0,4}$ && $PORT -le 65535 ]] || fail "Set NOTES_DESK_PORT to a valid TCP port."
 
@@ -60,12 +72,16 @@ APP_DIR="${NOTES_DESK_HOST_APP_DIR:-$DATA_DIR/$APP_RELATIVE}"
 [[ $APP_DIR == "$DATA_DIR/$APP_RELATIVE" || $APP_DIR -ef $DATA_DIR/$APP_RELATIVE ]] ||
   fail "The host app directory must match the container app mount at $DATA_DIR/$APP_RELATIVE."
 STATE_DIR="${NOTES_DESK_STATE_DIR:-$DATA_DIR/state/notes-desk}"
+INBOX_DIR="${NOTES_DESK_INBOX_DIR:-$DATA_DIR/vaults/work-wiki/02_work/plaud-inbox}"
+AUDIO_DIR="${NOTES_DESK_AUDIO_DIR:-$DATA_DIR/vaults/work-wiki/04_assets/plaud-audio}"
+STUDY_DIR="${NOTES_DESK_STUDY_DIR:-$DATA_DIR/vaults/work-wiki/02_work/study-library}"
+VAULT_ROOT="${NOTES_DESK_VAULT_ROOT:-}"
 
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
   mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
   assets/meeting-apps.png assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
-  persona.example.yaml requirements.txt scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py server.py
+  persona.example.yaml requirements.txt install-transcription-worker.sh scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py server.py
   skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py
 )
 if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then
@@ -86,10 +102,17 @@ for path in "$APP_DIR/assets" "$APP_DIR/scripts" "$APP_DIR/skills" "$APP_DIR/ski
 done
 
 # The values below are inserted in quoted systemd unit settings.
-for path in "$APP_DIR" "$DATA_DIR" "$CONTAINER_DATA_DIR" "$CONTAINER_APP_DIR" "$STATE_DIR" "$ALLOWLIST"; do
+for path in "$APP_DIR" "$DATA_DIR" "$CONTAINER_DATA_DIR" "$CONTAINER_APP_DIR" "$STATE_DIR" "$INBOX_DIR" "$AUDIO_DIR" "$STUDY_DIR" "$ALLOWLIST"; do
   [[ $path == /* && $path != *['"\$%']* && $path != *[[:cntrl:]]* ]] ||
     fail "Use absolute service paths without shell or systemd metacharacters."
 done
+if [[ -n $VAULT_ROOT ]]; then
+  [[ $VAULT_ROOT == /* && $VAULT_ROOT != *['"\$%']* && $VAULT_ROOT != *[[:cntrl:]]* ]] ||
+    fail "Use an absolute NOTES_DESK_VAULT_ROOT without shell or systemd metacharacters."
+  VAULT_ROOT=$(realpath -e -- "$VAULT_ROOT")
+  [[ -d $VAULT_ROOT && $VAULT_ROOT == "$DATA_ROOT/"* ]] ||
+    fail "NOTES_DESK_VAULT_ROOT must be inside the host data mount."
+fi
 STATE_ROOT=$(realpath -m -- "$STATE_DIR")
 [[ $STATE_ROOT == "$DATA_ROOT/"* ]] || fail "NOTES_DESK_STATE_DIR must be inside the host data mount."
 CONTAINER_STATE_DIR="$CONTAINER_DATA_DIR/${STATE_ROOT#"$DATA_ROOT"/}"
@@ -99,6 +122,50 @@ SERVICE_GID=$(stat -Lc %g -- "$DATA_DIR")
 DOCKER_GID=$(stat -Lc %g -- "$DOCKER_SOCKET")
 [[ $SERVICE_UID != 0 ]] || fail "The host data mount must be owned by the non-root Hermes runtime user."
 RUN_AS_HERMES=(/usr/bin/setpriv --reuid="$SERVICE_UID" --regid="$SERVICE_GID" --groups="$DOCKER_GID")
+TRANSCRIPTION_TARGET=${TRANSCRIPTION_CONTAINER:-$CONTAINER}
+TRANSCRIPTION_USER=hermes
+if [[ -n $TRANSCRIPTION_CONTAINER ]]; then
+  TRANSCRIPTION_USER="$SERVICE_UID:$SERVICE_GID"
+  worker_mounts=$(docker --host "unix://$DOCKER_SOCKET" inspect --format '{{range .Mounts}}{{println .Destination .Source .RW}}{{end}}' "$TRANSCRIPTION_TARGET") ||
+    fail "Start the Notes Desk transcription worker '$TRANSCRIPTION_TARGET' before installing."
+  writable_mounts=("$STATE_DIR" "$INBOX_DIR" "$AUDIO_DIR" "$STUDY_DIR")
+  for path in "$DATA_DIR/data/state" "$DATA_DIR/home/.plaud" "$DATA_DIR/config/plaud"; do
+    if [[ -d $path ]]; then writable_mounts+=("$path"); fi
+  done
+  worker_writable=()
+  for path in "$APP_DIR" "${writable_mounts[@]}"; do
+    host_path=$(realpath -m -- "$path")
+    [[ $host_path == "$DATA_ROOT/"* ]] || fail "Worker paths must be inside the shared host data directory."
+    expected_dest="$CONTAINER_DATA_DIR/${host_path#"$DATA_ROOT"/}"
+    matched_dest=
+    mapped_source=
+    matched_mode=
+    while IFS=' ' read -r dest source mode; do
+      if [[ -n $dest && ( $expected_dest == "$dest" || $expected_dest == "$dest/"* ) && ${#dest} -gt ${#matched_dest} ]]; then
+        matched_dest=$dest
+        mapped_source="$source${expected_dest#"$dest"}"
+        matched_mode=$mode
+      fi
+    done <<< "$worker_mounts"
+    [[ -n $mapped_source && $(realpath -m -- "$mapped_source") == "$host_path" ]] ||
+      fail "Worker '$TRANSCRIPTION_TARGET' must share $host_path at $expected_dest."
+    if [[ $path != "$APP_DIR" ]]; then
+      [[ $matched_mode == true ]] || fail "Worker mount at $expected_dest must be writable."
+      worker_writable+=("$expected_dest")
+    fi
+  done
+  WORKER_CHECK='import os, shutil, sys, yaml
+assert shutil.which("ffmpeg") and shutil.which("ffprobe"), "Install FFmpeg and FFprobe in worker."
+for path in sys.argv[1:]:
+    assert os.path.isdir(path) and os.access(path, os.R_OK | os.W_OK | os.X_OK), f"Worker cannot write {path}."
+    for name in ("index.db", "index.db-wal", "index.db-shm", "plaud-sync.lock.guard", "tokens-mcp.json"):
+        file = os.path.join(path, name)
+        assert not os.path.exists(file) or os.access(file, os.R_OK | os.W_OK), f"Worker cannot access {file}."'
+  DOCKER_CONFIG="$DOCKER_CONFIG_DIR" "${RUN_AS_HERMES[@]}" docker --host "unix://$DOCKER_SOCKET" \
+    exec -u "$TRANSCRIPTION_USER" "$TRANSCRIPTION_TARGET" python3 -B -c "$WORKER_CHECK" "${worker_writable[@]}" ||
+    fail "Verify the transcription worker runtime and shared data permissions."
+fi
+
 for path in "$APP_DIR" "$DATA_DIR" "$STATE_DIR" "$STATE_DIR/index.db"; do
   if [[ -e $path ]] && ! "${RUN_AS_HERMES[@]}" test -w "$path"; then
     fail "Service UID $SERVICE_UID cannot write to $path."
@@ -160,6 +227,12 @@ Environment=NOTES_DESK_BASE_PATH=${BASE_PATH}
 Environment="NOTES_DESK_DATA_DIR=${DATA_DIR}"
 Environment="NOTES_DESK_STATE_DIR=${STATE_DIR}"
 Environment=NOTES_DESK_CONTAINER=${CONTAINER}
+Environment=NOTES_DESK_TRANSCRIPTION_CONTAINER=${TRANSCRIPTION_CONTAINER}
+Environment=NOTES_DESK_TRANSCRIPTION_USER=${TRANSCRIPTION_USER}
+Environment="NOTES_DESK_INBOX_DIR=${INBOX_DIR}"
+Environment="NOTES_DESK_AUDIO_DIR=${AUDIO_DIR}"
+Environment="NOTES_DESK_STUDY_DIR=${STUDY_DIR}"
+Environment="NOTES_DESK_VAULT_ROOT=${VAULT_ROOT}"
 Environment="NOTES_DESK_CONTAINER_DATA_DIR=${CONTAINER_DATA_DIR}"
 Environment="NOTES_DESK_CONTAINER_APP_DIR=${CONTAINER_APP_DIR}"
 Environment="NOTES_DESK_ALLOWED_LOGINS_FILE=${ALLOWLIST}"
@@ -223,7 +296,7 @@ Type=oneshot
 TimeoutStartSec=2h
 Environment=DOCKER_CONFIG=${DOCKER_CONFIG_DIR}
 Environment="NOTES_DESK_STATE_DIR=${CONTAINER_STATE_DIR}"
-ExecStart=${RUN_AS_HERMES[*]} docker --host "unix://${DOCKER_SOCKET}" exec -u hermes -e "NOTES_DESK_DATA_DIR=${CONTAINER_DATA_DIR}" -e "NOTES_DESK_APP_DIR=${CONTAINER_APP_DIR}" -e NOTES_DESK_STATE_DIR ${CONTAINER} python3 -B "${CONTAINER_APP_DIR}/scripts/plaud_sync.py" --notes-desk-scheduled
+ExecStart=${RUN_AS_HERMES[*]} docker --host "unix://${DOCKER_SOCKET}" exec -u ${TRANSCRIPTION_USER} -e "NOTES_DESK_DATA_DIR=${CONTAINER_DATA_DIR}" -e "NOTES_DESK_APP_DIR=${CONTAINER_APP_DIR}" -e NOTES_DESK_STATE_DIR -e "NOTES_DESK_INBOX_DIR=${CONTAINER_DATA_DIR}/${INBOX_DIR#"$DATA_DIR"/}" -e "NOTES_DESK_AUDIO_DIR=${CONTAINER_DATA_DIR}/${AUDIO_DIR#"$DATA_DIR"/}" -e "NOTES_DESK_STUDY_DIR=${CONTAINER_DATA_DIR}/${STUDY_DIR#"$DATA_DIR"/}" ${TRANSCRIPTION_TARGET} python3 -B "${CONTAINER_APP_DIR}/scripts/plaud_sync.py" --notes-desk-scheduled
 UNIT
 cat > "$UNIT_TMP/notes-desk-plaud.timer" <<'UNIT'
 [Unit]

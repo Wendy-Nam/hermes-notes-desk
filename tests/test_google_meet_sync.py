@@ -1,6 +1,7 @@
 from contextlib import closing
 import json
 import os
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -22,6 +23,27 @@ def docs_tab(title, text, children=()):
 
 
 class GoogleMeetSyncTest(unittest.TestCase):
+    def test_connection_status_uses_successful_records_for_the_configured_route(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            database = home / "index.db"
+            config = {"NOTES_DESK_GOOGLE_ACCESS_TOKEN": "fixture", "COMPOSIO_API_KEY": "fixture",
+                      "NOTES_DESK_COMPOSIO_DRIVE_ACCOUNT_ID": "workspace"}
+            with closing(sqlite3.connect(database)) as conn, conn:
+                conn.execute("CREATE TABLE google_meet_poll (provider, document_id, outcome, checked_at)")
+                conn.executemany("INSERT INTO google_meet_poll VALUES (?,?,?,?)", (
+                    ("google", "workspace", "imported", 300),
+                    ("composio", "old-proxy", "unchanged", 100),
+                    ("composio", "restricted", "inaccessible", 400),
+                ))
+            self.assertEqual(sync.connection_status(database, config, home), {
+                "configured": True, "provider": "google", "last_success_at": "1970-01-01T00:05:00+00:00",
+            })
+            config["NOTES_DESK_GOOGLE_MEET_PROVIDER"] = "composio"
+            self.assertEqual(sync.connection_status(database, config, home)["provider"], "composio")
+            config.pop("COMPOSIO_API_KEY")
+            self.assertFalse(sync.connection_status(database, config, home)["configured"])
+
     def test_all_doc_tabs_are_walked_and_both_artifact_types_survive(self):
         original = "00:13 Speaker A: Original transcript continues.\n00:50 Speaker B: final line beyond recap."
         def reader(url, service):

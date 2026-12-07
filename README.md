@@ -101,6 +101,17 @@ sudo bash ./install-host-service.sh --check "$container"
 sudo bash ./install-host-service.sh "$container"
 ```
 
+To run audio uploads and PLAUD capture independently of the Hermes container, use the existing host data mount as `data` and a Docker `network` that can reach your model API. Supply a private env file with only the transcription, model and settings-admin variables the worker needs.
+
+```bash
+sudo env NOTES_DESK_TRANSCRIPTION_NETWORK="$network" \
+  NOTES_DESK_TRANSCRIPTION_ENV_FILE="$worker_env" bash install-transcription-worker.sh "$data"
+sudo env NOTES_DESK_TRANSCRIPTION_CONTAINER=notes-desk-transcription bash install-host-service.sh --check "$container"
+sudo env NOTES_DESK_TRANSCRIPTION_CONTAINER=notes-desk-transcription bash install-host-service.sh "$container"
+```
+
+The worker shares existing recordings, processing history and locks. Pause the old Hermes schedule after verifying the worker’s first collection. Reinstalling the host service preserves the selected worker.
+
 The installer discovers the host mount, copies the distributed files into its `apps/notes-desk` directory, and starts systemd on loopback behind Tailscale Serve. Run the same commands from the new release for upgrades. The installer preserves the vault, generated notes, index, private settings, Plaud processing history, and login allowlist.
 
 Open the printed Tailnet URL ending in `/notes`. From your signed-in device, verify an existing deployment using the following commands.
@@ -202,6 +213,10 @@ Use `--days 90` for a first import beyond the default 14-day window. Use `--dry-
 
 For an existing PLAUD job that calls `$profile/scripts/plaud_sync.py`, back up that script and install the same launcher under its name. Both jobs will use the installed app version on subsequent upgrades.
 
+### Obsidian imports and glossary learning
+
+Under **Settings → General → Obsidian vault**, check the transcript and study folders read by the worker. Administrators can change import folders within the mounted vault. Capture still uses its configured output directories. New glossary entries require a significant, source-grounded spelling in three distinct notes. Reprocessing the same note counts once. Saving a duplicate name merges aliases and details into the existing entry.
+
 ### Optional JEV ranking
 
-Set `NOTES_DESK_JEV=1` in your private configuration to use your installed Hermes JEV client. Recording templates follow the recording category. In tutor search, the client receives excerpts to rank retrieved passages against the question. A recording script retains its chronological order. The client must permit private text. If it is unavailable, Notes Desk uses its original classification and retrieval order.
+Under **Settings → AI connections → JEV**, enter, rotate or clear the API key. Test it before saving with a synthetic example. Enable JEV and allow private note use for recommendations and tutor search. Regular search can send excerpts. Strict personal-experience searches check speaker attribution and concrete adverse consequences before sending anonymous evidence features for scoring. An empty candidate set returns no citations. Scripts keep their chronological order. An existing Hermes client's private-data veto takes precedence.

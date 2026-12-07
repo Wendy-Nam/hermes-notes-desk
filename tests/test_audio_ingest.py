@@ -1,5 +1,6 @@
 import io
 import json
+from subprocess import CompletedProcess
 import os
 import shutil
 import tempfile
@@ -38,6 +39,29 @@ def rejected_caption(start=0, end=1):
 
 
 class AudioTranscriptionTest(unittest.TestCase):
+    def test_host_routes_audio_and_plaud_to_selected_worker(self):
+        result = CompletedProcess([], 0, '{"ok": true}', "")
+        with (
+            patch.multiple(server, CONTAINER_NAME="optional-agent", TRANSCRIPTION_CONTAINER="notes-worker",
+                           TRANSCRIPTION_USER="10001:10001"),
+            patch.object(server.subprocess, "run", return_value=result) as run,
+        ):
+            for function, args in (
+                (doc_ingest.ingest_audio, ("/opt/data/state/notes-desk/uploads/example.wav",)),
+                (plaud_sync.sync_settings, ("owner@example.test", False)),
+                (plaud_sync.run_notes_desk_sync, ()),
+            ):
+                self.assertTrue(server._call_engine(function, *args)["ok"])
+                command = run.call_args.args[0]
+                self.assertIn("notes-worker", command)
+                self.assertIn("10001:10001", command)
+                self.assertNotIn("optional-agent", command)
+            server._call_engine(ne.rag_status)
+            command = run.call_args.args[0]
+            self.assertIn("optional-agent", command)
+            self.assertIn("hermes", command)
+            self.assertNotIn("notes-worker", command)
+
     def test_missing_peak_measurement_still_allows_transcription(self):
         with patch.object(plaud_sync.subprocess, "run", side_effect=OSError("ffmpeg unavailable")):
             self.assertFalse(plaud_sync._is_digitally_silent("fixture.mp3"))

@@ -28,7 +28,8 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tutor_preferences (
     owner TEXT PRIMARY KEY,
     backend TEXT NOT NULL CHECK (backend IN ('model', 'hermes')),
-    default_mode TEXT NOT NULL DEFAULT 'auto' CHECK (default_mode IN ('auto', 'free'))
+    default_mode TEXT NOT NULL DEFAULT 'auto' CHECK (default_mode IN ('auto', 'free')),
+    inherit_backend INTEGER NOT NULL DEFAULT 0 CHECK (inherit_backend IN (0, 1))
 );
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
@@ -99,9 +100,15 @@ class TutorSessions:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
             if "kind" not in columns:
                 conn.execute("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'tutor'")
-            pref_cols = {row["name"] for row in conn.execute("PRAGMA table_info(tutor_preferences)").fetchall()}
-            if "default_mode" not in pref_cols:
-                conn.execute("ALTER TABLE tutor_preferences ADD COLUMN default_mode TEXT NOT NULL DEFAULT 'auto'")
+            pref_cols = {row["name"] for row in conn.execute("PRAGMA table_info(tutor_preferences)")}
+            if not {"default_mode", "inherit_backend"} <= pref_cols:
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    pref_cols = {row["name"] for row in conn.execute("PRAGMA table_info(tutor_preferences)")}
+                    if "default_mode" not in pref_cols:
+                        conn.execute("ALTER TABLE tutor_preferences ADD COLUMN default_mode TEXT NOT NULL DEFAULT 'auto'")
+                    if "inherit_backend" not in pref_cols:
+                        conn.execute("ALTER TABLE tutor_preferences ADD COLUMN inherit_backend INTEGER NOT NULL DEFAULT 0")
         except Exception:
             conn.close()
             raise
@@ -134,14 +141,19 @@ class TutorSessions:
         return messages
 
     def backend(self, owner: str, default: str) -> str:
+        return self.backend_preference(owner) or default
+
+    def backend_preference(self, owner: str) -> str | None:
         with closing(self._connect()) as conn:
-            row = conn.execute("SELECT backend FROM tutor_preferences WHERE owner = ?", (owner,)).fetchone()
-        return row["backend"] if row else default
+            row = conn.execute("SELECT backend FROM tutor_preferences WHERE owner = ? AND inherit_backend = 0", (owner,)).fetchone()
+        return row["backend"] if row else None
 
     def set_backend(self, owner: str, backend: str) -> None:
+        inherit = backend == "inherit"
         with closing(self._connect()) as conn, conn:
-            conn.execute("""INSERT INTO tutor_preferences(owner, backend) VALUES (?, ?)
-                            ON CONFLICT(owner) DO UPDATE SET backend = excluded.backend""", (owner, backend))
+            conn.execute("""INSERT INTO tutor_preferences(owner, backend, inherit_backend) VALUES (?, ?, ?)
+                            ON CONFLICT(owner) DO UPDATE SET backend = excluded.backend,
+                            inherit_backend = excluded.inherit_backend""", (owner, "model" if inherit else backend, inherit))
 
     def default_mode(self, owner: str, default: str = "auto") -> str:
         with closing(self._connect()) as conn:
@@ -154,7 +166,7 @@ class TutorSessions:
             raise TutorSessionError(400, "질문 모드를 확인하세요.")
         with closing(self._connect()) as conn, conn:
             conn.execute(
-                """INSERT INTO tutor_preferences(owner, backend, default_mode) VALUES (?, ?, ?)
+                """INSERT INTO tutor_preferences(owner, backend, default_mode, inherit_backend) VALUES (?, ?, ?, 1)
                    ON CONFLICT(owner) DO UPDATE SET default_mode = excluded.default_mode""",
                 (owner, fallback_backend, mode),
             )

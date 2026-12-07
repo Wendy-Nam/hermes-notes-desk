@@ -717,6 +717,35 @@ def discover(reader, args, since, stats):
     return list(documents.values())
 
 
+def connection_status(db_path, config, home):
+    """Summarize configured routes and the last locally confirmed import or fetch."""
+    selected = config.get("NOTES_DESK_GOOGLE_MEET_PROVIDER") or "auto"
+    google_token = Path(config.get("NOTES_DESK_GOOGLE_TOKEN_FILE") or home / "google_token.json").expanduser()
+    composio_helper = Path(config.get("NOTES_DESK_HERMES_MCP_HELPER") or home / "scripts/work_mcp.py").expanduser()
+    wired = {
+        "google": bool(config.get("NOTES_DESK_GOOGLE_ACCESS_TOKEN") or google_token.is_file()),
+        "composio": composio_helper.is_file() or bool(config.get("COMPOSIO_API_KEY") and (
+            config.get("NOTES_DESK_COMPOSIO_MEET_ACCOUNT_ID") or config.get("NOTES_DESK_COMPOSIO_DRIVE_ACCOUNT_ID")
+        )),
+    }
+    routes = [route for route, ready in wired.items() if ready and selected in ("auto", route)]
+    result = {"configured": bool(routes), "provider": "", "last_success_at": ""}
+    if not routes or not db_path.is_file():
+        return result
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='google_meet_poll'").fetchone():
+            return result
+        slots = ",".join("?" for _ in routes)
+        row = conn.execute(
+            f"""SELECT provider, checked_at FROM google_meet_poll
+                WHERE provider IN ({slots}) AND outcome IN ('imported', 'updated', 'unchanged', 'migrated')
+                ORDER BY checked_at DESC, provider LIMIT 1""", routes,
+        ).fetchone()
+    if row:
+        result.update(provider=row[0], last_success_at=datetime.fromtimestamp(row[1], timezone.utc).isoformat())
+    return result
+
+
 def poll_history(db_path, provider):
     if not db_path.is_file():
         return {}

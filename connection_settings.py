@@ -44,13 +44,14 @@ DEFAULTS = {
     "NOTES_DESK_HERMES_MODEL": "hermes-agent",
     "NOTES_DESK_HERMES_DISPLAY_NAME": "",
     "NOTES_DESK_JEV": "0",
+    "NOTES_DESK_JEV_PRIVATE": "inherit",
     "NOTES_DESK_GOOGLE_MEET_PROVIDER": "auto",
     "NOTES_DESK_GOOGLE_MEET_SOURCE": "auto",
     "NOTES_DESK_GOOGLE_MEET_DAYS": "14",
     "NOTES_DESK_GOOGLE_MEET_LIMIT": "200",
     **dict.fromkeys(COMPOSIO_ACCOUNTS, ""),
 }
-SECRETS = ("LLM_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "NOTES_DESK_HERMES_API_KEY", "COMPOSIO_API_KEY")
+SECRETS = ("LLM_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "NOTES_DESK_HERMES_API_KEY", "COMPOSIO_API_KEY", "JEV_API_KEY")
 _LEGACY_KEYS = ("OMNIROUTE_API_KEY", "OPENAI_API_KEY", "API_SERVER_KEY")
 ENDPOINTS = {"LLM_BASE_URL": "LLM_API_KEY", "NOTES_DESK_HERMES_BASE_URL": "NOTES_DESK_HERMES_API_KEY"}
 _CLEARABLE = {*SECRETS, *COMPOSIO_ACCOUNTS, "OPENAI_EMBEDDING_MODEL", "NOTES_DESK_HERMES_DISPLAY_NAME", "PLAUD_LANG"}
@@ -58,6 +59,7 @@ _EDITABLE = set(DEFAULTS) | set(SECRETS)
 _CHOICES = {
     "NOTES_DESK_TUTOR_BACKEND": ("model", "hermes"),
     "NOTES_DESK_JEV": ("0", "1"),
+    "NOTES_DESK_JEV_PRIVATE": ("inherit", "0", "1"),
     "NOTES_DESK_GOOGLE_MEET_PROVIDER": ("auto", "google", "composio"),
     "NOTES_DESK_GOOGLE_MEET_SOURCE": ("auto", "meet", "drive"),
 }
@@ -140,6 +142,10 @@ def _resolve(baseline: Mapping[str, str], overrides: Mapping[str, str]) -> dict[
     else:
         # The Hermes transport can otherwise fall back to its local profile key.
         config.pop("API_SERVER_KEY", None)
+    if overrides.get("JEV_API_KEY") == "":
+        config["NOTES_DESK_JEV_KEY_CLEARED"] = "1"
+    if config.get("NOTES_DESK_JEV_PRIVATE") == "inherit":
+        config["NOTES_DESK_JEV_PRIVATE"] = ""
     return config
 
 
@@ -156,7 +162,14 @@ def _public_settings(config: Mapping[str, str]) -> dict:
             _base_address(values[endpoint])
         except ValueError:
             values[endpoint] = ""
-    return {"values": values, "configured": {key: bool(config.get(key)) for key in SECRETS}}
+    from notes_jev import connection_status
+    jev = connection_status(config)
+    private = config.get("NOTES_DESK_JEV_PRIVATE", "").strip().lower()
+    values["NOTES_DESK_JEV_PRIVATE"] = ("inherit" if private in ("", "inherit") else
+                                        "1" if private in ("1", "true", "yes") else "0")
+    configured = {key: bool(config.get(key)) for key in SECRETS}
+    configured["JEV_API_KEY"] = jev["configured"]
+    return {"values": values, "configured": configured, "jev": jev}
 
 
 @contextmanager
@@ -385,6 +398,18 @@ def _probe_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict,
         raise ValueError("연결 테스트 요청 형식을 확인해 주세요.")
     provider = payload.get("provider")
     model_field = payload.get("model_field")
+    if provider == "jev":
+        from notes_jev import probe_connection
+        updates = _validated_patch({k: payload[k] for k in ("values", "clear") if k in payload})
+        if updates.keys() - {"JEV_API_KEY"} or model_field is not None:
+            raise ValueError("JEV 키만 입력해 주세요.")
+        config = _resolve(baseline, {**_read_overrides(state_dir), **updates})
+        if config.get("NOTES_DESK_JEV_KEY_CLEARED") == "1" and not config.get("JEV_API_KEY"):
+            raise ValueError("연결을 확인할 JEV API 키를 입력해 주세요.")
+        try:
+            return probe_connection(config.get("JEV_API_KEY", ""))
+        except RuntimeError:
+            raise ProbeFailure(502, "JEV 연결에 실패했습니다. 키와 서비스 상태를 확인해 주세요.") from None
     if provider == "model" and (model_field is None or model_field in _PROBE_MODELS):
         model_field = model_field or _PROBE_MODELS[0]
     elif provider == "hermes" and model_field in (None, "NOTES_DESK_HERMES_MODEL"):

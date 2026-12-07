@@ -32,7 +32,7 @@ AI 튜터의 **대화 기록**에서 기록 카드 오른쪽의 **⋯**에서 **
 
 AI 튜터의 **검색** 탭에서 키워드 검색과 의미 검색의 준비 상태를 확인할 수 있습니다. 답변의 근거 번호를 누르면 인용한 구절이 열립니다. **본문 보기**는 원문 구절로 이동합니다. 재생할 녹음과 시각이 확인된 근거에는 **02:15 듣기**처럼 해당 시각을 표시합니다. 본문을 수정하려면 현재 노트에서 튜터의 **노트 편집**을 선택하거나 수정할 문단을 선택하세요. 변경 전후를 확인하고 적용하면 그 탭에 저장됩니다.
 
-공유 서버에서는 환경변수나 데이터 루트의 비공개 `.env`에 `NOTES_DESK_SETTINGS_ADMIN_LOGIN`을 운영자의 Tailscale 로그인으로 설정하세요. 이 값이 비어 있으면 기존 `NOTES_DESK_HERMES_TUTOR_LOGIN`을 사용합니다. **설정**의 **AI 튜터**에서는 사용자별로 선호하는 제공자를 고릅니다. 상태 디렉터리의 `connection-settings.json`에는 API 키가 포함될 수 있으므로 비공개로 백업하세요. `NOTES_DESK_STATE_DIR`을 변경한 설치에서는 PLAUD와 Meet 예약 작업에도 같은 디렉터리의 컨테이너 경로를 지정하세요.
+공유 서버에서는 환경변수나 데이터 루트의 비공개 `.env`에 `NOTES_DESK_SETTINGS_ADMIN_LOGIN`을 운영자의 Tailscale 로그인으로 설정하세요. 이 값이 비어 있으면 기존 `NOTES_DESK_HERMES_TUTOR_LOGIN`을 사용합니다. **설정 → AI 연결**에서 계정의 답변 서비스와 기본 질문 모드를 선택하세요. 일반 모델의 이름과 말투는 관리자가 이 화면에서 편집할 수 있습니다. 상태 디렉터리의 `connection-settings.json`에는 API 키가 포함될 수 있으므로 비공개로 백업하세요. `NOTES_DESK_STATE_DIR`을 변경한 설치에서는 PLAUD와 Meet 예약 작업에도 같은 디렉터리의 컨테이너 경로를 지정하세요.
 
 ### AI 튜터 연결 방식
 
@@ -105,6 +105,17 @@ container=hermes-agent
 sudo bash ./install-host-service.sh --check "$container"
 sudo bash ./install-host-service.sh "$container"
 ```
+
+녹음 업로드와 PLAUD 수집을 별도 컨테이너에서 운용하려면 다음 순서로 설정하세요. `data`는 기존 Hermes 데이터 마운트의 호스트 경로입니다. `network`는 모델 API에 접근할 수 있는 Docker 네트워크입니다. 비공개 환경 파일에는 전사·노트 생성과 설정 관리자 인증에 필요한 변수만 넣으세요.
+
+```bash
+sudo env NOTES_DESK_TRANSCRIPTION_NETWORK="$network" \
+  NOTES_DESK_TRANSCRIPTION_ENV_FILE="$worker_env" bash install-transcription-worker.sh "$data"
+sudo env NOTES_DESK_TRANSCRIPTION_CONTAINER=notes-desk-transcription bash install-host-service.sh --check "$container"
+sudo env NOTES_DESK_TRANSCRIPTION_CONTAINER=notes-desk-transcription bash install-host-service.sh "$container"
+```
+
+기존 녹음·전사 이력과 잠금 파일을 공유합니다. 과거 Hermes 예약 작업은 새 워커의 첫 수집을 확인한 뒤 일시 중지하세요. 앱을 다시 설치할 때 기존 워커 선택은 유지됩니다.
 
 설치 스크립트가 호스트 마운트를 찾아 `apps/notes-desk`에 배포 파일을 복사하고, 루프백에 systemd 서비스를 등록해 Tailscale Serve와 연결합니다. 업그레이드는 새 릴리스 디렉터리에서 같은 명령을 실행하세요. 보관함, 생성본, 인덱스, 비공개 설정, Plaud 처리 이력, 접속자 허용 목록은 그대로 사용합니다.
 
@@ -211,6 +222,10 @@ hermes cron create '*/30 * * * *' --name 'Notes Desk Google Meet' --script googl
 
 기존 PLAUD cron이 `$profile/scripts/plaud_sync.py`를 사용한다면 해당 스크립트를 백업한 후 같은 `hermes_job.py`를 그 이름으로 설치할 수 있습니다. 이후 앱을 업데이트하면 두 예약 작업이 설치된 버전의 수집기를 호출합니다.
 
+### Obsidian 가져오기와 사전 학습
+
+**설정 → 일반 → Obsidian 볼트**에서 워커가 읽는 전사·자료 폴더와 상태를 확인하세요. 관리자는 마운트된 볼트 안에서 가져올 폴더를 바꿀 수 있습니다. 기존 녹음 저장 위치는 유지됩니다. 새 자동학습 항목은 서로 다른 노트 3건에서 중요한 표기와 원문 근거가 확인되어야 활성화됩니다. 한 노트를 반복 처리해도 한 건으로 셉니다. 사전에서 같은 이름으로 저장하면 기존 항목에 별칭과 정보를 합칩니다.
+
 ### JEV로 추천과 검색 보정
 
-Hermes의 JEV 클라이언트가 있는 서버에서는 비공개 데이터 설정의 `NOTES_DESK_JEV=1`로 추천과 검색 재정렬을 켤 수 있습니다. 녹음의 추천 템플릿은 분류에 따라 정합니다. AI 튜터 검색에서는 질문에 맞춰 근거 구절의 순위를 조정합니다. 스크립트는 녹음 시각 순서대로 표시합니다. 원문 일부가 구성된 JEV 서비스로 전달됩니다. 클라이언트의 비공개 텍스트 정책, 미설치, 호출 실패 시 기존 분류와 검색 순서를 따릅니다.
+**설정 → AI 연결 → JEV · 추천과 검색**에서 키를 입력·교체·삭제하고 저장 전에 예시 질문으로 연결을 시험하세요. JEV 보정을 켜고 개인 노트 사용을 허용하면 템플릿 추천과 튜터 검색에 활용합니다. 일반 검색은 원문 일부를 전송합니다. 강한 근거만 요청한 인물 검색은 발화자를 확인하고 구체적인 불이익이 드러나는 후보를 먼저 고른 뒤 익명화한 특징으로 점수를 요청합니다. 조건을 충족하는 후보가 없으면 검색 결과를 비웁니다. 스크립트는 시간순으로 보존됩니다. 기존 Hermes 클라이언트의 비공개 데이터 차단 정책이 우선합니다.

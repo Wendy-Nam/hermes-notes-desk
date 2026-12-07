@@ -122,6 +122,33 @@ class ConnectionSettingsTest(unittest.TestCase):
         listener = self.listen(Provider)
         return f"http://127.0.0.1:{listener.server_port}/v1", requests
 
+    def test_public_jev_permission_matches_explicit_installation_policy_on_form_save(self):
+        for raw, public in (("false", "0"), ("yes", "1"), ("true", "1"), ("", "inherit")):
+            with self.subTest(raw=raw):
+                baseline = {"NOTES_DESK_JEV_PRIVATE": raw}
+                selected = settings._public_settings(settings._resolve(baseline, {}))["values"]["NOTES_DESK_JEV_PRIVATE"]
+                self.assertEqual(selected, public)
+                result = settings._patch_settings(self.state, baseline, {"values": {"PLAUD_LANG": "en"}})
+                self.assertEqual(result["values"]["NOTES_DESK_JEV_PRIVATE"], public)
+
+    def test_jev_draft_probe_key_rotation_and_clear(self):
+        login = "owner@example.org"
+        listener = self.listen(server.NotesHandler)
+        draft = {"provider": "jev", "values": {"JEV_API_KEY": "sample-candidate"}}
+        with patch("notes_jev.probe_connection", return_value={"provider": "Jev"}) as probe:
+            self.assertEqual(self.request(listener, login, draft, probe=True)[0], 200)
+            probe.assert_called_once_with("sample-candidate")
+            self.assertFalse((self.state / settings.SETTINGS_FILE).exists())
+        for key in ("test-first", "test-second"):
+            status, public = self.request(listener, login, {"values": {"JEV_API_KEY": key}})
+            self.assertEqual(status, 200)
+            self.assertTrue(public["configured"]["JEV_API_KEY"])
+            self.assertNotIn(key, json.dumps(public))
+        self.assertEqual(engine.runtime_config()["JEV_API_KEY"], "test-second")
+        self.request(listener, login, {"clear": ["JEV_API_KEY"]})
+        self.assertFalse(self.request(listener, login)[1]["configured"]["JEV_API_KEY"])
+        self.assertEqual(self.request(listener, login, {"provider": "jev"}, probe=True)[0], 400)
+
     def test_model_discovery_follows_only_opaque_pagination_and_masks_credentials(self):
         key = "actual-candidate-fixture-key"
 

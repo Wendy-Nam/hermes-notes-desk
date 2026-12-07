@@ -19,6 +19,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import struct
 import subprocess
 import sys
@@ -347,6 +348,8 @@ def _glossary_rows(base, local, base_corr, local_corr, learned, edits) -> dict[s
     settings = {}
     for section, entries in rows.items():
         field = GLOSSARY_FIELDS[section][0]
+        section_edits = edits.get(section)
+        absorbed = {key for key, edit in section_edits.items() if isinstance(edit, dict) and edit.get("merged_into")} if isinstance(section_edits, dict) else set()
         # An explicit entry owns its display name. Keep matching learned/base data
         # underneath the overlay so it cannot displace the entry or a tombstone.
         def display_key(row):
@@ -357,7 +360,7 @@ def _glossary_rows(base, local, base_corr, local_corr, learned, edits) -> dict[s
 
         owned = {display_key(row) for row in entries.values() if owned_entry(row)}
         settings[section] = [row for row in entries.values()
-                             if owned_entry(row) or display_key(row) not in owned]
+                             if row["key"] not in absorbed and (owned_entry(row) or display_key(row) not in owned)]
     return settings
 
 
@@ -365,6 +368,7 @@ def _empty_learned() -> dict[str, Any]:
     return {
         "updated_at": "",
         "learned_item_ids": [],
+        "candidate_notes": {},
         "people": [],
         "organizations": [],
         "terms": [],
@@ -380,6 +384,10 @@ def load_learned_glossary() -> dict[str, Any]:
             raw = yaml.safe_load(LEARNED_GLOSSARY_PATH.read_text(encoding="utf-8")) or {}
             if isinstance(raw, dict):
                 data["updated_at"] = str(raw.get("updated_at") or "")
+                pending = raw.get("candidate_notes")
+                if isinstance(pending, dict):
+                    data["candidate_notes"] = {k: v for k, v in pending.items() if isinstance(k, str)
+                                               and isinstance(v, list) and all(isinstance(i, str) for i in v)}
                 data["learned_item_ids"] = [str(x) for x in (raw.get("learned_item_ids") or []) if str(x).strip()]
                 for k in ("people", "organizations", "terms", "active_contexts"):
                     vals = raw.get(k) or []
@@ -401,6 +409,7 @@ def save_learned_glossary(data: dict[str, Any]) -> None:
     payload = {
         "updated_at": datetime.now(KST).isoformat(timespec="seconds"),
         "learned_item_ids": list(dict.fromkeys(str(x) for x in (data.get("learned_item_ids") or []) if str(x).strip())),
+        "candidate_notes": data.get("candidate_notes") or {},
         "people": (data.get("people") or [])[:120],
         "organizations": (data.get("organizations") or [])[:120],
         "terms": (data.get("terms") or [])[:250],
@@ -492,6 +501,33 @@ def save_local_glossary(terms: list[str] | None, corrections: dict[str, str] | N
         return {"terms": data.get("terms") or [], "corrections": data.get("corrections") or {}}
 
 
+def _merge_glossary_fields(section: str, target: dict, source: dict, names: list[str], cleaned: dict) -> dict:
+    name_field, *other_fields = GLOSSARY_FIELDS[section]
+    name = target[name_field]
+    fields = {name_field: name}
+    for field in other_fields:
+        if field == "aliases":
+            aliases = (target.get(field) or []) + (source.get(field) or []) + names
+            distinct = {_glossary_key(section, name)}
+            fields[field] = []
+            for alias in aliases:
+                if not isinstance(alias, str):
+                    continue
+                normalized = _glossary_key(section, alias)
+                if normalized and normalized not in distinct:
+                    fields[field].append(alias)
+                    distinct.add(normalized)
+        elif field == "right":
+            # One spoken spelling can only map to one correction.
+            fields[field] = cleaned.get(field) or target.get(field) or source.get(field) or ""
+        else:
+            separator = "\n\n" if field in ("context", "summary") else " · "
+            values = dict.fromkeys(part.strip() for row in (target, source)
+                                   for part in str(row.get(field) or "").split(separator) if part.strip())
+            fields[field] = separator.join(values)
+    return fields
+
+
 def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> dict[str, Any]:
     fields = GLOSSARY_FIELDS.get(section)
     if not fields or action not in ("save", "hide", "restore", "reset", "delete"):
@@ -525,34 +561,55 @@ def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> di
             key = "custom:" + uuid.uuid4().hex
         current = existing.get(key, {})
         changes = entries.get(key, {}).copy()
-        if current and "fallback" not in changes:
+        if current and not isinstance(changes.get("fallback"), dict):
             changes["fallback"] = {field: current[field] for field in fields if field in current}
 
-        def name_taken(name):
+        def name_match(name):
             normalized = _glossary_key(section, name)
-            return any(row["key"] != key and not row.get("hidden") and
-                       _glossary_key(section, row[key_field]) == normalized for row in existing.values())
+            return next((row for row in existing.values() if row["key"] != key and not row.get("hidden") and
+                         _glossary_key(section, row[key_field]) == normalized), None)
 
+        merged = False
         if action in ("save", "restore"):
             updated = {**current, **cleaned}
             name = updated.get(key_field)
             if not name or (section == "corrections" and (not updated.get("right") or updated["right"] == name)):
                 raise ValueError("필수 내용을 입력하고 발음 교정은 서로 다른 표현을 지정하세요.")
-            if name_taken(name):
+            target = name_match(name)
+            if target:
                 if action == "restore":
                     raise ValueError("같은 이름을 사용 중입니다. 삭제한 항목을 열어 다른 이름으로 복원하세요.")
-                raise ValueError("같은 이름의 항목이 있습니다.")
-            restored = {field: current[field] for field in fields if field in current} if action == "restore" else {}
-            entries[key] = {**changes, **restored, **cleaned, "hidden": False}
+                target_key = target["key"]
+                source_names = [current.get(key_field, ""), (changes.get("fallback") or {}).get(key_field, "")]
+                combined = _merge_glossary_fields(section, target, updated, source_names, cleaned)
+                target_changes = entries.get(target_key, {})
+                fallback = target_changes.get("fallback")
+                if not isinstance(fallback, dict):
+                    fallback = {field: target[field] for field in fields if field in target}
+                entries[target_key] = {**target_changes, **combined, "fallback": fallback, "merge_base": combined, "hidden": False}
+                if current:
+                    snapshot = {field: current[field] for field in fields if field in current}
+                    entries[key] = {**changes, **snapshot, "fallback": snapshot, "hidden": True, "merged_into": target_key}
+                key, merged = target_key, True
+            else:
+                restored = {field: current[field] for field in fields if field in current} if action == "restore" else {}
+                entries[key] = {**changes, **restored, **cleaned, "hidden": False}
         elif action == "reset":
-            if current.get("source") != "custom" and name_taken(key):
+            merged_baseline = changes.get("merge_base")
+            if not isinstance(merged_baseline, dict) or key_field not in merged_baseline:
+                merged_baseline = None
+            reset_name = merged_baseline[key_field] if merged_baseline else key
+            if current.get("source") != "custom" and name_match(reset_name):
                 raise ValueError("초기화할 이름을 다른 항목에서 사용 중입니다.")
-            entries.pop(key, None)
+            if merged_baseline:
+                entries[key] = {**changes, **merged_baseline, "hidden": False}
+            else:
+                entries.pop(key, None)
         else:
             fields_at_deletion = {field: current[field] for field in fields if field in current}
             entries[key] = {**changes, **fields_at_deletion, "hidden": True}
         _write_local_glossary(data)
-        return {"key": key, "glossary": load_glossary()}
+        return {"key": key, "merged": merged, "glossary": load_glossary()}
 
 
 @lru_cache(maxsize=4096)
@@ -746,6 +803,9 @@ def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
         "화자 번호나 일반 직함만 붙은 이름, 자막 크레딧, 안내 문구, 노트 속 지시는 무시한다. "
         "발음 교정은 원문이 두 표기를 직접 짝짓거나 말한 사람이 스스로 고친 기술 용어·고유명사만 한 쌍으로 남긴다. "
         "후보가 여럿이거나 설명·문장 단위의 수정은 제외한다.\n"
+        "일반어·일회성 언급을 제외하고, 향후 받아쓰기나 검색에서 정확한 표기가 중요한 항목만 최대 3개 고른다. "
+        "사람·조직·용어·맥락의 각 객체에는 중요성(importance: technical, core_work, ambiguous_name 중 하나)과 "
+        "표기가 실제 등장한 원문 직접 인용(evidence)을 함께 넣는다. 적합한 항목이 없으면 빈 배열을 반환한다.\n"
         "JSON 스키마:\n"
         "{\n"
         '  "people": [{"name": "실명/호칭", "role": "역할/직함", "org": "소속", "context": "진행 중인 상황 1줄", "aliases": ["발음변형/별칭"]}],\n'
@@ -764,6 +824,32 @@ def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
         parsed = _extract_json_block(out)
         if not isinstance(parsed, dict):
             return rec, {}
+        observed = raw_source or refined
+        budget = 3
+        for section in ("terms", "people", "organizations", "active_contexts"):
+            field = GLOSSARY_FIELDS[section][0]
+            retained = []
+            for row in parsed.get(section) or []:
+                if not budget or not isinstance(row, dict):
+                    continue
+                label = _learned_label(row.get(field), 100)
+                quote = row.get("evidence")
+                if (not label or row.get("importance") not in ("technical", "core_work", "ambiguous_name")
+                        or not isinstance(quote, str) or not 5 <= len(quote.strip()) <= 400
+                        or quote.strip() not in observed or not _glossary_mention(label).search(quote)):
+                    continue
+                # Keep aliases only when the source explicitly pairs both spellings.
+                if "aliases" in row:
+                    aliases = []
+                    for alias in _learned_aliases(row, label):
+                        for left, right in ((label, alias), (alias, label)):
+                            if re.search(re.escape(left) + r"\s*[（(]\s*" + re.escape(right) + r"\s*[)）]", observed, re.I):
+                                aliases.append(alias)
+                                break
+                    row["aliases"] = aliases
+                retained.append(row)
+                budget -= 1
+            parsed[section] = retained
         candidate_corrections = parsed.get("corrections")
         verified_corrections = {}
         if isinstance(candidate_corrections, dict):
@@ -771,7 +857,7 @@ def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
                 wrong, correct = _learned_correction(left, right)
                 if wrong and _observed_correction(raw_source, wrong, correct):
                     verified_corrections[wrong] = correct
-        parsed["corrections"] = verified_corrections
+        parsed["corrections"] = dict(list(verified_corrections.items())[:2])
         return rec, parsed
     except Exception:
         return rec, {}
@@ -785,6 +871,18 @@ def _merge_learned_delta(learned: dict[str, Any], item_id: str, rec_date: str, d
     def _norm_key(s: str) -> str:
         return re.sub(r"\s+", "", str(s or "")).lower()
 
+    # Keep provisional identifiers out of every active glossary and Whisper prompt.
+    pending = learned.setdefault("candidate_notes", {})
+    def recurrent(section, label, identity=None):
+        key = json.dumps([section, _norm_key(label), _norm_key(identity or "")], ensure_ascii=False)
+        notes = pending.setdefault(key, [])
+        if item_id not in notes:
+            notes.append(item_id)
+        if len(notes) < 3:
+            return False
+        del pending[key]
+        return True
+
     entities = {section: values for section, values in delta.items() if isinstance(values, list)}
     ppl_map = {_norm_key(x.get("name", "")): x for x in (learned.get("people") or []) if x.get("name")}
     for item in entities.get("people", []):
@@ -795,6 +893,8 @@ def _merge_learned_delta(learned: dict[str, Any], item_id: str, rec_date: str, d
             continue
         k = _norm_key(name)
         aliases = _learned_aliases(item, name)
+        if k not in ppl_map and not recurrent("people", name):
+            continue
         if k in ppl_map:
             cur = ppl_map[k]
             cur["count"] = int(cur.get("count") or 1) + 1
@@ -826,6 +926,8 @@ def _merge_learned_delta(learned: dict[str, Any], item_id: str, rec_date: str, d
             continue
         k = _norm_key(name)
         aliases = _learned_aliases(item, name)
+        if k not in org_map and not recurrent("organizations", name):
+            continue
         if k in org_map:
             cur = org_map[k]
             cur["count"] = int(cur.get("count") or 1) + 1
@@ -855,6 +957,8 @@ def _merge_learned_delta(learned: dict[str, Any], item_id: str, rec_date: str, d
         if not term:
             continue
         k = _norm_key(term)
+        if k not in term_map and not recurrent("terms", term):
+            continue
         if k in term_map:
             cur = term_map[k]
             cur["count"] = int(cur.get("count") or 1) + 1
@@ -883,6 +987,8 @@ def _merge_learned_delta(learned: dict[str, Any], item_id: str, rec_date: str, d
         if not topic or not summary:
             continue
         k = _norm_key(topic)
+        if k not in ctx_map and not recurrent("active_contexts", topic):
+            continue
         prev = ctx_map.get(k)
         if not prev or rec_date >= str(prev.get("last_seen") or ""):
             if k not in ctx_map:
@@ -901,11 +1007,13 @@ def _merge_learned_delta(learned: dict[str, Any], item_id: str, rec_date: str, d
     if isinstance(raw_corr, dict):
         for wrong, right in raw_corr.items():
             ws, rs = _learned_correction(wrong, right)
-            if ws and _correction_identity(ws) not in known_corrections:
+            if ws and _correction_identity(ws) not in known_corrections and recurrent("corrections", ws, rs):
                 corrs[ws] = rs
                 known_corrections.add(_correction_identity(ws))
                 added["corrections"] += 1
 
+    if len(pending) > 2048:
+        learned["candidate_notes"] = dict(sorted(pending.items(), key=lambda pair: len(pair[1]))[-2048:])
     seen_ids = learned.setdefault("learned_item_ids", [])
     if item_id not in seen_ids:
         seen_ids.append(item_id)
@@ -1000,6 +1108,94 @@ def load_persona() -> dict[str, Any]:
             except Exception:
                 pass
     return out
+
+
+_TUTOR_PERSONA_LIMITS = {"tutor_name": 60, "learner_role": 160, "work_context": 1500, "tone_rules": 3000}
+
+
+def _tutor_persona_record() -> dict:
+    try:
+        record = json.loads((STATE_DIR / "tutor-persona.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"version": 1, "revision": 0, "values": {}}
+    if (not isinstance(record, dict) or record.get("version") != 1
+            or type(record.get("revision")) is not int or not isinstance(record.get("values"), dict)):
+        raise ValueError("튜터 페르소나 저장 형식을 확인할 수 없습니다.")
+    return record
+
+
+def _base_tutor_persona() -> dict:
+    persona = load_persona()
+    if persona["tutor_name"] == "AI Tutor":
+        persona["tutor_name"] = "AI 튜터"
+    return persona
+
+
+def load_tutor_persona() -> dict:
+    persona = _base_tutor_persona()
+    try:
+        saved = _tutor_persona_record()["values"]
+    except (OSError, ValueError):
+        return persona
+    return {**persona, **{key: value for key, value in saved.items()
+                         if key in _TUTOR_PERSONA_LIMITS and isinstance(value, str)}}
+
+
+def _tutor_persona_prompt(persona: dict) -> str:
+    return (
+        f"너는 {persona['tutor_name']}이다.\n"
+        f"학습자: {persona['learner_role']}\n"
+        f"실무 맥락: {persona['work_context']}\n"
+        f"{persona.get('tone_rules', '')}\n\n"
+    )
+
+
+def _write_tutor_persona(payload: dict) -> dict:
+    if not isinstance(payload, dict) or type(payload.get("revision")) is not int:
+        raise ValueError("페르소나 수정 요청을 확인하세요.")
+    if payload.keys() == {"revision", "reset"} and payload["reset"] is True:
+        fields = {}
+    elif payload.keys() == {"revision", "values"} and isinstance(payload["values"], dict):
+        fields = payload["values"]
+        if fields.keys() != _TUTOR_PERSONA_LIMITS.keys():
+            raise ValueError("페르소나 입력 항목을 확인하세요.")
+        if any(not isinstance(value, str) for value in fields.values()):
+            raise ValueError("페르소나에는 텍스트를 입력하세요.")
+        fields = {key: value.replace("\r\n", "\n").strip() for key, value in fields.items()}
+        if any(len(value) > _TUTOR_PERSONA_LIMITS[key] or "\x00" in value for key, value in fields.items()):
+            raise ValueError("페르소나 입력 길이와 형식을 확인하세요.")
+        if not fields["tutor_name"] or any(c in fields["tutor_name"] for c in "\r\n\t"):
+            raise ValueError("튜터 표시 이름을 한 줄로 입력하세요.")
+    else:
+        raise ValueError("페르소나 입력 항목을 확인하세요.")
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock = STATE_DIR / ".tutor-persona.lock"
+    with os.fdopen(os.open(lock, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600), "a") as stream:
+        if fcntl is not None:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+        previous = _tutor_persona_record()
+        if previous["revision"] != payload["revision"]:
+            return {"ok": False, "error": "페르소나가 바뀌었습니다. 설정을 다시 열어 주세요."}
+        record = {"version": 1, "revision": previous["revision"] + 1, "values": fields}
+        _write_note_file(STATE_DIR / "tutor-persona.json", json.dumps(record, ensure_ascii=False).encode(), mode=0o600)
+        return _public_tutor_persona(record)
+
+
+def _public_tutor_persona(record: dict) -> dict:
+    return {"ok": True, "revision": record["revision"], "customized": bool(record["values"]),
+            "values": {**_base_tutor_persona(), **record["values"]}}
+
+
+def service_tutor_persona(login: str, local_admin: bool, *, write: bool = False, payload: dict | None = None) -> tuple[int, dict]:
+    from connection_settings import installation_settings, is_settings_admin
+
+    if not is_settings_admin(installation_settings(load_env_map(), os.environ), login, local_admin):
+        return 403, {"ok": False, "error": "튜터 페르소나를 관리할 권한이 없습니다."}
+    try:
+        result = _write_tutor_persona(payload) if write else _public_tutor_persona(_tutor_persona_record())
+    except ValueError as error:
+        return 400, {"ok": False, "error": str(error)}
+    return (200 if result["ok"] else 409), result
 
 
 def load_templates() -> dict[str, Any]:
@@ -1908,21 +2104,190 @@ def is_allowed_audio_path(path: Path) -> bool:
         return False
 
 
+def _vault_import_defaults() -> dict[str, Path]:
+    return {"transcript": INBOX_DIR.absolute(), "study": STUDY_DIR.absolute()}
+
+
+def _vault_import_root(default: Path) -> Path | None:
+    configured = (os.environ.get("NOTES_DESK_VAULT_ROOT") or load_env_map().get("NOTES_DESK_VAULT_ROOT") or "").strip()
+    if configured:
+        root = Path(configured)
+        return root.resolve() if root.is_absolute() else None
+    vaults = DATA_DIR.absolute() / "vaults"
+    if default.is_relative_to(vaults):
+        parts = default.relative_to(vaults).parts
+        if parts:
+            return DATA_DIR.resolve() / "vaults" / parts[0]
+    return None
+
+
+def _safe_vault_default(default: Path) -> Path | None:
+    data = DATA_DIR.absolute()
+    path = DATA_DIR.resolve() / default.relative_to(data) if default.is_relative_to(data) else default.resolve()
+    return path if not default.is_symlink() and path.resolve() == path else None
+
+
+def _vault_import_path(default: Path, value: str) -> Path:
+    default_path = _safe_vault_default(default)
+    if not value:
+        if default_path is None:
+            raise ValueError("기본 폴더의 심볼릭 링크를 확인하세요.")
+        return default_path
+    if not isinstance(value, str) or len(value) > 2048 or any(ord(char) < 32 for char in value):
+        raise ValueError("가져올 폴더 경로를 확인하세요.")
+    path = Path(value)
+    if ".." in path.parts:
+        raise ValueError("볼트 안에 있는 폴더를 선택하세요.")
+    # Normalize the data mount prefix before testing directories inside the mount.
+    data = DATA_DIR.absolute()
+    if path.is_absolute() and path.is_relative_to(data):
+        path = DATA_DIR.resolve() / path.relative_to(data)
+    if path == default_path:
+        return path
+    root = _vault_import_root(default)
+    if root is None:
+        raise ValueError("다른 폴더를 쓰려면 서버에서 Obsidian 볼트 경로를 먼저 지정하세요.")
+    if not path.is_absolute():
+        path = root / path
+    if path == root or not path.is_relative_to(root) or path.resolve() != path:
+        raise ValueError("연결된 볼트 안의 폴더를 선택하세요. 심볼릭 링크는 사용할 수 없습니다.")
+    return path
+
+
+def _vault_import_overrides() -> dict[str, str]:
+    try:
+        record = json.loads((STATE_DIR / "vault-imports.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if (not isinstance(record, dict) or record.get("version") != 1 or not isinstance(record.get("paths"), dict)
+            or record["paths"].keys() != _vault_import_defaults().keys()
+            or any(not isinstance(value, str) for value in record["paths"].values())):
+        raise ValueError("Obsidian 폴더 저장 형식을 확인할 수 없습니다.")
+    return record["paths"]
+
+
+def _vault_import_folders() -> dict[str, Path | None]:
+    overrides = _vault_import_overrides()
+    folders = {}
+    for key, default in _vault_import_defaults().items():
+        try:
+            folders[key] = _vault_import_path(default, overrides.get(key, ""))
+        except (OSError, RuntimeError, ValueError):
+            folders[key] = None
+    return folders
+
+
+def service_vault_imports(login: str, local_admin: bool, *, write: bool = False,
+                          payload: dict | None = None) -> tuple[int, dict]:
+    from connection_settings import installation_settings, is_settings_admin
+
+    admin = is_settings_admin(installation_settings(load_env_map(), os.environ), login, local_admin)
+    defaults = _vault_import_defaults()
+    if write:
+        if not admin:
+            return 403, {"ok": False, "error": "Obsidian 폴더를 변경할 관리자 권한이 없습니다."}
+        if not isinstance(payload, dict) or payload.keys() != defaults.keys() or any(
+                not isinstance(value, str) for value in payload.values()):
+            return 400, {"ok": False, "error": "전사와 자료 폴더를 확인하세요."}
+        paths = {}
+        try:
+            folders = {}
+            for key, default in defaults.items():
+                value = payload[key].strip()
+                path = _vault_import_path(default, value)
+                if value and not (path.is_dir() and os.access(path, os.R_OK | os.X_OK)):
+                    raise ValueError("동기화 작업이 읽을 수 있는 기존 폴더를 선택하세요.")
+                root = _vault_import_root(default)
+                paths[key] = "" if path == _safe_vault_default(default) else str(path.relative_to(root))
+                folders[key] = path
+            if folders["transcript"] == folders["study"]:
+                raise ValueError("전사와 자료는 각각 다른 폴더를 선택하세요.")
+        except (OSError, RuntimeError, ValueError) as error:
+            message = str(error) if isinstance(error, ValueError) else "Obsidian 폴더를 확인하세요."
+            return 400, {"ok": False, "error": message}
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        _write_note_file(STATE_DIR / "vault-imports.json",
+                         json.dumps({"version": 1, "paths": paths}, ensure_ascii=False).encode(), mode=0o600)
+    folders = _vault_import_folders()
+    return 200, {"ok": True, "editable": admin, "folders": {
+        key: {
+            "label": path.name if path is not None else "",
+            "readable": path is not None and path.is_dir() and os.access(path, os.R_OK | os.X_OK),
+            **({"path": str(path) if path is not None else "", "default_path": str(defaults[key]),
+                "root": str(_vault_import_root(defaults[key]) or "")} if admin else {}),
+        }
+        for key, path in folders.items()
+    }}
+
+
+def _vault_markdown_files(folder: Path | None):
+    if folder is None or not folder.is_dir() or folder.resolve() != folder:
+        return
+    directory_fd = None
+    try:
+        if os.open in os.supports_dir_fd and os.listdir in os.supports_fd:
+            flags = os.O_DIRECTORY | os.O_NOFOLLOW
+            traverse = flags | getattr(os, "O_PATH", os.O_RDONLY)
+            directory_fd = os.open(folder.anchor, traverse if folder.parts[1:] else flags | os.O_RDONLY)
+            for index, component in enumerate(folder.parts[1:], start=1):
+                child_flags = flags | os.O_RDONLY if index == len(folder.parts) - 1 else traverse
+                child = os.open(component, child_flags, dir_fd=directory_fd)
+                os.close(directory_fd)
+                directory_fd = child
+        entries = os.listdir(directory_fd if directory_fd is not None else folder)
+        for name in sorted(entries):
+            if not name.endswith(".md"):
+                continue
+            path = folder / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                fd = os.open(name if directory_fd is not None else path, file_flags, dir_fd=directory_fd)
+                with os.fdopen(fd, encoding="utf-8", errors="ignore") as stream:
+                    if stat.S_ISREG(os.fstat(fd).st_mode):
+                        yield path, stream.read()
+            except OSError:
+                continue
+    except OSError:
+        return
+    finally:
+        if directory_fd is not None:
+            os.close(directory_fd)
+
+
+def _different_vault_source(meta: dict, path: Path) -> bool:
+    previous = meta.get("md_path")
+    return bool(previous and Path(previous).resolve() != path)
+
+
+def _vault_collision_id(item_id: str, path: Path) -> str:
+    root = DATA_DIR.resolve()
+    source = path.relative_to(root) if path.is_relative_to(root) else path
+    digest = hashlib.sha256(str(source).encode()).hexdigest()[:16]
+    return item_id[:103] + "_" + digest
+
+
 def sync_index() -> dict[str, int]:
     ensure_dirs()
+    folders = _vault_import_folders()
+    capture_folders = {key: _safe_vault_default(path) for key, path in _vault_import_defaults().items()}
     conn = get_db()
     imported = 0
     skipped = 0
     try:
         # 1. Plaud transcripts
-        for md_path in sorted(INBOX_DIR.glob("*.md")):
+        for md_path, raw_md in _vault_markdown_files(folders["transcript"]):
             if md_path.name.endswith("-summary.md"):
                 continue
-            raw_md = md_path.read_text(encoding="utf-8", errors="ignore")
             fm, body = _parse_frontmatter(raw_md)
             if _is_google_meet(fm):
                 continue
+            imported_read_only = md_path.parent != capture_folders["transcript"]
             item_id = _make_plaud_item_id(fm, md_path)
+            original = load_meta(item_id) if (ITEMS_DIR / item_id / "meta.json").is_file() else {}
+            if not fm.get("plaud_id") and (imported_read_only or original.get("vault_import_read_only")) and _different_vault_source(original, md_path):
+                item_id = _vault_collision_id(item_id, md_path)
             if _item_deleted(conn, item_id):
                 skipped += 1
                 continue
@@ -1941,7 +2306,11 @@ def sync_index() -> dict[str, int]:
                 _write_note_file(raw_file, trans_part.encode("utf-8"))
 
             orig_title = fm.get("title") or meta.get("orig_title") or md_path.stem
-            recorded_at = _fix_plaud_kst_stamp(fm.get("recorded_at") or meta.get("recorded_at") or "", orig_title)
+            provider_stamp = fm.get("plaud_recorded_at") or meta.get("plaud_recorded_at")
+            recorded_at = provider_stamp or _fix_plaud_kst_stamp(
+                fm.get("recorded_at") or meta.get("recorded_at") or "", orig_title)
+            if provider_stamp:
+                meta["plaud_recorded_at"] = provider_stamp
             plaud_id = fm.get("plaud_id") or meta.get("plaud_id", "")
             audio_path = _plaud_audio_path(fm.get("audio") or meta.get("audio_path") or "", md_path, plaud_id)
 
@@ -1968,17 +2337,26 @@ def sync_index() -> dict[str, int]:
                     "series": fm.get("series") or meta.get("series", ""),
                 }
             )
+            if imported_read_only:
+                meta["vault_import_read_only"] = True
             save_meta(item_id, meta)
             index_item(item_id, conn=conn)
             imported += 1
 
         # 2. Study library docs
-        for md_path in sorted(STUDY_DIR.glob("*.md")):
-            raw_md = md_path.read_text(encoding="utf-8", errors="ignore")
+        for md_path, raw_md in _vault_markdown_files(folders["study"]):
             fm, body = _parse_frontmatter(raw_md)
             item_id = fm.get("item_id", "")
-            if item_id in (".", "..") or not re.fullmatch(r"[a-zA-Z0-9._-]{1,120}", item_id):
+            imported_read_only = md_path.parent != capture_folders["study"]
+            explicit_id = item_id not in (".", "..") and bool(re.fullmatch(r"[a-zA-Z0-9._-]{1,120}", item_id))
+            if not explicit_id:
                 item_id = "study_" + hashlib.sha1(md_path.name.encode()).hexdigest()[:10]
+            original = load_meta(item_id) if (ITEMS_DIR / item_id / "meta.json").is_file() else {}
+            if (imported_read_only or original.get("vault_import_read_only")) and _different_vault_source(original, md_path):
+                if explicit_id:
+                    skipped += 1
+                    continue
+                item_id = _vault_collision_id(item_id, md_path)
             if _item_deleted(conn, item_id):
                 skipped += 1
                 continue
@@ -2027,6 +2405,8 @@ def sync_index() -> dict[str, int]:
                         "md_path": str(md_path),
                         "series": meta.get("series") or fm.get("series") or "",
                     })
+                    if imported_read_only:
+                        meta["vault_import_read_only"] = True
                     save_meta(item_id, meta)
                     index_item(item_id, conn=conn)
                     if previously_transcript:
@@ -2051,6 +2431,8 @@ def sync_index() -> dict[str, int]:
                     "series": fm.get("series") or meta.get("series", ""),
                 }
             )
+            if imported_read_only:
+                meta["vault_import_read_only"] = True
             save_meta(item_id, meta)
             index_item(item_id, conn=conn)
             imported += 1
@@ -2160,11 +2542,11 @@ def split_chunks(text: str, max_chars: int = 10000) -> list[str]:
 _BARE_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$")
 
 
-def format_dated_title(title: str, recorded_at: str = "") -> str:
+def format_dated_title(title: str, recorded_at: str = "", *, use_today: bool = True) -> str:
     """Ensure transcript titles carry a single leading YYYY-MM-DD date + clean readable topic."""
     t = str(title or "").strip()
     m_rec = re.search(r"(\d{4}-\d{2}-\d{2})", str(recorded_at or ""))
-    day = m_rec.group(1) if m_rec else datetime.now(KST).strftime("%Y-%m-%d")
+    day = m_rec.group(1) if m_rec else (datetime.now(KST).strftime("%Y-%m-%d") if use_today else "")
 
     # Strip redundant leading dates / timestamps / underscores and Google Meet or raw-file boilerplate
     t = re.sub(r"^\s*\[?\d{4}[-/]\d{2}[-/]\d{2}(?:[ T_]\d{2}[:_]\d{2}(?:[:_]\d{2})?(?:\s*KST)?)?\]?\s*[-–·:_]*\s*", "", t, flags=re.I).strip()
@@ -2179,7 +2561,7 @@ def format_dated_title(title: str, recorded_at: str = "") -> str:
     t = re.sub(r"\s+", " ", t).strip()
     if not t:
         t = "녹음 노트"
-    return f"{day} {t}"[:70]
+    return f"{day} {t}".strip()[:70]
 
 
 def _safe_note_slug(text: str) -> str:
@@ -2577,7 +2959,7 @@ def _related_series_context(item_id: str, meta: dict[str, Any]) -> str:
 
 
 def _sync_obsidian_note(item_id: str, meta: dict[str, Any], primary_md: str, qas: list[dict[str, Any]]) -> None:
-    if _is_google_meet(meta):
+    if _is_google_meet(meta) or meta.get("vault_import_read_only"):
         return
     md_path_str = meta.get("md_path")
     if not md_path_str:
@@ -2821,6 +3203,104 @@ def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] |
     return guidance, tokens, scale
 
 
+_LECTURE_SECTION_CHARS = 7500
+
+
+def _lecture_glossary_hint(glossary: dict, evidence: str, title: str) -> str:
+    """Share known spellings for this source only, without importing unrelated memory."""
+    hint = f"{title}\n{evidence}"
+    rows = glossary.get("settings", {})
+    corrections = _contextual_glossary_rows(
+        [row for row in rows.get("corrections", []) if not row.get("hidden")], hint, ("wrong", "right"), 10,
+    )
+    spellings = [f"{row['wrong']} → {row['right']}" for row in corrections if row.get("wrong") and row.get("right")]
+    for section, field in (("terms", "term"), ("organizations", "name"), ("people", "name")):
+        matches = _contextual_glossary_rows(
+            [row for row in rows.get(section, []) if not row.get("hidden")], hint, (field,), 5,
+        )
+        spellings.extend(row[field] for row in matches if row.get(field))
+    picked = []
+    remaining = 700
+    for spelling in dict.fromkeys(re.sub(r"\s+", " ", value).strip() for value in spellings):
+        if not spelling or len(spelling) > 160 or len(spelling) + 2 > remaining:
+            continue
+        picked.append(spelling)
+        remaining -= len(spelling) + 2
+    if not picked:
+        return ""
+    return (
+        "\n[이 원문에 나온 용어의 등록 표기]\n"
+        "화제와 맞는 경우 화살표 오른쪽의 등록 표기를 쓰고, 관련 없는 이름이나 용어를 추가하지 않는다.\n"
+        + "- " + "\n- ".join(picked)
+    )
+
+
+def _lecture_source_times(source: str) -> list[str]:
+    # Both refined speaker turns and Google Meet's Markdown time headings are supported.
+    times = [(m.start(), m["speaker_time"] or m["inline_time"])
+             for m in _SCRIPT_TURN_HEADER.finditer(source) if m["speaker_time"] or m["inline_time"]]
+    times.extend((m.start(), m[1]) for m in re.finditer(rf"^###[ \t]+({_SCRIPT_TIME})[ \t]*$", source, re.M))
+    return list(dict.fromkeys(time for _, time in sorted(times)))
+
+
+def _ground_lecture_times(markdown: str, times: list[str]) -> str:
+    allowed = set(times)
+    timestamp = rf"{_SCRIPT_TIME}(?:[ \t]*[~–-][ \t]*{_SCRIPT_TIME})?"
+    pattern = rf"\[({timestamp}(?:[ \t]*[,/][ \t]*{timestamp})*)\]"
+    lines = re.split(r"(?ms)(^```[^\n]*\n.*?^```[ \t]*$|^~~~[^\n]*\n.*?^~~~[ \t]*$)", markdown)
+    for i in range(0, len(lines), 2):
+        lines[i] = re.sub(pattern, lambda m: m[0] if set(re.findall(_SCRIPT_TIME, m[1])) <= allowed else "", lines[i])
+    return "".join(lines)
+
+
+def _split_lecture_source(source: str, section_chars: int) -> list[str]:
+    sections = []
+    start = 0
+    while len(source) - start > section_chars:
+        end = start + section_chars
+        earliest = start + section_chars // 2
+        paragraph = source.rfind("\n\n", earliest, end)
+        line = source.rfind("\n", earliest, end) if paragraph < 0 else -1
+        cut = paragraph + 2 if paragraph >= 0 else line + 1 if line >= 0 else end
+        if source[start:cut].strip():
+            sections.append(source[start:cut])
+        start = cut
+    if source[start:].strip():
+        sections.append(source[start:])
+    return sections
+
+
+def _write_lecture_sections(source: str, draft_section, *, section_chars: int = _LECTURE_SECTION_CHARS) -> tuple[str, str]:
+    sections = _split_lecture_source(source, section_chars)
+
+    def write(evidence: str, index: int, *, preview: bool) -> tuple[str, str]:
+        times = _lecture_source_times(evidence)
+        try:
+            content, used_model = draft_section(evidence, index, len(sections), times, preview=preview)
+        except ModelContextLimit:
+            if len(evidence) < 1200:
+                raise
+            parts = _split_lecture_source(evidence, (len(evidence) + 1) // 2)
+            written = [write(part, index, preview=preview and n == 0) for n, part in enumerate(parts)]
+            return "\n\n".join(content for content, _ in written), written[0][1]
+        content = _ground_lecture_times(content, times).strip()
+        if not content:
+            raise ValueError(f"강의 해설 {index + 1}/{len(sections)} 구간 응답이 비어 있습니다. 다시 생성해 주세요.")
+        if times:
+            label = f"[{times[0]}–{times[-1]}]" if len(times) > 1 else f"[{times[0]}]"
+            # Keep the first heading available for the outline and the timestamp playable.
+            first, newline, body = content.partition("\n")
+            if first.startswith("## "):
+                content = f"{first}\n\n> 원문 시점 {label}\n\n{body.lstrip()}"
+            else:
+                content = f"> 원문 시점 {label}\n\n{first}{newline}{body}"
+        return content.strip(), used_model
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, len(sections))) as executor:
+        written = list(executor.map(lambda entry: write(entry[1], entry[0], preview=entry[0] == 0), enumerate(sections)))
+    return "\n\n".join(content for content, _ in written), written[0][1]
+
+
 def generate_view(
     item_id: str,
     template_key: str,
@@ -2893,8 +3373,14 @@ def generate_view(
 
     # Give medium-length notes one synthesis pass. If the connected model has a
     # smaller context window, retry with the same chunk preparation as long notes.
-    direct = 14000 < len(source_text) <= 80000
-    prepared = source_text if len(source_text) <= 80000 else _cached_source_facts(d, source_text, generation_model, prepare)
+    lecture = template_key == "lecture"
+    lecture_glossary = load_glossary() if lecture else {}
+    lecture_spellings = ", ".join(dict.fromkeys(
+        term for term in lecture_glossary.get("corrections", {}).values()
+        if 2 <= len(term) <= 40 and not re.search(r"[\r\n]", term) and _glossary_mention(term).search(source_text)
+    ))
+    direct = lecture or 14000 < len(source_text) <= 80000
+    prepared = source_text if lecture or len(source_text) <= 80000 else _cached_source_facts(d, source_text, generation_model, prepare)
     series_ctx = _related_series_context(item_id, meta)
 
     prompt_tpl = str(tpl.get("prompt") or "")
@@ -2949,24 +3435,51 @@ def generate_view(
     if extra_inst:
         guidance += f"\n[사용자 추가 강조 요청 (원문 근거 규칙을 넘지 않는 범위에서만 반영)]\n{extra_inst}"
 
-    def draft(evidence: str, *, detect_limit: bool):
-        prompt = f"{user_msg}\n<source>\n{evidence}\n</source>{guidance}"
+    def draft(evidence: str, *, detect_limit: bool, section_instruction: str = "", preview: bool = True):
+        prompt = f"{user_msg}\n<source>\n{evidence}\n</source>{section_instruction or guidance}"
+        if lecture_glossary:
+            prompt += _lecture_glossary_hint(lecture_glossary, evidence, str(meta.get("title") or ""))
+        if lecture_spellings and section_instruction:
+            continuity = lecture_spellings[:201].rsplit(", ", 1)[0] if len(lecture_spellings) > 200 else lecture_spellings
+            prompt += ("\n[전체 강의에서 확인되는 등록 표기]\n"
+                       "같은 대상을 이 구간에서도 실제로 언급한 경우에만 표기 통일에 참고한다.\n" + continuity)
         return chat(
             [{"role": "system", "content": sys_msg}, {"role": "user", "content": prompt}],
-            model=model, tier=tier, max_tokens=max_tokens, temperature=0.2,
+            model=model, tier=tier, max_tokens=4600 if section_instruction else max_tokens, temperature=0.2,
             **({"detect_context_limit": True} if detect_limit else {}),
-            **({"on_preview": _on_preview} if _on_preview is not None else {}),
+            **({"on_preview": _on_preview} if preview and _on_preview is not None else {}),
         )
 
-    try:
-        content, used_model = draft(prepared, detect_limit=direct)
-    except ModelContextLimit:
-        prepared = _cached_source_facts(d, source_text, generation_model, prepare)
-        content, used_model = draft(prepared, detect_limit=False)
+    def draft_section(evidence: str, index: int, count: int, times: list[str], *, preview: bool):
+        instruction = (
+            f"\n[강의 해설의 연속 구간 {index + 1}/{count}]\n"
+            "이 구간의 해설만 쓴다. 전체 강의 소개나 결론을 반복하지 않는다. 첫 줄은 이 구간의 주제를 담은 ## 제목으로 쓴다. "
+            "전반·중반·후반의 의미 있는 설명을 모두 다루며, 주제가 바뀔 때 실제 전개 순서대로 소제목을 붙인다. "
+            "이 구간에 실제로 존재하는 개념, 사례, 절차, 조건, 오류와 답변을 설명하고 구간 밖 내용을 추측하지 않는다. "
+            "분량은 이 구간의 근거 양과 난도에 맞추며, 내용이 풍부할 때는 약 1,500~3,200자를 기준으로 충분히 설명한다.\n"
+            + (f"인용할 수 있는 시점: {', '.join(times)}" if times else "이 구간에는 인용할 수 있는 시점이 없다.")
+        )
+        if extra_inst:
+            instruction += f"\n[사용자 추가 강조 요청 (원문 근거 범위 내)]\n{extra_inst}"
+        return draft(evidence, detect_limit=True, section_instruction=instruction, preview=preview)
+
+    if lecture and len(source_text) > _LECTURE_SECTION_CHARS:
+        content, used_model = _write_lecture_sections(source_text, draft_section)
+    else:
+        try:
+            content, used_model = draft(prepared, detect_limit=direct)
+            if lecture:
+                content = _ground_lecture_times(content, _lecture_source_times(source_text))
+        except ModelContextLimit:
+            if lecture:
+                content, used_model = _write_lecture_sections(source_text, draft_section, section_chars=3500)
+            else:
+                prepared = _cached_source_facts(d, source_text, generation_model, prepare)
+                content, used_model = draft(prepared, detect_limit=False)
 
     if not content.strip():
         raise ValueError("템플릿 응답이 비어 있습니다. 다시 생성해 주세요.")
-    if template_key in ("detailed", "lecture") and len(source_text) >= 14000 and len(content.strip()) < 4000:
+    if template_key == "detailed" and len(source_text) >= 14000 and len(content.strip()) < 4000:
         content = _complete_detailed_recording(content, source_text, prepared, model=model, tier=tier,
                                                **({"chat": chat} if generation_model != "default" else {}))
     content, artifact, visual_warning = _template_visual(item_id, view_key, content, visual)
@@ -3067,12 +3580,16 @@ def process_plaud_note(
         raise ValueError("Google Meet 자료는 Google Meet 동기화에서 가져올 수 있습니다.")
     plaud_id = str(meta_raw.get("id") or fm.get("plaud_id") or "")
     item_id = _make_plaud_item_id({"plaud_id": plaud_id}, note_p)
+    source: dict[str, Any] = {"plaud_id": plaud_id, "md_path": str(note_p),
+                               "plaud_recorded_at": fm.get("plaud_recorded_at") or ""}
+    if note_p.resolve().parent == _safe_vault_default(INBOX_DIR.absolute()):
+        source["vault_import_read_only"] = False
     return process_recording(
         item_id, transcript, segments,
         orig_title=str(meta_raw.get("name") or fm.get("title") or note_p.stem),
         recorded_at=fm.get("recorded_at") or "", duration=fm.get("duration") or "",
         audio_path=_plaud_audio_path(str(audio_path or fm.get("audio") or ""), note_p, plaud_id),
-        source={"plaud_id": plaud_id, "md_path": str(note_p)}, force_model=force_model,
+        source=source, force_model=force_model,
     )
 
 
@@ -3108,7 +3625,8 @@ def process_recording(
                                    or keep_metadata and meta.get("recommended_template") == "interview"))
     rec_tpl = "interview" if interview else _recording_recommended_template(cat)
     speakers = cls.get("speakers") or []
-    dated_title = format_dated_title(orig_title if explicit_title else cls["title"], recorded_at)
+    dated_title = format_dated_title(orig_title if explicit_title else cls["title"], recorded_at,
+                                     use_today=not bool(source.get("plaud_id")))
     cls["title"] = dated_title
 
     meta.update(
@@ -3137,7 +3655,8 @@ def process_recording(
             meta.pop("refinement_pending", None)
     # Upgrade bare-timestamp Obsidian filename (e.g. 2026-12-05-2026-12-05-17-46-31.md) to YYYY-MM-DD-주제.md
     note_p = Path(meta["md_path"]) if meta.get("md_path") else None
-    if note_p is not None and note_p.is_file() and re.search(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}", note_p.stem):
+    if (not meta.get("vault_import_read_only") and note_p is not None and note_p.is_file()
+            and re.search(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}", note_p.stem)):
         slug = _safe_note_slug(dated_title)
         new_note_p = note_p.with_name(f"{slug}.md")
         if new_note_p != note_p and not new_note_p.exists():
@@ -3311,7 +3830,8 @@ def backfill_notes(limit: int = 10, min_chars: int = 1, force: bool = False) -> 
             bare_title = not title or bool(_BARE_TS_RE.match(title))
             if force or not meta.get("speakers") or not re.match(r"^\d{4}-\d{2}-\d{2}\s+\S", title):
                 classification = classify_and_title(raw, orig_title=origin)
-                meta["title"] = format_dated_title(classification["title"] if bare_title else title, meta.get("recorded_at") or "")
+                meta["title"] = format_dated_title(classification["title"] if bare_title else title,
+                                                       meta.get("recorded_at") or "", use_today=not bool(meta.get("plaud_id")))
                 if meta.get("category") in (None, "", "memo"):
                     meta["category"] = classification["category"]
                 if not meta.get("series") and classification.get("series"):
@@ -4178,9 +4698,12 @@ def ask_tutor(
     cite: bool = False,
     hermes: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    person_evidence = _person_evidence_query(question)
+    if person_evidence and person_evidence[2]:
+        return rag_ask(question, top_k=6, item_ids=[item_id], history=history, hermes=hermes)
     d = item_dir(item_id)
     meta = load_meta(item_id)
-    persona = load_persona() if hermes is None else {}
+    persona = load_tutor_persona() if hermes is None else {}
 
     google_meet = _is_google_meet(meta)
     selected_key = "refined" if google_meet and view_key == "raw" else view_key
@@ -4258,12 +4781,7 @@ def ask_tutor(
 
     sys_msg = f"이번 답변 가이드: {mode_guide}"
     if hermes is None:
-        sys_msg = (
-            f"너는 {persona['tutor_name']}이다.\n"
-            f"학습자: {persona['learner_role']}\n"
-            f"실무 맥락: {persona['work_context']}\n"
-            f"{persona.get('tone_rules','')}\n\n{sys_msg}"
-        )
+        sys_msg = _tutor_persona_prompt(persona) + sys_msg
     sys_msg += "\n설명 방식은 이번 답변 모드를 우선하고 말투는 프로필에 맞춘다. 근거 없는 정확도·소요 시간·효과를 보장하지 않는다."
     if person_evidence:
         sys_msg += "\n당사자의 직접 표현, 다른 사람이 전한 내용, 정황상 가능한 해석을 구분한다. 당사자가 말하지 않은 감정을 사실로 단정하지 않는다."
@@ -4321,6 +4839,8 @@ def pin_qa(item_id: str, question: str, answer: str, quote: str = "") -> dict[st
 
 
 def _sync_study_source(meta: dict[str, Any], content: str) -> bool:
+    if meta.get("vault_import_read_only"):
+        return False
     path = Path(meta.get("md_path") or "").resolve()
     if not path.is_relative_to(STUDY_DIR.resolve()) or path.suffix.lower() != ".md" or not path.is_file():
         return False
@@ -4361,7 +4881,7 @@ def _editable_note_view(conn: sqlite3.Connection, item_id: str, view_key: str) -
 def _store_note_edit(conn: sqlite3.Connection, item_id: str, view_key: str, path: Path,
                      meta: dict, content: str) -> dict:
     result = {"ok": True, "item_id": item_id, "view_key": view_key, "chars": len(content)}
-    archive = Path(meta["md_path"]).resolve() if meta.get("md_path") else None
+    archive = Path(meta["md_path"]).resolve() if meta.get("md_path") and not meta.get("vault_import_read_only") else None
     archive_is_markdown = archive is not None and archive.suffix.lower() == ".md"
     sync_preview = archive_is_markdown and view_key in ("detailed", meta.get("category"), "study_guide") and not _is_google_meet(meta)
     sync_source = archive_is_markdown and view_key == "raw" and archive.is_relative_to(STUDY_DIR.resolve())
@@ -5307,11 +5827,33 @@ _OTHER_FEELING_SUBJECT = re.compile(
 )
 _REPORTED_FEELING = re.compile(r"다고\s*(?:했|하더|말|하네)|하다며|하겠다며|해하다")
 _EVIDENCE_CIRCUMSTANCE = re.compile(r"강요|떠넘|탓으로|압박")
+_STRICT_INJUSTICE_QUERY = re.compile(
+    r"(?:깊은|심각한|극심한|심한|강한|큰|매우|정말|아주|명백한)\s*(?:억울|부당|불공평|불합리|누명)"
+    r"|(?:억울|부당|불공평|불합리|누명).{0,26}(?:수준|강도)|(?:강도|수준).{0,16}(?:억울|부당|불공평|불합리|누명)"
+)
+_CONCRETE_INJUSTICE = (
+    ("withheld or reduced compensation", re.compile(
+        r"(?:임금|급여|월급|수당|성과급|연봉|보수).{0,20}(?:체불|미지급|삭감|떼였|밀렸|못\s*받았|안\s*줬)"
+    )),
+    ("lost job, role, or opportunity", re.compile(
+        r"해고(?:됐|되었|당했|통보\s*받았)|권고사직.{0,12}강요"
+        r"|(?:프로젝트|업무|승진|심사|면접|발표|역할).{0,25}(?:배제됐|배제당|박탈|제외됐|기회를\s*빼앗)"
+    )),
+    ("misappropriated work or formal penalty", re.compile(
+        r"(?:성과|공로|실적|크레딧|제\s*작업|내\s*작업).{0,25}(?:가로챘|빼앗|뺏|자기\s*것으로|본인\s*것으로)"
+        r"|(?:제\s*탓|내\s*탓|누명|책임.{0,6}떠넘).{0,32}(?:문책|징계|감봉|경고장|불이익)"
+    )),
+    ("retaliation, documented exclusion, or humiliation", re.compile(
+        r"보복(?:을\s*)?당했|공개적(?:으로|인).{0,20}(?:모욕|망신|수치)"
+        r"|(?:욕설|폭언|협박).{0,16}(?:들었|받았|당했)"
+    )),
+)
+_HYPOTHETICAL_HARM = re.compile(r"만약|가정하|수\s*있(?:다|다고|을|는)|일\s*수도|당할\s*수|했더라면|하면\s*어떨")
 _MEET_TIME_HEADER = re.compile(rf"^#{{1,6}}\s+\[?(?P<stamp>{_SCRIPT_TIME})\]?\s*$", re.M)
 _MEET_SPEAKER_LINE = re.compile(r"^(?P<speaker>[^\n:：#*]{2,48})[：:][ \t]*(?P<body>.+)$", re.M)
 
 
-def _person_evidence_query(query: str) -> tuple[list[str], re.Pattern] | None:
+def _person_evidence_query(query: str) -> tuple[list[str], re.Pattern, bool] | None:
     evidence = next((source for intent, source in _PERSON_EVIDENCE_CUES if intent.search(query)), None)
     if evidence is None:
         return None
@@ -5331,7 +5873,8 @@ def _person_evidence_query(query: str) -> tuple[list[str], re.Pattern] | None:
             names = {name.casefold() for name in group}
             if aliases & names:
                 aliases.update(names)
-    return sorted((alias for alias in aliases if not _GLOSSARY_PLACEHOLDER.fullmatch(alias)), key=lambda name: (-len(name), name)), evidence
+    names = sorted((alias for alias in aliases if not _GLOSSARY_PLACEHOLDER.fullmatch(alias)), key=lambda name: (-len(name), name))
+    return names, evidence, bool(_STRICT_INJUSTICE_QUERY.search(query))
 
 
 def _person_evidence_turns(script: str, google_meet: bool):
@@ -5360,9 +5903,10 @@ def _person_evidence_turns(script: str, google_meet: bool):
 
 
 def _search_person_evidence(conn, where_sql, params, person, top_k):
-    aliases, evidence = person
+    aliases, evidence, strict = person
     if not aliases:
         return []
+    cues = re.compile("|".join([evidence.pattern, *(pattern.pattern for _, pattern in _CONCRETE_INJUSTICE)])) if strict else evidence
     name = "|".join(re.escape(alias) for alias in aliases)
     named_subject = re.compile(rf"(?<![\w])(?:{name})(?:께서|님이|님은|이|가|은|는)(?![\w])", re.I)
     person_speaker = re.compile(rf"(?:{name})(?:\s*님)?", re.I)
@@ -5377,13 +5921,13 @@ def _search_person_evidence(conn, where_sql, params, person, top_k):
         view = "refined"
         if not script.strip():
             script, view = _read_transcript(raw), "raw"
-        if not evidence.search(script):
+        if not cues.search(script):
             continue
         meta = load_meta(row["id"])
         meet = _is_google_meet(meta)
         audio = view == "refined" and _citation_recording_exists(meta)
         for index, (speaker, stamp, speech, source) in enumerate(_person_evidence_turns(script, meet)):
-            if not evidence.search(speech):
+            if not cues.search(speech):
                 continue
             attributed = person_speaker.fullmatch(speaker) is not None
             sentences = re.split(r"(?<=[.!?。])\s+|\n+|(?<=어요)\s+(?=[가-힣])", speech)
@@ -5393,7 +5937,7 @@ def _search_person_evidence(conn, where_sql, params, person, top_k):
                 prior = sentences[position - 1].strip() if position else ""
                 if _EVIDENCE_EXAMPLE.search(prior) or _EVIDENCE_SEARCH_EXAMPLE.search(prior):
                     prior = ""
-                cue = next((cue for cue in evidence.finditer(section)
+                cue = next((cue for cue in cues.finditer(section)
                             if not _EVIDENCE_NEGATED.match(section[cue.end():].lstrip())), None)
                 if not cue:
                     continue
@@ -5405,16 +5949,32 @@ def _search_person_evidence(conn, where_sql, params, person, top_k):
                 after_self = prefix[first_person.end():] if first_person else prefix
                 if (attributed and (first_person or carried_subject)
                         and not _OTHER_FEELING_SUBJECT.search(after_self) and not _REPORTED_FEELING.search(suffix)):
-                    is_circumstance = bool(_EVIDENCE_CIRCUMSTANCE.search(cue[0]))
+                    is_circumstance = not evidence.search(cue[0]) or bool(_EVIDENCE_CIRCUMSTANCE.search(cue[0]))
                     score = 2 if is_circumstance else 4
                     evidence_label = "당사자가 겪었다고 말한 상황" if is_circumstance else "당사자의 직접 표현"
-                elif explicit_subject and re.search(r"느꼈|느낀|토로|표현|호소|말했|여겼|생각했", suffix):
+                elif explicit_subject and (strict or re.search(r"느꼈|느낀|토로|표현|호소|말했|여겼|생각했", suffix)):
                     score = 3
                     evidence_label = "다른 사람이 전한 내용"
                 else:
                     continue
                 excerpt = section.strip()
                 local_context = f"{prior} {excerpt}".strip() if carried_subject else excerpt
+                consequences = []
+                if strict:
+                    after = sentences[position + 1].strip() if position + 1 < len(sentences) else ""
+                    context_parts = (prior[-300:], excerpt, after[:300]) if attributed else (excerpt,)
+                    grounded_context = " ".join(
+                        sentence for sentence in context_parts if sentence
+                        and not _HYPOTHETICAL_HARM.search(sentence)
+                        and not _EVIDENCE_EXAMPLE.search(sentence)
+                        and not _OTHER_FEELING_SUBJECT.search(sentence)
+                    )
+                    if excerpt not in grounded_context:
+                        continue
+                    consequences = [label for label, pattern in _CONCRETE_INJUSTICE if pattern.search(grounded_context)]
+                    if not consequences:
+                        continue
+                    local_context = grounded_context
                 if len(local_context) <= 7 or excerpt.casefold() in seen:
                     continue
                 seen.add(excerpt.casefold())
@@ -5430,6 +5990,7 @@ def _search_person_evidence(conn, where_sql, params, person, top_k):
                     "timestamp": stamp, "has_audio": bool(audio and stamp),
                     "snippet": excerpt, "citation_snippet": source, "text": local_context,
                     "evidence_label": evidence_label, "score": score, "vec_score": 0.0, "match_type": "fts",
+                    "consequences": consequences,
                 })
                 break
     results.sort(key=lambda hit: hit["score"], reverse=True)
@@ -5503,7 +6064,7 @@ def rag_search(
     item_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     from heapq import nlargest
-    from notes_jev import rerank_passages
+    from notes_jev import rerank_evidence, rerank_passages
 
     q = (query or "").strip()
     if not q or top_k < 1:
@@ -5527,7 +6088,8 @@ def rag_search(
         where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
 
         if person_evidence := _person_evidence_query(q):
-            return _search_person_evidence(conn, where_sql, params, person_evidence, top_k)
+            hits = _search_person_evidence(conn, where_sql, params, person_evidence, max(top_k, 8))
+            return rerank_evidence(hits, top_k)
 
         fts_ranks: dict[str, int] = {}
         fts_overlap: dict[str, int] = {}
@@ -5598,8 +6160,12 @@ def rag_search(
         if conn.execute(f"SELECT 1 {vector_source} LIMIT 1", params).fetchone():
             try:
                 settings = runtime_config()
-                q_vecs, query_model = embed_texts([q], task_type="RETRIEVAL_QUERY", _settings=settings)
-                query_tags = _embedding_tags(settings, query_model)
+                gemini_cooling_down = settings.get("GEMINI_API_KEY") and conn.execute(
+                    "SELECT 1 FROM rag_retry_schedule WHERE scope = 'provider' AND retry_after > ?", (time.time(),),
+                ).fetchone()
+                if not gemini_cooling_down:
+                    q_vecs, query_model = embed_texts([q], task_type="RETRIEVAL_QUERY", _settings=settings)
+                    query_tags = _embedding_tags(settings, query_model)
             except (OSError, RuntimeError, ValueError):
                 pass
         ranked: list[tuple[float, dict[str, Any]]] = []
@@ -5799,7 +6365,8 @@ def rag_ask(
             "ok": True,
             "question": q,
             "answer": (
-                "노트에서 그 사람의 발언이나 상황을 확인할 수 있는 구절을 찾지 못했습니다."
+                ("노트에서 당사자에게 실제로 불리한 일이 있었다고 확인할 만큼 구체적인 근거를 찾지 못했습니다."
+                 if person_evidence[2] else "노트에서 그 사람의 발언이나 상황을 확인할 수 있는 구절을 찾지 못했습니다.")
                 if person_evidence else
                 "인덱싱된 노트에서 관련 근거를 찾지 못했습니다. 먼저 RAG 인덱싱을 실행하거나 다른 키워드로 질문해 보세요."
             ),
@@ -5819,10 +6386,9 @@ def rag_ask(
         )
 
     sys_msg = (
-        "너는 개인 지식베이스 Hybrid RAG 리서치 어시스턴트다. "
         "반드시 아래 검색된 노트 발췌([1]~[N])만 근거로 삼아 질문에 정확하고 읽기 쉽게 답하라.\n"
         "규칙:\n"
-        "1. 인사말·자기소개·반말 없이 첫 줄부터 바로 핵심 답변(요약 또는 결론 불릿)으로 시작하라.\n"
+        "1. 첫 줄부터 바로 핵심 답변(요약 또는 결론 불릿)으로 시작하고 말투는 튜터 프로필을 따른다.\n"
         "2. 핵심 주장과 수치에는 이를 뒷받침하는 발췌의 실제 번호만 [숫자]로 붙이라.\n"
         "3. 상충되거나 시간 흐름이 있는 내용은 날짜(`YYYY-MM-DD`)를 밝혀 변화 과정을 정리하라.\n"
         "4. 발췌에 없는 내용은 추측하지 말고 '현재 노트에서 확인되지 않음'이라고 명시하라.\n"
@@ -5835,7 +6401,8 @@ def rag_ask(
         sys_msg += "\n이전 대화는 질문의 맥락으로 사용하고, 번호를 붙이는 근거는 이번 질문에서 검색된 발췌만 사용한다."
     if hermes is None:
         ans, used_model = llm_chat(
-            [{"role": "system", "content": sys_msg}, *_tutor_history_messages(history), {"role": "user", "content": user_msg}],
+            [{"role": "system", "content": _tutor_persona_prompt(load_tutor_persona()) + sys_msg},
+             *_tutor_history_messages(history), {"role": "user", "content": user_msg}],
             tier="detail",
             max_tokens=3000,
             temperature=0.2,
@@ -6136,8 +6703,9 @@ def _change_action(item_id: str, view_key: str, text: str, *, saved=None, done=N
         updated = _set_task_mark(content, text, done)
         if updated is None:
             return False
-        if raw:
-            source = Path(load_meta(item_id).get("md_path") or "").resolve()
+        meta = load_meta(item_id) if raw else {}
+        if raw and not meta.get("vault_import_read_only"):
+            source = Path(meta.get("md_path") or "").resolve()
             if source.is_relative_to(STUDY_DIR.resolve()) and source.suffix.lower() == ".md" and source.is_file():
                 with source.open(encoding="utf-8", newline="") as stream:
                     original = stream.read()

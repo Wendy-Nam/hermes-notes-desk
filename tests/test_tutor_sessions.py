@@ -123,6 +123,74 @@ class TutorApiTest(unittest.TestCase):
             self.assertEqual(self.request("POST", payload={"backend": "model"}, endpoint=endpoint)[1]["display_name"], "AI 튜터")
             self.assertEqual(len(self.request("GET", "/" + chat)[1]["messages"]), 2)
 
+    def test_workspace_persona_is_admin_only_revisioned_and_resets_to_local_yaml(self):
+        endpoint = "/api/settings/tutor/persona"
+        profile_endpoint = "/api/settings/tutor"
+        yaml_text = 'tutor_name: 기존 튜터\ntone_rules: 차분한 존댓말을 쓴다.\n'
+        local_persona = self.directory / "persona.local.yaml"
+        local_persona.write_text(yaml_text, encoding="utf-8")
+        config = {
+            "NOTES_DESK_CONFIG_DIR": str(self.directory),
+            "NOTES_DESK_SETTINGS_ADMIN_LOGIN": "one@example.test",
+            "NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test",
+        }
+        with patch.dict(os.environ, config):
+            status, original = self.request("GET", endpoint=endpoint)
+            self.assertEqual((status, original["revision"], original["customized"]), (200, 0, False))
+            self.assertEqual(original["values"]["tutor_name"], "기존 튜터")
+            values = {**original["values"], "tutor_name": "새 튜터", "tone_rules": "친근한 반말을 쓴다."}
+            draft = {"revision": 0, "values": values}
+            self.assertEqual(self.request("GET", endpoint=endpoint, user="two@example.test")[0], 403)
+            self.assertEqual(self.request("PUT", endpoint=endpoint, user="two@example.test", payload=draft)[0], 403)
+            self.assertEqual(self.request("PUT", endpoint=endpoint, payload=draft,
+                                         request_headers={"Origin": "https://wrong.example.test"})[0], 403)
+            status, saved = self.request("PUT", endpoint=endpoint, payload=draft)
+            self.assertEqual((status, saved["revision"], saved["customized"]), (200, 1, True))
+            self.assertEqual((self.directory / "tutor-persona.json").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(self.request("PUT", endpoint=endpoint, payload=draft)[0], 409)
+            self.assertEqual(self.request("GET", endpoint=profile_endpoint,
+                                          user="two@example.test")[1]["display_name"], "새 튜터")
+            with patch.object(engine, "hermes_tutor_profile", return_value={"available": True, "name": "별도 Hermes"}):
+                status, profile = self.request("POST", endpoint=profile_endpoint, payload={"backend": "hermes"})
+                self.assertEqual((status, profile["display_name"]), (200, "별도 Hermes"))
+            self.assertEqual(engine.load_persona()["tutor_name"], "기존 튜터")
+            self.assertEqual(engine.load_tutor_persona()["tone_rules"], "친근한 반말을 쓴다.")
+            status, reset = self.request("PUT", endpoint=endpoint, payload={"revision": 1, "reset": True})
+            self.assertEqual((status, reset["revision"], reset["customized"]), (200, 2, False))
+            self.assertEqual(reset["values"], original["values"])
+            self.assertEqual(local_persona.read_text(encoding="utf-8"), yaml_text)
+
+    def test_account_mode_keeps_workspace_backend_inheritance(self):
+        path = "/api/settings/tutor"
+        config = {"NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test"}
+        with patch.dict(os.environ, config), patch.object(engine, "hermes_tutor_profile",
+                return_value={"available": True, "name": "테스트 Hermes"}):
+            status, profile = self.request("POST", endpoint=path, payload={"default_mode": "free"})
+            self.assertEqual((status, profile["backend_preference"], profile["backend"]), (200, "inherit", "model"))
+            with patch.dict(os.environ, {"NOTES_DESK_TUTOR_BACKEND": "hermes"}):
+                self.assertEqual(self.request("GET", endpoint=path)[1]["backend"], "hermes")
+                self.assertEqual(self.request("GET", endpoint=path, user="two@example.test")[1]["backend"], "model")
+                self.assertEqual(self.request("POST", endpoint=path, payload={"backend": "model"})[1]["backend"], "model")
+                _, inherited = self.request("POST", endpoint=path, payload={"backend": "inherit"})
+                self.assertEqual((inherited["backend_preference"], inherited["backend"], inherited["default_mode"]),
+                                 ("inherit", "hermes", "free"))
+
+    def test_model_tutor_uses_persona_in_note_and_global_prompts(self):
+        persona = {"tutor_name": "나무 튜터", "learner_role": "연습생", "work_context": "과제",
+                   "tone_rules": "친근한 반말을 쓴다."}
+        hit = {"item_id": self.note_id, "title": "자료", "recorded_at": "", "category": "meeting",
+               "text": "검색 근거", "section_hint": "구간", "vec_score": 0.5, "match_type": "fixture"}
+        with (patch.object(engine, "load_tutor_persona", return_value=persona),
+              patch.object(engine, "rag_search", return_value=[hit]),
+              patch.object(engine, "llm_chat", return_value=("검색 답변", "fixture")) as model):
+            engine.ask_tutor(self.note_id, "이 부분을 설명해 줘")
+            engine.rag_ask("이 부분을 설명해 줘")
+        self.assertEqual(model.call_count, 2)
+        for call in model.call_args_list:
+            system = call.args[0][0]["content"]
+            self.assertIn("나무 튜터", system)
+            self.assertIn("친근한 반말을 쓴다.", system)
+
     def test_note_edit_preview_and_atomic_apply_are_scoped_to_selected_occurrence(self):
         path = self.note / "views" / "custom_handout.md"
         original = "## 선택한 보기\n\n선택된 도구.\n\n다시 선택된 도구.\n"

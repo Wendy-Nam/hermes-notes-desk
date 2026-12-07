@@ -47,11 +47,29 @@ APP_DIR = os.environ.get("NOTES_DESK_APP_DIR", os.path.join(DATA_DIR, "apps", "n
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
-TOKEN_PATH = os.environ.get("PLAUD_TOKEN_PATH", os.path.join(DATA_DIR, "home", ".plaud", "tokens-mcp.json"))
-if not os.path.exists(TOKEN_PATH):
-    TOKEN_PATH = os.path.join(HOME, ".plaud", "tokens-mcp.json")
+def _capture_paths(
+    environment: dict[str, str], data: Path, user_home: Path,
+) -> tuple[Path, Path]:
+    override = environment.get("NOTES_DESK_PLAUD_TOKEN_FILE") or environment.get("PLAUD_TOKEN_PATH")
+    config = Path(environment.get("NOTES_DESK_CONFIG_DIR") or data / "config")
+    primary = config / "plaud" / "tokens-mcp.json"
+    candidates = (primary, data / "home" / ".plaud" / "tokens-mcp.json", user_home / ".plaud" / "tokens-mcp.json")
+    token = Path(override).expanduser() if override else next((path for path in candidates if path.is_file()), primary)
 
-STATE_DIR = os.environ.get("PLAUD_STATE_DIR", os.path.join(DATA_DIR, "data", "state"))
+    legacy = data / "data" / "state"
+    legacy_capture = any((legacy / name).exists() for name in (
+        "plaud-seen.json", "plaud-sync.lock", "plaud-sync-settings.json", "plaud-sync-run.json",
+    ))
+    default_state = legacy if legacy_capture else Path(
+        environment.get("NOTES_DESK_STATE_DIR") or data / "state" / "notes-desk"
+    ) / "plaud"
+    state = Path(environment.get("NOTES_DESK_PLAUD_STATE_DIR") or environment.get("PLAUD_STATE_DIR") or default_state)
+    return token, state
+
+
+_token_path, _state_dir = _capture_paths(os.environ, Path(DATA_DIR), Path(HOME))
+TOKEN_PATH = str(_token_path)
+STATE_DIR = str(_state_dir)
 STATE_PATH = os.path.join(STATE_DIR, "plaud-seen.json")
 LOCK_PATH = os.path.join(STATE_DIR, "plaud-sync.lock")
 LOG_PATH = os.path.join(STATE_DIR, "plaud-sync.log")
@@ -455,9 +473,7 @@ def load_token() -> dict:
 
 
 def save_token(tok: dict) -> None:
-    with open(TOKEN_PATH, "w", encoding="utf-8") as f:
-        json.dump(tok, f, indent=2)
-    os.chmod(TOKEN_PATH, 0o600)
+    _store_sync_json(Path(TOKEN_PATH), tok)
 
 
 def refresh_token(tok: dict) -> dict:
@@ -544,34 +560,22 @@ def safe_name(name: str) -> str:
 
 
 def _resolve_kst_stamp(meta: dict) -> tuple[str, str]:
-    """Resolve KST stamp & day, preferring Plaud local-time title when start_at had UTC drift."""
-    started = meta.get("start_at") or meta.get("created_at") or ""
-    title = str(meta.get("name") or "").strip()
-    stamp, day = str(started), datetime.now(KST).strftime("%Y-%m-%d")
+    """Convert the provider's recording start instant to KST. Unzoned API values are UTC."""
+    value = meta.get("start_at")
     try:
-        if isinstance(started, (int, float)):
-            epoch = started / 1000 if started > 1e11 else started
-            dt = datetime.fromtimestamp(epoch, KST)
+        if type(value) in (int, float) or isinstance(value, str) and value.isascii() and value.isdigit():
+            epoch = float(value)
+            dt = datetime.fromtimestamp(epoch / 1000 if abs(epoch) >= 1e11 else epoch, timezone.utc)
+        elif isinstance(value, str) and re.match(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}", value):
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
         else:
-            dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
-            dt = dt.astimezone(KST) if dt.tzinfo else dt.replace(tzinfo=KST)
-        stamp = dt.strftime("%Y-%m-%d %H:%M")
-        day = dt.strftime("%Y-%m-%d")
-    except (ValueError, AttributeError, OverflowError, OSError):
-        pass
-
-    m = re.match(r"^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?$", title)
-    if m:
-        title_dt = datetime.strptime(f"{m.group(1)} {m.group(2)}", "%Y-%m-%d %H:%M")
-        try:
-            cur_dt = datetime.strptime(stamp[:16], "%Y-%m-%d %H:%M")
-            if abs((title_dt - cur_dt).total_seconds() - 9 * 3600) < 300:
-                stamp = f"{m.group(1)} {m.group(2)}"
-                day = m.group(1)
-        except Exception:
-            stamp = f"{m.group(1)} {m.group(2)}"
-            day = m.group(1)
-    return stamp, day
+            return "", ""
+        stamp = dt.astimezone(KST).strftime("%Y-%m-%d %H:%M")
+        return stamp, stamp[:10]
+    except (ValueError, TypeError, OverflowError, OSError):
+        return "", ""
 
 
 def write_note(meta: dict, transcript: str, audio_path: str, *, transcription_model: str = GROQ_MODEL) -> str:
@@ -581,7 +585,7 @@ def write_note(meta: dict, transcript: str, audio_path: str, *, transcription_mo
     fid = str(meta["id"])
     title = str(meta.get("name") or fid)
     short = re.sub(r"[^a-zA-Z0-9._-]", "_", fid[-6:])
-    stem = f"{day}_{safe_name(title)}_{short}"
+    stem = f"{day or 'undated'}_{safe_name(title)}_{short}"
     path = os.path.join(INBOX_DIR, stem + ".md")
     fid_field = f"plaud_id: {json.dumps(fid)}"
     if os.path.isfile(path):
@@ -601,6 +605,7 @@ updated: {datetime.now(KST):%Y-%m-%d}
 source: plaud
 {fid_field}
 recorded_at: {json.dumps(recorded_at)}
+plaud_recorded_at: {json.dumps(recorded_at)}
 duration: {json.dumps(fmt_dur(meta.get('duration')), ensure_ascii=False)}
 audio: {json.dumps(audio_path, ensure_ascii=False)}
 chars: {chars}
@@ -868,7 +873,7 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
         for f in files[:8]:
             flag = "NEW " if f["id"] in {n["id"] for n in new} else "    "
             out(f"{flag}{_resolve_kst_stamp(f)[0][:16]} · {fmt_dur(f.get('duration'))} · {f.get('name')}")
-        return _sync_result("complete", discovered=len(new))
+        return {**_sync_result("complete", discovered=len(new)), "provider_total": len(files)}
 
     if dry or mark:
         if mark:
@@ -879,10 +884,10 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
             out(f"신규 {len(new)}건을 처리 완료로 표시")
         else:
             out(f"신규 {len(new)}건 (전사 안 함)")
-        return _sync_result("complete", discovered=len(new))
+        return {**_sync_result("complete", discovered=len(new)), "provider_total": len(files)}
 
     if not new:
-        return _sync_result("complete", discovered=len(new))
+        return {**_sync_result("complete", discovered=len(new)), "provider_total": len(files)}
 
     processed, failed = [], []
     ne = _load_notes_engine()
@@ -903,6 +908,8 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
             if isinstance(meta.get("data"), dict):
                 meta = meta["data"]
             meta.setdefault("id", fid)
+            if not meta.get("start_at"):
+                meta["start_at"] = f.get("start_at")
             url = meta.get("presigned_url") or meta.get("presignedUrl")
             if not url:
                 raise RuntimeError("no presigned_url")
@@ -1017,7 +1024,8 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
     if failed and notify:
         out("⚠️ 실패: " + " / ".join(f"{n} ({e})" for n, e in failed))
     status = "partial" if indexed and failed else "error" if failed else "complete"
-    return _sync_result(status, discovered=len(new), imported=indexed if not notify else len(processed), failed=len(failed))
+    return {**_sync_result(status, discovered=len(new), imported=indexed if not notify else len(processed),
+                           failed=len(failed)), "provider_total": len(files)}
 
 
 def main() -> int:

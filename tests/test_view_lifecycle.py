@@ -106,6 +106,75 @@ class ViewLifecycleTest(unittest.TestCase):
         self.assertTrue(all(call["generation_model"] == "flash_lite" for call in calls))
         self.assertIn(engine.GEMINI_FLASH_LITE_MODEL, (self.folder / "views" / "detailed.md").read_text())
 
+    def test_lecture_explains_every_section_in_source_order(self):
+        topics = ("첫원리", "실습입력", "오류수정", "후반질문")
+        spellings = ("Tavlek ", "", "", "Talvek ")
+        raw = "\n\n".join(f"**강사** [{i * 12:02d}:00]\n{topic} " + spellings[i] + "원문 설명 " * 1050
+                          for i, topic in enumerate(topics))
+        (self.folder / "refined.md").write_text(raw, encoding="utf-8")
+        engine.save_local_glossary(["PrivateUnrelatedFixture"], {"Tavlek": "Talvek"})
+        later_finished = threading.Event()
+        previews = []
+
+        def chat(messages, **kwargs):
+            source = messages[1]["content"].split("<source>\n", 1)[1].split("\n</source>", 1)[0]
+            topic, = [topic for topic in topics if topic in source]
+            body = f"## {topic}\n\n{topic}의 조건과 근거 [59:59]\n\n```text\n[59:59]\n```"
+            if topic == topics[0]:
+                self.assertTrue(later_finished.wait(2), "other sections should run independently")
+                self.assertIn("Tavlek → Talvek", messages[1]["content"])
+                kwargs["on_preview"](body)
+            else:
+                self.assertNotIn("on_preview", kwargs)
+                if topic != topics[-1]:
+                    self.assertNotIn("Tavlek → Talvek", messages[1]["content"])
+                later_finished.set()
+            self.assertIn("같은 대상을 이 구간에서도 실제로 언급한 경우에만 표기 통일에 참고한다.\nTalvek", messages[1]["content"])
+            self.assertNotIn("PrivateUnrelatedFixture", messages[1]["content"])
+            self.assertEqual(kwargs["generation_model"], "flash_lite")
+            self.assertIn("강의 해설의 연속 구간", messages[1]["content"])
+            return body, "fixture"
+
+        with (patch.object(engine, "llm_chat", side_effect=chat) as calls,
+              patch.object(engine, "_map_reduce_prepare", side_effect=AssertionError("source was condensed"))):
+            result = engine.generate_view(self.id, "lecture", generation_model="flash_lite", visual="none",
+                                          _on_preview=previews.append, _defer_embeddings=True)
+        self.assertTrue(result["ok"])
+        self.assertEqual(calls.call_count, len(topics))
+        self.assertEqual(len(previews), 1)
+        view = (self.folder / "views" / "lecture.md").read_text()
+        offsets = [view.index(f"## {topic}") for topic in topics]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertEqual(view.count("[59:59]"), len(topics))  # Literal code is preserved.
+        for i in range(len(topics)):
+            self.assertIn(f"> 원문 시점 [{i * 12:02d}:00]", view)
+
+    def test_lecture_small_context_retries_losslessly_and_empty_section_keeps_previous_view(self):
+        raw = "### 00:06:20\n앞부분 " + "내용 " * 1000 + "\n\n[10:00] 뒷부분 " + "내용 " * 1000
+        (self.folder / "refined.md").write_text(raw, encoding="utf-8")
+        path = self.folder / "views" / "lecture.md"
+        original = path.read_text()
+        fail = True
+
+        def chat(messages, **_kwargs):
+            source = messages[1]["content"].split("<source>\n", 1)[1].split("\n</source>", 1)[0]
+            if len(source) > 3500:
+                raise engine.ModelContextLimit()
+            if "앞부분" in source:
+                return "## 첫 주제\n\n[00:06:20] 근거", "fixture"
+            return ("" if fail else "## 끝 주제\n\n[10:00] 근거"), "fixture"
+
+        with patch.object(engine, "llm_chat", side_effect=chat):
+            with self.assertRaisesRegex(ValueError, "2/2 구간 응답이 비어"):
+                engine.generate_view(self.id, "lecture", visual="none", _defer_embeddings=True)
+            self.assertEqual(path.read_text(), original)
+            fail = False
+            engine.generate_view(self.id, "lecture", visual="none", _defer_embeddings=True)
+        out = path.read_text()
+        self.assertLess(out.index("## 첫 주제"), out.index("## 끝 주제"))
+        self.assertIn("[00:06:20] 근거", out)
+        self.assertIn("[10:00] 근거", out)
+
     @staticmethod
     def embeddings(texts, **_):
         return [[1.0] for _ in texts], "fixture"

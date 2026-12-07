@@ -146,6 +146,10 @@
   .item-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 6px 8px 20px; }
   .item-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .item-count { flex: none; margin: 6px 14px 0; color: var(--muted); font-size: 12px; }
+  .list-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 12px; }
+  .list-navigation:has(#itemCount[hidden]) { display: none; }
+  .list-navigation .item-count { margin: 0; }
+  #itemRange { width: auto; min-height: 32px; padding-block: 3px; font-size: 12px; }
   .sidebar-footer { flex-shrink: 0; margin-top: auto; border-top: 1px solid var(--rule); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: #EAEAE7; }
   .sidebar-settings {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 0 9px;
@@ -831,8 +835,9 @@
   .connection-clear input[type="checkbox"] { flex: none; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); }
   .connection-clear-label span { word-break: keep-all; overflow-wrap: normal; }
   .connection-advanced h4 { margin: 16px 0 4px; font-size: var(--text-sm); }
-  .connection-primary { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .connection-primary[hidden] { display: none; }
+  .connection-primary { margin: 0; padding: 14px 12px 10px; border: 0; min-width: 0; }
+  .settings-fields-inset { display: grid; gap: 12px; padding: 14px 12px; }
+  .settings-fields-inset textarea { min-height: 80px; resize: vertical; }
   .connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .connection-advanced { margin-top: 14px; }
   .connection-advanced > summary { min-height: 38px; }
@@ -1292,7 +1297,10 @@
       </div>
     </div>
 
-    <p class="item-count" id="itemCount" role="status" hidden></p>
+    <div class="list-navigation">
+      <p class="item-count" id="itemCount" role="status" hidden></p>
+      <select id="itemRange" aria-label="목록 구간으로 이동" hidden></select>
+    </div>
     <div class="item-list" id="itemList" role="region" aria-label="노트 목록" tabindex="0"></div>
     <footer class="sidebar-footer">
       <button type="button" class="sidebar-settings" onclick="openSettings()" aria-haspopup="dialog">
@@ -2143,7 +2151,46 @@ function renderItemList() {
       </div>`;
   }).join("");
   box.scrollTop = scrollTop;
+  updateItemRanges();
 }
+
+const listRangeSize = 30;
+const itemRange = document.getElementById("itemRange");
+function updateItemRanges() {
+  const total = state.items.length;
+  itemRange.hidden = total <= listRangeSize;
+  if (itemRange.hidden) return;
+  if (itemRange.dataset.total !== String(total)) {
+    const options = [];
+    for (let i = 0; i < total; i += listRangeSize) {
+      options.push(new Option(`${i + 1}–${Math.min(i + listRangeSize, total)}번째`, String(i)));
+    }
+    itemRange.replaceChildren(...options);
+    itemRange.dataset.total = String(total);
+  }
+  syncItemRange();
+}
+
+function syncItemRange() {
+  if (itemRange.hidden || !noteList.children.length) return;
+  if (noteList.scrollTop + noteList.clientHeight >= noteList.scrollHeight - 2) {
+    itemRange.selectedIndex = itemRange.length - 1;
+    return;
+  }
+  const top = noteList.getBoundingClientRect().top;
+  let start = 0, end = noteList.children.length - 1;
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2);
+    if (noteList.children[mid].getBoundingClientRect().bottom <= top + 1) start = mid + 1;
+    else end = mid;
+  }
+  itemRange.selectedIndex = Math.floor(start / listRangeSize);
+}
+
+itemRange.addEventListener("change", () => {
+  const row = noteList.children[Number(itemRange.value)];
+  if (row) noteList.scrollTop += row.getBoundingClientRect().top - noteList.getBoundingClientRect().top;
+});
 
 const noteList = document.getElementById("itemList");
 const noteContextMenu = document.getElementById("noteContextMenu");
@@ -2222,7 +2269,11 @@ noteContextMenu.addEventListener("focusout", event => {
 document.addEventListener("pointerdown", event => {
   if (!event.target.closest("#noteContextMenu, .item-more")) closeNoteMenu();
 });
-noteList.addEventListener("scroll", () => closeNoteMenu(), { passive: true });
+let rangeFrame = 0;
+noteList.addEventListener("scroll", () => {
+  closeNoteMenu();
+  if (!rangeFrame) rangeFrame = requestAnimationFrame(() => { rangeFrame = 0; syncItemRange(); });
+}, { passive: true });
 window.addEventListener("resize", () => closeNoteMenu());
 
 function deleteStatus(message, error = false) {
@@ -3428,22 +3479,26 @@ let tutorProfileRevision = 0;
 let tutorDefaultMode = "auto";
 let tutorModeUserOverrode = false;
 
+function applyTutorIdentity(profile) {
+  const title = document.getElementById("chatTitle");
+  title.textContent = profile.display_name;
+  title.title = profile.display_name;
+  if (profile.default_mode === "auto" || profile.default_mode === "free") {
+    tutorDefaultMode = profile.default_mode;
+    const thread = state.tutorThread;
+    if (!tutorModeUserOverrode && thread && !thread.turns.length && thread.mode !== tutorDefaultMode) {
+      thread.mode = tutorDefaultMode;
+      if (state.chatOpen && state.chatAction !== "search") renderChatState();
+    }
+  }
+}
+
 async function refreshTutorIdentity() {
   const revision = ++tutorProfileRevision;
   try {
     const profile = await reqJson("/api/settings/tutor");
     if (revision === tutorProfileRevision) {
-      const title = document.getElementById("chatTitle");
-      title.textContent = profile.display_name;
-      title.title = profile.display_name;
-      if (profile.default_mode === "auto" || profile.default_mode === "free") {
-        tutorDefaultMode = profile.default_mode;
-        const thread = state.tutorThread;
-        if (!tutorModeUserOverrode && thread && !thread.turns.length && thread.mode !== tutorDefaultMode) {
-          thread.mode = tutorDefaultMode;
-          if (state.chatOpen && state.chatAction !== "search") renderChatState();
-        }
-      }
+      applyTutorIdentity(profile);
     }
   } catch {
     // Keep the last successfully loaded name while the backend reconnects.
@@ -5822,7 +5877,8 @@ function resolveSettingsTarget(section) {
     activeGlossarySection = section;
     return "glossary";
   }
-  if (section === "tutor" || section === "search") return "general";
+  if (section === "tutor") return "connections";
+  if (section === "search") return "general";
   if (section === "meetings" || section === "mcp") {
     activeIntegrationTab = section;
     return "integrations";
@@ -5886,21 +5942,30 @@ async function showSettingsSection(section) {
   card.innerHTML = '<p role="status">설정을 불러오는 중…</p>';
   try {
     if (targetSection === "general") {
-      const [profile, prefs, tplData, connData] = await Promise.all([
-        settingsJson("/api/settings/tutor"),
+      const [prefs, tplData] = await Promise.all([
         settingsJson("/api/settings/preferences"),
         settingsJson("/api/templates"),
-        settingsJson("/api/settings/connections").catch(() => null),
       ]);
       if (request !== settingsLoad) return;
       state.templates = tplData.templates;
-      renderGeneralSettings(card, profile, prefs, connData);
+      renderGeneralSettings(card, prefs);
       refreshSearchStatus();
+      const vault = card.querySelector("#obsidianVaultFolders");
+      settingsJson("/api/settings/obsidian").then(data => {
+        if (vault.isConnected) renderVaultFolders(vault, data);
+      }).catch(error => {
+        if (vault.isConnected) settingsMessage(error.message, true, vault);
+      });
       return;
     }
     if (targetSection === "connections") {
-      const connections = await settingsJson("/api/settings/connections");
-      if (request === settingsLoad) renderConnectionSettings(card, connections);
+      const [profile, admin] = await Promise.all([
+        settingsJson("/api/settings/tutor"),
+        reqJson("/api/settings/connections").then(connections => ({connections})).catch(error =>
+          error.status === 403 ? {} : {error: "작업공간 연결 설정을 불러오지 못했습니다."}),
+      ]);
+      if (request !== settingsLoad) return;
+      renderAiConnectionSettings(card, profile, admin);
       return;
     }
     if (targetSection === "integrations") {
@@ -6016,7 +6081,8 @@ function renderMcpSettings(card, connections) {
   }
 
   function drawList() {
-    list.innerHTML = connections.length ? connections.map(({id, name, url, enabled, has_token: hasToken}) => `
+    const ordered = [...connections].sort((first, second) => Number(second.enabled) - Number(first.enabled));
+    list.innerHTML = ordered.length ? ordered.map(({id, name, url, enabled, has_token: hasToken}) => `
       <article class="mcp-entry" data-mcp-id="${escapeHtml(id)}" data-enabled="${Boolean(enabled)}" aria-labelledby="mcp-name-${escapeHtml(id)}">
         <div class="mcp-entry-header"><div class="mcp-brand"><span class="mcp-mark" aria-hidden="true">${escapeHtml([...name.trim()].slice(0, 2).join(" ").toUpperCase() || "MCP")}</span>
           <h4 id="mcp-name-${escapeHtml(id)}">${escapeHtml(name)}</h4></div><span class="mcp-entry-state">${enabled ? "사용 중" : "꺼짐"}</span></div>
@@ -6235,9 +6301,9 @@ function renderGoogleMeetCardMarkup(connData) {
   return `<article class="meeting-app" data-google-meet-card aria-labelledby="meeting-google-meet">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="google-meet" aria-hidden="true"></span><h4 id="meeting-google-meet">Google Meet</h4></div>
-      <span class="meeting-app-badge">회의록 수집</span>
+      <span class="meeting-app-badge" data-google-meet-badge>확인 중</span>
     </div>
-    <p class="settings-note meeting-app-status">${routeNames[provider] || routeNames.auto}</p>
+    <p class="settings-note meeting-app-status" data-google-meet-state>${routeNames[provider] || routeNames.auto}</p>
     <details class="meeting-app-editor">
       <summary>동기화 설정</summary>
       <form id="googleMeetSettingsForm" autocomplete="off">
@@ -6278,7 +6344,7 @@ function plaudSettingsMarkup() {
   </article>`;
 }
 
-async function bindPlaudSettings(panel) {
+async function bindPlaudSettings(panel, sortCards) {
   const row = panel.querySelector("#plaudCard");
   const form = row.querySelector("form");
   const save = form.querySelector('[type="submit"]');
@@ -6288,7 +6354,7 @@ async function bindPlaudSettings(panel) {
   const feedback = row.querySelector("[data-plaud-feedback]");
   const url = "/api/settings/plaud";
   let state;
-  function paint(busy = false) {
+  function paint(busy = false, resetForm = false) {
     const managed = state.scheduler === "notes_desk";
     const enabled = managed && state.enabled;
     badge.textContent = state.configured ? enabled ? "자동 수집" : "연결됨" : "연결 안 됨";
@@ -6299,17 +6365,21 @@ async function bindPlaudSettings(panel) {
     const when = lastTime && Number.isFinite(lastTime.getTime()) ? lastTime.toLocaleString("ko-KR") + " · " : "";
     const result = last?.status === "running" ? "수집 중" : last?.status
       ? when + (last.status === "error" || last.failed ? "수집 오류" : `새 녹음 ${last.imported || 0}건`) : "";
-    status.textContent = state.configured ? [info, result].filter(Boolean).join(" · ")
+    const providerCount = Number.isInteger(last?.provider_total) ? `PLAUD 원본 ${last.provider_total}건` : "";
+    status.textContent = state.configured ? [info, providerCount, result].filter(Boolean).join(" · ")
       : "서버에서 공식 PLAUD MCP에 로그인하면 새 녹음을 가져올 수 있습니다.";
-    form.elements.enabled.checked = enabled;
-    form.elements.interval_minutes.value = state.interval_minutes;
+    if (resetForm) {
+      form.elements.enabled.checked = enabled;
+      form.elements.interval_minutes.value = state.interval_minutes;
+    }
     for (const control of form.elements) control.disabled = busy || !state.configured;
     sync.disabled = busy || !state.configured || last?.status === "running";
+    sortCards();
   }
   try {
     state = await settingsJson(url);
     if (!row.isConnected) return;
-    paint();
+    paint(false, true);
   } catch (error) {
     badge.textContent = "확인 필요";
     settingsMessage(error.message, true, feedback);
@@ -6317,14 +6387,22 @@ async function bindPlaudSettings(panel) {
   }
   form.onsubmit = async event => {
     event.preventDefault();
+    const trigger = document.activeElement;
     const payload = {scheduler: "notes_desk", enabled: form.elements.enabled.checked,
       interval_minutes: Number(form.elements.interval_minutes.value)};
     paint(true);
+    let saved = false;
     try {
       state = await settingsJson(url, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+      saved = true;
       settingsMessage("수집 설정을 저장했습니다.", false, feedback);
     } catch (error) { settingsMessage(error.message, true, feedback); }
-    finally { if (row.isConnected) paint(); }
+    finally {
+      if (row.isConnected) {
+        paint(false, saved);
+        if (document.activeElement === document.body && row.contains(trigger)) trigger.focus({preventScroll: true});
+      }
+    }
   };
   sync.onclick = async () => {
     paint(true);
@@ -6365,7 +6443,43 @@ function renderMeetingSettings(card, data, connData = null) {
     </div>
   </section>`;
   const panel = card.querySelector("[data-meeting-settings]");
-  bindPlaudSettings(panel);
+  const grid = panel.querySelector(".meeting-apps");
+  const appCards = [...grid.children];
+  const connected = row => ["connected", "enabled"].includes(row.dataset.connectionState);
+  function sortCards() {
+    const active = document.activeElement;
+    const selection = typeof active?.selectionStart === "number"
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    const ordered = [...appCards].sort((first, second) => Number(connected(second)) - Number(connected(first)));
+    ordered.forEach((row, index) => {
+      const before = grid.children[index];
+      if (row !== before) {
+        if (grid.moveBefore) grid.moveBefore(row, before);
+        else grid.insertBefore(row, before);
+      }
+    });
+    if (active !== document.activeElement && active?.isConnected && grid.contains(active)) {
+      active.focus({preventScroll: true});
+      if (selection) active.setSelectionRange(...selection);
+    }
+  }
+
+  const googleCard = panel.querySelector("[data-google-meet-card]");
+  function paintGoogleMeet(connection) {
+    if (!googleCard) return;
+    const badge = googleCard.querySelector("[data-google-meet-badge]");
+    const status = googleCard.querySelector("[data-google-meet-state]");
+    const provider = connData?.values?.NOTES_DESK_GOOGLE_MEET_PROVIDER || "auto";
+    const actual = {google: "Google Workspace", composio: "Composio"}[connection?.provider];
+    const configured = {auto: "자동 · Google Workspace 우선", google: "Google Workspace 직접 연결", composio: "Composio"}[provider];
+    googleCard.dataset.connectionState = actual ? "connected" : "disconnected";
+    badge.textContent = actual ? "연결됨" : connection?.configured ? "수집 확인 전" : connection ? "연결 안 됨" : "확인 필요";
+    status.textContent = actual ? `최근 수집 · ${actual}` : configured;
+    sortCards();
+  }
+
+  paintGoogleMeet(data.google_meet);
+  bindPlaudSettings(panel, sortCards);
   for (const editor of panel.querySelectorAll(".meeting-app-editor")) {
     const summary = editor.querySelector("summary");
     const closedLabel = summary.textContent;
@@ -6436,6 +6550,7 @@ function renderMeetingSettings(card, data, connData = null) {
         token.disabled = busy || clearToken.checked;
         token.placeholder = entry.has_token ? "새 토큰을 입력해 교체" : "발급받은 API 토큰";
       }
+      sortCards();
       if (!resetForm) return;
       controls.elements.workspace.value = entry.workspace || "";
       for (const [field, value] of Object.entries(schedule)) {
@@ -6450,6 +6565,7 @@ function renderMeetingSettings(card, data, connData = null) {
 
     async function save(payload, message, method = "PUT") {
       if (pending.has(provider)) return;
+      const trigger = document.activeElement;
       pending.add(provider);
       paint();
       settingsMessage("저장 중…", false, feedback);
@@ -6466,7 +6582,12 @@ function renderMeetingSettings(card, data, connData = null) {
         if (current()) settingsMessage(error.message, true, feedback);
       } finally {
         pending.delete(provider);
-        if (current()) paint();
+        if (current()) {
+          paint();
+          if (row.contains(trigger) && document.activeElement === document.body) {
+            (trigger.disabled || trigger.closest("[hidden]") ? editor.querySelector("summary") : trigger).focus({preventScroll: true});
+          }
+        }
       }
     }
 
@@ -6596,6 +6717,12 @@ function renderMeetingSettings(card, data, connData = null) {
         if (!current()) return;
         connData = saved;
         settingsMessage("Google Meet 설정을 저장했습니다.", false, gmeetStatus);
+        try {
+          const updated = await settingsJson(meetingSettingsPath);
+          if (current()) paintGoogleMeet(updated.google_meet);
+        } catch {
+          if (current()) paintGoogleMeet(null);
+        }
       } catch (error) {
         if (current()) settingsMessage(error.message, true, gmeetStatus);
       } finally {
@@ -6744,7 +6871,9 @@ function connectionClearMarkup(key, label, inField = false) {
 }
 
 function connectionPrimaryMarkup({key, title, fields}, active, data) {
-  return `<fieldset class="connection-primary" data-connection-group="${key}" aria-label="${title}" ${active ? "" : "hidden disabled"}>
+  return `<details class="connection-group" data-provider-panel="${key}" ${active ? "open" : ""}>
+    <summary>${title}</summary>
+    <fieldset class="connection-primary" data-connection-group="${key}" aria-label="${title}">
     ${fields.filter(([field]) => primaryConnectionFields[key].includes(field)).map(field =>
       connectionFieldMarkup(modelChoicesProviders[field[0]] ? [field[0], "기본 모델", ...field.slice(2)] : field, data)).join("")}
     <div class="connection-actions">
@@ -6755,7 +6884,8 @@ function connectionPrimaryMarkup({key, title, fields}, active, data) {
     </div>
     <p class="form-note connection-test-status" id="connectionModelStatus-${key}" role="status" aria-live="polite"></p>
     <p class="form-note connection-test-status" id="connectionTestStatus-${key}" role="status" aria-live="polite"></p>
-  </fieldset>`;
+    </fieldset>
+  </details>`;
 }
 
 const connectionSettingGroups = new Set(["model", "hermes", "embedding", "transcription"]);
@@ -6772,6 +6902,14 @@ function connectionAdvancedMarkup(data) {
   return `<details class="connection-advanced connection-group" id="connectionAdvanced">
     <summary>고급 설정</summary>
     <div class="connection-fields">
+      <div class="field">
+        <label for="connectionTutorBackend">작업공간 기본 제공자</label>
+        <select id="connectionTutorBackend" name="NOTES_DESK_TUTOR_BACKEND">
+          <option value="model">일반 모델 API</option>
+          <option value="hermes">Hermes</option>
+        </select>
+        <p class="form-note">제공자를 따로 지정하지 않은 계정에 적용됩니다.</p>
+      </div>
       ${keys.length ? `<div class="connection-key-controls">${keys.map(([key, label]) => connectionClearMarkup(key, label)).join("")}</div>` : ""}
       ${groups.map(({key, title, hint, fields}) => `<section class="connection-group" data-connection-advanced-group="${key}">
         <h4>${title}</h4>
@@ -6987,21 +7125,176 @@ function bindConnectionTest(form, button) {
   });
 }
 
-function renderConnectionSettings(card, data) {
+function renderAiConnectionSettings(card, profile, {connections, error}) {
+  card.innerHTML = `
+    <div class="settings-pane-heading"><h3>AI 연결</h3></div>
+    <section class="settings-group-card" aria-labelledby="tutorAccountHeading">
+      <h4 id="tutorAccountHeading">내 AI 튜터</h4>
+      <div class="settings-editor-grid">
+        <div class="field">
+          <label for="tutorBackend">답변 서비스</label>
+          <select id="tutorBackend">
+            <option value="inherit">작업공간 기본값</option>
+            <option value="model">일반 모델 API</option>
+            <option value="hermes">Hermes</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="tutorDefaultMode">기본 질문 모드</label>
+          <select id="tutorDefaultMode">
+            <option value="auto">자동 (일반)</option>
+            <option value="free">상세 설명</option>
+          </select>
+        </div>
+      </div>
+      <p class="form-note" id="tutorCurrentProvider"></p>
+      <p class="settings-status" id="tutorSettingsStatus" role="status" aria-live="polite"></p>
+    </section>
+    ${connections ? '<div id="tutorPersonaSettings"></div><div id="connectionAdmin"></div>' : ""}
+    ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ""}`;
+  const backend = card.querySelector("#tutorBackend");
+  const mode = card.querySelector("#tutorDefaultMode");
+  const status = card.querySelector("#tutorSettingsStatus");
+  const persona = card.querySelector("#tutorPersonaSettings");
+  const admin = card.querySelector("#connectionAdmin");
+  let saving = false;
+  const update = current => {
+    profile = current;
+    const hermesOption = backend.querySelector('[value="hermes"]');
+    hermesOption.disabled = !current.hermes_available && current.backend_preference !== "hermes";
+    hermesOption.textContent = current.hermes_name === "Hermes" ? "Hermes" : `Hermes · ${current.hermes_name}`;
+    backend.value = current.backend_preference || current.backend;
+    mode.value = current.default_mode || "auto";
+    const currentProvider = current.backend === "hermes" ? "Hermes" : "일반 모델 API";
+    card.querySelector("#tutorCurrentProvider").textContent = `현재 사용 중 · ${currentProvider} · ${current.display_name}`;
+    const personaHint = persona?.querySelector("#tutorPersonaHint");
+    if (personaHint) personaHint.textContent = tutorPersonaHint(current);
+    ++tutorProfileRevision;
+    applyTutorIdentity(current);
+  };
+  update(profile);
+  const refresh = async () => {
+    try {
+      const current = await settingsJson("/api/settings/tutor");
+      if (backend.isConnected && !saving) update(current);
+    } catch {
+      // Keep the current account settings available during connection changes.
+    }
+  };
+  const save = async payload => {
+    saving = backend.disabled = mode.disabled = true;
+    settingsMessage("저장 중…", false, status);
+    try {
+      const saved = await settingsJson("/api/settings/tutor", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+      });
+      if (!backend.isConnected) return;
+      update(saved);
+      settingsMessage("저장했습니다.", false, status);
+    } catch (error) {
+      if (!backend.isConnected) return;
+      update(profile);
+      settingsMessage(error.message, true, status);
+    } finally {
+      saving = backend.disabled = mode.disabled = false;
+    }
+  };
+  backend.onchange = () => save({backend: backend.value});
+  mode.onchange = () => save({default_mode: mode.value});
+  if (admin) {
+    renderConnectionSettings(admin, connections, profile.backend);
+    admin.addEventListener("tutor-settings-updated", refresh);
+    settingsJson("/api/settings/tutor/persona").then(data => {
+      if (persona.isConnected) renderTutorPersona(persona, data, () => profile, refresh);
+    }).catch(error => {
+      if (persona.isConnected) settingsMessage(error.message, true, persona);
+    });
+  }
+}
+
+function tutorPersonaHint(profile) {
+  return profile.backend === "hermes"
+    ? "현재 계정의 이름과 말투는 연결된 Hermes에서 관리합니다."
+    : "일반 모델을 쓰는 계정의 튜터 이름과 답변 말투를 지정합니다.";
+}
+
+function renderTutorPersona(container, data, profile, onSaved, keepOpen = false) {
+  const fields = [
+    ["tutor_name", "표시 이름", 60],
+    ["learner_role", "학습자 역할", 160],
+    ["work_context", "학습·업무 맥락", 1500],
+    ["tone_rules", "답변 말투와 규칙", 3000],
+  ];
+  container.innerHTML = `<details class="connection-group" ${keepOpen ? "open" : ""}>
+    <summary>일반 모델 페르소나</summary>
+    <form class="settings-fields-inset">
+      <p class="form-note" id="tutorPersonaHint"></p>
+      ${fields.map(([id, label, limit]) => `<div class="field">
+        <label for="tutor-persona-${id}">${label}</label>
+        ${limit > 160
+          ? `<textarea id="tutor-persona-${id}" name="${id}" maxlength="${limit}">${escapeHtml(data.values[id] || "")}</textarea>`
+          : `<input type="text" id="tutor-persona-${id}" name="${id}" maxlength="${limit}" value="${escapeHtml(data.values[id] || "")}" ${id === "tutor_name" ? "required" : ""} />`}
+      </div>`).join("")}
+      <div class="connection-actions">
+        <button type="submit" class="btn btn-primary btn-sm">페르소나 저장</button>
+        ${data.customized ? '<button type="button" class="btn btn-sm" data-persona-reset>기본값으로 복원</button>' : ""}
+      </div>
+      <p class="settings-status" data-persona-status role="status" aria-live="polite"></p>
+    </form>
+  </details>`;
+  container.querySelector("#tutorPersonaHint").textContent = tutorPersonaHint(profile());
+  const form = container.querySelector("form");
+  const status = form.querySelector("[data-persona-status]");
+  const save = async updates => {
+    for (const input of form.elements) input.disabled = true;
+    settingsMessage("저장 중…", false, status);
+    try {
+      const saved = await settingsJson("/api/settings/tutor/persona", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({revision: data.revision, ...updates}),
+      });
+      if (!form.isConnected) return;
+      renderTutorPersona(container, saved, profile, onSaved, true);
+      settingsMessage(updates.reset ? "기본값으로 복원했습니다." : "저장했습니다.", false,
+        container.querySelector("[data-persona-status]"));
+      onSaved();
+    } catch (error) {
+      settingsMessage(error.message, true, status);
+    } finally {
+      for (const input of form.elements) input.disabled = false;
+    }
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    save({values: Object.fromEntries(new FormData(form))});
+  };
+  const reset = form.querySelector("[data-persona-reset]");
+  if (reset) reset.onclick = async () => {
+    if (await confirmDeletion("튜터 페르소나 복원", "직접 저장한 설정을 지우고 기본값으로 복원할까요?", "복원")) {
+      save({reset: true});
+    }
+  };
+}
+
+function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model") {
   resetConnectionRequests(card);
   const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
   card.innerHTML = `
-    <div class="settings-pane-heading"><h3>AI 연결</h3></div>
+    <div class="settings-pane-heading"><h4>작업공간 연결</h4></div>
     <form class="settings-editor" id="connectionSettingsForm" autocomplete="off">
-      <div class="field">
-        <label for="connectionTutorBackend">AI 튜터 기본 제공자</label>
-        <select id="connectionTutorBackend" name="NOTES_DESK_TUTOR_BACKEND">
-          <option value="model">일반 모델 API</option>
-          <option value="hermes">Hermes</option>
-        </select>
-      </div>
       ${connectionGroups.filter(({key}) => primaryConnectionFields[key]).map(group =>
-        connectionPrimaryMarkup(group, group.key === defaultBackend, data)).join("")}
+        connectionPrimaryMarkup(group, group.key === activeBackend, data)).join("")}
+      <details class="connection-advanced connection-group" id="jevConnection">
+        <summary>JEV · 추천과 검색</summary>
+        <div class="connection-fields">
+          ${connectionFieldMarkup(["JEV_API_KEY", "JEV API 키", "secret"], data)}
+          ${connectionFieldMarkup(["NOTES_DESK_JEV", "JEV 보정", "choice", [["0", "끄기"], ["1", "켜기"]]], data)}
+          ${connectionFieldMarkup(["NOTES_DESK_JEV_PRIVATE", "개인 노트 사용", "choice", [["inherit", "서버 설정 따르기"], ["0", "허용 안 함"], ["1", "허용"]]], data)}
+          <p class="form-note">${data.jev?.inherited ? "현재 서버의 JEV 연결을 사용합니다. " : ""}현재 개인 노트 사용은 ${data.jev?.private_allowed ? "허용" : "차단"} 상태입니다. 연결 테스트에는 예시 데이터만 사용합니다.</p>
+          <div class="connection-actions"><button type="button" class="btn btn-sm" id="jevProbe">연결 테스트</button></div>
+          <p class="settings-status" id="jevProbeStatus" role="status" aria-live="polite"></p>
+        </div>
+      </details>
       ${connectionAdvancedMarkup(data)}
       <div class="settings-footer">
         ${settingsStatusMarkup}
@@ -7009,15 +7302,35 @@ function renderConnectionSettings(card, data) {
       </div>
     </form>`;
   const form = card.querySelector("#connectionSettingsForm");
+  const jevPanel = form.querySelector("#jevConnection");
+  const jevButton = jevPanel.querySelector("#jevProbe");
+  const jevStatus = jevPanel.querySelector("#jevProbeStatus");
+  let jevRevision = 0;
+  jevPanel.addEventListener("input", () => {
+    ++jevRevision;
+    jevButton.disabled = false;
+    settingsMessage("", false, jevStatus);
+  });
+  jevButton.onclick = async () => {
+    const revision = ++jevRevision;
+    const key = form.elements.JEV_API_KEY.value.trim();
+    const clear = jevPanel.querySelector("[data-connection-clear]")?.checked ? ["JEV_API_KEY"] : [];
+    jevButton.disabled = true;
+    settingsMessage("JEV 응답 확인 중…", false, jevStatus);
+    try {
+      await settingsJson("/api/settings/connections/test", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({provider: "jev", values: key ? {JEV_API_KEY: key} : {}, clear}),
+      });
+      if (revision === jevRevision) settingsMessage("연결됨 · 예시 질문의 평가 점수를 받았습니다.", false, jevStatus);
+    } catch (error) {
+      if (revision === jevRevision) settingsMessage(error.message, true, jevStatus);
+    } finally {
+      if (revision === jevRevision) jevButton.disabled = false;
+    }
+  };
   const backend = form.elements.NOTES_DESK_TUTOR_BACKEND;
   backend.value = defaultBackend;
-  backend.addEventListener("change", () => {
-    for (const group of form.querySelectorAll("[data-connection-group]")) {
-      const active = group.dataset.connectionGroup === backend.value;
-      if (!active) resetConnectionRequests(group);
-      group.hidden = group.disabled = !active;
-    }
-  });
   for (const clear of form.querySelectorAll("[data-connection-clear]")) {
     clear.addEventListener("change", () => {
       const input = form.elements[clear.dataset.connectionClear];
@@ -7070,13 +7383,18 @@ async function saveConnectionSettings(form, data) {
       method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({values, clear}),
     });
     if (revision !== settingsLoad || !form.isConnected) return;
+    const jevOpen = form.querySelector("#jevConnection").open;
     const advancedOpen = form.querySelector("#connectionAdvanced").open;
+    const panels = new Map([...form.querySelectorAll("[data-provider-panel]")]
+      .map(panel => [panel.dataset.providerPanel, panel.open]));
     const card = form.parentElement;
     renderConnectionSettings(card, saved);
+    for (const panel of card.querySelectorAll("[data-provider-panel]")) panel.open = panels.get(panel.dataset.providerPanel);
     card.querySelector("#connectionAdvanced").open = advancedOpen;
+    card.querySelector("#jevConnection").open = jevOpen;
     settingsMessage("연결 설정을 저장했습니다.");
     card.querySelector('button[type="submit"]').focus({preventScroll: true});
-    if (state.chatOpen) refreshTutorIdentity();
+    card.dispatchEvent(new Event("tutor-settings-updated", {bubbles: true}));
   } catch (error) {
     if (revision === settingsLoad && form.isConnected) settingsMessage(error.message, true, status);
   } finally {
@@ -7106,11 +7424,12 @@ function confirmSettingsDeletion(name) {
   return confirmDeletion("항목 삭제", `“${name}” 항목을 삭제할까요?`);
 }
 
-function confirmDeletion(title, message) {
+function confirmDeletion(title, message, action = "삭제") {
   const dialog = document.getElementById("settingsDeleteDialog");
   if (dialog.open) return Promise.resolve(false);
   document.getElementById("settingsDeleteTitle").textContent = title;
   document.getElementById("settingsDeleteText").textContent = message;
+  dialog.querySelector('[value="delete"]').textContent = action;
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise(resolve => {
@@ -7323,7 +7642,7 @@ async function saveGlossaryEntry(source, action, changes, key) {
     } else {
       return;
     }
-    settingsMessage(done[action] || "변경 사항을 저장했습니다.");
+    settingsMessage(data.merged ? "같은 이름의 항목을 하나로 합쳤습니다." : done[action] || "변경 사항을 저장했습니다.");
   } catch (error) {
     if (request === settingsLoad && (source.isConnected || !isEditor && selectedGlossaryKey === null)) settingsMessage(error.message, true);
   } finally {
@@ -7496,37 +7815,58 @@ function templateDefaultChoices(groupKey, selectedList) {
   ).join("");
 }
 
-function renderGeneralSettings(card, profile, prefs, connData) {
-  const jevEnabled = connData?.values?.NOTES_DESK_JEV === "1";
+function renderVaultFolders(container, data) {
+  const labels = {transcript: "전사 폴더", study: "자료 폴더"};
+  const folders = Object.entries(data.folders);
+  const folderStatus = path => path.readable ? "읽기 가능" : "확인 필요";
+  container.removeAttribute("role");
+  container.removeAttribute("aria-live");
+  container.innerHTML = data.editable ? `
+    <details class="connection-group" ${container.dataset.open ? "open" : ""}>
+      <summary>가져올 폴더</summary>
+      <form class="settings-fields-inset">
+        <p class="form-note">폴더 바로 아래의 Markdown 파일을 가져옵니다. 비워 두면 서버 기본 경로를 사용합니다.</p>
+        ${folders.map(([key, folder]) => `<div class="field">
+          <label for="vault-folder-${key}">${labels[key]} · ${folderStatus(folder)}</label>
+          <input type="text" id="vault-folder-${key}" name="${key}" maxlength="2048" spellcheck="false"
+            value="${escapeHtml(folder.path)}" placeholder="${escapeHtml(folder.default_path)}" />
+          ${folder.root ? `<p class="form-note">볼트 · <code>${escapeHtml(folder.root)}</code></p>` : ""}
+        </div>`).join("")}
+        <div class="connection-actions">
+          <button type="submit" class="btn btn-sm btn-primary">폴더 저장</button>
+        </div>
+        <p class="settings-status" data-vault-status role="status" aria-live="polite"></p>
+      </form>
+    </details>` : `
+    <div class="settings-note">${folders.map(([key, folder]) =>
+      `<div>${labels[key]} · ${escapeHtml(folder.label || "확인 필요")} · ${folderStatus(folder)}</div>`).join("")}</div>`;
+  const form = container.querySelector("form");
+  if (!form) return;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const paths = Object.fromEntries(new FormData(form));
+    const status = form.querySelector("[data-vault-status]");
+    for (const input of form.elements) input.disabled = true;
+    settingsMessage("저장 중…", false, status);
+    try {
+      const saved = await settingsJson("/api/settings/obsidian", {
+        method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(paths),
+      });
+      if (!form.isConnected) return;
+      container.dataset.open = "true";
+      renderVaultFolders(container, saved);
+      settingsMessage("폴더를 저장했습니다.", false, container.querySelector("[data-vault-status]"));
+    } catch (error) {
+      settingsMessage(error.message, true, status);
+    } finally {
+      for (const input of form.elements) input.disabled = false;
+    }
+  };
+}
+
+function renderGeneralSettings(card, prefs) {
   card.innerHTML = `
     <div class="settings-pane-heading"><h3>일반</h3></div>
-
-    <section class="settings-group-card" aria-labelledby="genTutorHeading">
-      <div class="settings-pane-heading" style="margin-bottom:10px;">
-        <h4 id="genTutorHeading" style="margin:0;">AI 튜터</h4>
-        <button type="button" class="btn btn-sm" id="tutorConnectionsBtn">AI 연결 설정</button>
-      </div>
-      <div class="settings-editor-grid">
-        <div class="field">
-          <label for="tutorBackend">답변 서비스</label>
-          <select id="tutorBackend">
-            <option value="model">일반 모델 API</option>
-            <option value="hermes" ${profile.hermes_available ? "" : "disabled"}>Hermes${profile.hermes_name === "Hermes" ? "" : " · " + escapeHtml(profile.hermes_name)}</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="tutorDefaultMode">기본 질문 모드</label>
-          <select id="tutorDefaultMode">
-            <option value="auto">자동 (일반)</option>
-            <option value="free">상세 설명</option>
-          </select>
-        </div>
-      </div>
-      <p class="form-note" style="margin-top:8px;">${profile.hermes_available
-        ? "설정은 다음 질문과 새 대화부터 즉시 적용됩니다."
-        : "Hermes를 사용하려면 서버 게이트웨이 연결과 로그인 계정 설정을 확인하세요."}</p>
-      <p role="status" class="settings-status" id="tutorSettingsStatus" aria-live="polite"></p>
-    </section>
 
     <section class="settings-group-card" aria-labelledby="genDefaultsHeading">
       <h4 id="genDefaultsHeading">자동 생성 기본값</h4>
@@ -7552,13 +7892,6 @@ function renderGeneralSettings(card, profile, prefs, connData) {
 
     <section class="settings-group-card" aria-labelledby="genSyncHeading" style="margin-bottom:0;">
       <h4 id="genSyncHeading">검색·동기화</h4>
-      <div style="margin-bottom:12px;">
-        <label class="settings-toggle-row">
-          <input type="checkbox" id="workspaceJevToggle" ${jevEnabled ? "checked" : ""} ${connData ? "" : "disabled"}>
-          <span><strong>JEV 자동 보정 (분류·검색·분량)</strong><br/><span class="settings-note">분류 경계 판별, 검색 결과 재정렬, 원문 정보 밀도별 노트 분량 조절에 JEV를 활용합니다.</span></span>
-        </label>
-        <p class="settings-status" id="workspaceJevStatus" role="status" aria-live="polite" style="margin:4px 0 0;"></p>
-      </div>
       <div class="settings-task-list">
         <div class="settings-task">
           <div><h4>검색 색인</h4><div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
@@ -7570,59 +7903,14 @@ function renderGeneralSettings(card, profile, prefs, connData) {
           <p class="settings-status" role="status" aria-live="polite"></p></div>
           <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
         </div>
+        <div id="obsidianVaultFolders" role="status" aria-live="polite"></div>
         <div class="settings-task">
-          <div><h4>사전 학습</h4><p class="settings-note">노트에서 새 인물과 용어를 찾아 사전에 추가합니다.</p>
+          <div><h4>사전 학습</h4><p class="settings-note">서로 다른 노트 3건에서 원문 근거가 확인된 주요 용어와 이름만 등록합니다.</p>
           <p class="settings-status" role="status" aria-live="polite"></p></div>
           <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
         </div>
       </div>
     </section>`;
-
-  const backendSelect = card.querySelector("#tutorBackend");
-  const modeSelect = card.querySelector("#tutorDefaultMode");
-  const tutorStatus = card.querySelector("#tutorSettingsStatus");
-  card.querySelector("#tutorConnectionsBtn").onclick = () => showSettingsSection("connections");
-  backendSelect.value = profile.backend;
-  modeSelect.value = profile.default_mode || "auto";
-
-  async function saveTutorPref(payload, revertFn) {
-    backendSelect.disabled = true;
-    modeSelect.disabled = true;
-    settingsMessage("저장 중…", false, tutorStatus);
-    try {
-      const saved = await settingsJson("/api/settings/tutor", {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-      });
-      ++tutorProfileRevision;
-      const title = document.getElementById("chatTitle");
-      title.textContent = saved.display_name;
-      title.title = saved.display_name;
-      if (saved.default_mode === "auto" || saved.default_mode === "free") {
-        tutorDefaultMode = saved.default_mode;
-        const active = state.tutorThread;
-        if (!tutorModeUserOverrode && active && !active.turns.length) {
-          active.mode = tutorDefaultMode;
-          if (state.chatOpen && state.chatAction !== "search") renderChatState();
-        }
-      }
-      profile = saved;
-      settingsMessage("저장했습니다.", false, tutorStatus);
-    } catch (error) {
-      revertFn();
-      settingsMessage(error.message, true, tutorStatus);
-    } finally {
-      backendSelect.disabled = false;
-      modeSelect.disabled = false;
-    }
-  }
-  backendSelect.onchange = () => {
-    const prev = profile.backend;
-    saveTutorPref({backend: backendSelect.value}, () => { backendSelect.value = prev; });
-  };
-  modeSelect.onchange = () => {
-    const prev = profile.default_mode || "auto";
-    saveTutorPref({default_mode: modeSelect.value}, () => { modeSelect.value = prev; });
-  };
 
   const defaultsBtn = card.querySelector("#saveWorkspaceDefaultsBtn");
   const defaultsStatus = card.querySelector("#workspacePreferenceStatus");
@@ -7654,27 +7942,7 @@ function renderGeneralSettings(card, profile, prefs, connData) {
     }
   };
 
-  const jevToggle = card.querySelector("#workspaceJevToggle");
-  const jevStatus = card.querySelector("#workspaceJevStatus");
-  if (jevToggle && connData) {
-    jevToggle.onchange = async () => {
-      const enabled = jevToggle.checked;
-      jevToggle.disabled = true;
-      settingsMessage("저장 중…", false, jevStatus);
-      try {
-        await settingsJson("/api/settings/connections", {
-          method: "PUT", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({values: {NOTES_DESK_JEV: enabled ? "1" : "0"}, clear: []}),
-        });
-        settingsMessage(enabled ? "JEV 자동 보정을 켰습니다." : "JEV 자동 보정을 껐습니다.", false, jevStatus);
-      } catch (error) {
-        jevToggle.checked = !enabled;
-        settingsMessage(error.message, true, jevStatus);
-      } finally {
-        jevToggle.disabled = false;
-      }
-    };
-  }
+
 }
 
 function searchStatusText(status) {

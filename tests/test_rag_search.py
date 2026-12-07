@@ -72,6 +72,28 @@ class RagSearchTest(TestCase):
         self.assertEqual((hit["section_hint"], hit["snippet"], hit["item_id"]), ("제목", "SpecificUniqueTitle", "reference"))
         self.assertEqual(engine.rag_search("WhollyAbsentToken"), [])
 
+    def test_gemini_cooldown_serves_keyword_evidence_without_calling_provider(self):
+        self.add_source("text_ready", "Lexical test", "The Quasar Handoff has a designated operator on Thursday.")
+        with closing(engine.get_db()) as conn, conn:
+            conn.execute("INSERT INTO rag_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+                "summary", "text_ready", "view:detailed", "", 0,
+                "A general review of training activities and handoff schedules.", "old",
+                engine._pack_vec([1.0, 0.0]), 2, "fixture", "2031-01-01",
+            ))
+            conn.execute("INSERT INTO rag_retry_schedule VALUES ('provider', ?, ?)", (120, 1))
+        with (
+            patch.object(engine, "runtime_config", return_value={"GEMINI_API_KEY": "fixture-key"}),
+            patch.object(engine.time, "time", return_value=100) as clock,
+            patch.object(engine, "embed_texts", return_value=([[1.0, 0.0]], "fixture")) as provider,
+        ):
+            hit, = engine.rag_search("Quasar Handoff")
+            self.assertEqual((hit["match_type"], hit["item_id"]), ("fts", "text_ready"))
+            self.assertIn("designated operator", hit["text"])
+            provider.assert_not_called()
+            clock.return_value = 120
+            self.assertTrue(engine.rag_search("Quasar Handoff"))
+            provider.assert_called_once()
+
     def test_current_note_tutor_reranks_scoped_evidence_and_keeps_current_view(self):
         source = self.add_source("current", "Current Note", "Beginning of the document. " * 600
                                  + "\n\nFinalizing the Quasar Handoff requires a designated operator.")
@@ -241,3 +263,50 @@ class RagSearchTest(TestCase):
             self.assertEqual(result["citations"], [])
             self.assertNotIn("인덱싱", result["answer"])
         embed.assert_not_called()
+
+    def test_strict_injustice_search_reranks_only_attributed_concrete_harm(self):
+        glossary = {"settings": {"people": [{"name": "하늘별", "aliases": ["루멘"]}]}}
+        texts = {
+            "harm_one": "제가 많이 억울했어요. 지난달 급여를 못 받았어요.",
+            "harm_two": "저는 프로젝트에서 배제됐어요. 맡았던 일을 넘겼습니다.",
+            "minor": "제가 부당함을 느꼈어요. 발표 순서가 바뀌었어요.",
+            "other_person": "제가 억울했어요. 다른 사람이 프로젝트에서 배제됐어요.",
+            "hypothetical": "제가 만약 프로젝트에서 배제됐다면 부당함을 느꼈을 거예요.",
+        }
+        for item_id, text in texts.items():
+            folder = self.add_source(item_id, "비공개 예시 자료", text, kind="transcript", category="meeting")
+            (folder / "refined.md").write_text(f"**하늘별** [00:15]\n\n{text}", encoding="utf-8")
+            engine.index_item(item_id)
+        query = "루멘/하늘별이 깊은 부당함을 느꼈을 법한 수준의 구간들만 찾아줘"
+
+        def judge(state, questions, purpose):
+            payload = str(state) + str(questions)
+            for private in ("비공개 예시 자료", "하늘별", "루멘", "지난달", "프로젝트"):
+                self.assertNotIn(private, payload)
+            self.assertEqual(purpose, "notes.rag.evidence")
+            return {key: {"noul": 0.91 if "lost job" in row["consequences"][0] else 0.71}
+                    for key, row in state["candidates"].items()}
+
+        with (
+            patch.object(engine, "load_glossary", return_value=glossary),
+            patch("notes_jev._ask_answers", side_effect=judge) as decide,
+            patch.object(engine, "llm_chat") as answer,
+        ):
+            hits = engine.rag_search(query)
+            self.assertEqual([hit["item_id"] for hit in hits], ["harm_two", "harm_one"])
+            self.assertEqual([hit["timestamp"] for hit in hits], ["00:15", "00:15"])
+            decide.assert_called_once()
+            missing = engine.rag_ask(query, item_ids=["minor", "other_person", "hypothetical"])
+            self.assertFalse(missing["citations"])
+            self.assertIn("구체적인 근거를 찾지 못했습니다", missing["answer"])
+            scoped = engine.ask_tutor("minor", query, cite=True, quote=texts["minor"])
+            self.assertFalse(scoped["citations"])
+            decide.assert_called_once()
+            answer.assert_not_called()
+
+        with (
+            patch.object(engine, "load_glossary", return_value=glossary),
+            patch("notes_jev._ask_answers", return_value=None),
+        ):
+            hits = engine.rag_search(query)
+            self.assertEqual([hit["item_id"] for hit in hits], ["harm_one", "harm_two"])

@@ -1,8 +1,25 @@
 """Optional, bounded second opinion from a configured Hermes JEV client."""
 from functools import lru_cache
+import hmac
 import importlib.util
+import json
 from pathlib import Path
+import re
 import sys
+import urllib.error
+import urllib.request
+
+
+_TYPESAFE_ENDPOINT = "https://api.typesafe.ai/v1/systemone"
+_JEV_MODEL = "jev-latest"
+_TRUE = {"1", "true", "yes"}
+_SECRET = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"
+    r"|\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\bAIza[A-Za-z0-9_-]{30,}"
+    r"|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}"
+    r"|(?i:bearer)\s+[A-Za-z0-9._~+/=-]{20,}"
+    r"|(?i:(?:api[_-]?key|secret|token|password|passwd)\s*[:=]\s*)[^\s\"',]{8,}"
+)
 
 
 @lru_cache(maxsize=4)
@@ -19,27 +36,140 @@ def _load_client(path):
     return module
 
 
-def _ask(state, question, purpose):
-    # Use the operator's existing client, including its provider and privacy policy.
-    from notes_engine import DATA_DIR, runtime_config
+def _installed_client(settings):
+    from notes_engine import DATA_DIR
+
+    try:
+        path = Path(settings.get("NOTES_DESK_JEV_CLIENT") or DATA_DIR / "plugins/_shared/jev_client.py")
+        return _load_client(path) if path.is_file() else None
+    except Exception:
+        return None
+
+
+def _inherited_key(client):
+    read_key = getattr(client, "_get_api_key", None)
+    try:
+        return str(read_key() or "").strip() if callable(read_key) else ""
+    except (ValueError, OSError):
+        return ""
+
+
+def _private_allowed(settings, client):
+    configured = settings.get("NOTES_DESK_JEV_PRIVATE", "").strip().lower()
+    if client is not None and not getattr(client, "PRIVATE_JEV_ALLOWED", False):
+        return False
+    return client is not None if configured in ("", "inherit") else configured in _TRUE
+
+
+def _key_cleared(settings):
+    return settings.get("NOTES_DESK_JEV_KEY_CLEARED", "").strip().lower() in _TRUE
+
+
+def connection_status(settings: dict) -> dict:
+    client = _installed_client(settings)
+    if _key_cleared(settings):
+        return {"configured": False, "private_allowed": _private_allowed(settings, client), "inherited": False}
+    key = settings.get("JEV_API_KEY", "").strip()
+    inherited_key = _inherited_key(client)
+    return {"configured": bool(key or inherited_key), "private_allowed": _private_allowed(settings, client),
+            "inherited": bool(client is not None and inherited_key and
+                              (not key or hmac.compare_digest(key.encode(), inherited_key.encode())))}
+
+
+def _redact_state(value):
+    if isinstance(value, str):
+        return _SECRET.sub("[REDACTED]", value)
+    if isinstance(value, dict):
+        return {key: _redact_state(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_state(item) for item in value]
+    return value
+
+
+def _typesafe_request(key, state, questions, *, timeout):
+    from notes_engine import _DIRECT_OPENER
+
+    request = urllib.request.Request(
+        _TYPESAFE_ENDPOINT,
+        data=json.dumps({"model": _JEV_MODEL, "state": _redact_state(state), "questions": questions},
+                        ensure_ascii=False).encode("utf-8"),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with _DIRECT_OPENER.open(request, timeout=timeout) as response:
+            body = response.read(1024 * 1024 + 1)
+    except urllib.error.HTTPError as error:
+        with error:
+            raise RuntimeError(f"JEV API 연결에 실패했습니다 (HTTP {error.code}).") from None
+    except (OSError, ValueError):
+        raise RuntimeError("JEV API에 연결할 수 없습니다.") from None
+    try:
+        envelope = json.loads(body) if len(body) <= 1024 * 1024 else None
+        answers = envelope.get("answers") if isinstance(envelope, dict) else None
+        if not isinstance(answers, dict) or answers.keys() != questions.keys():
+            raise ValueError
+        return answers
+    except (UnicodeError, ValueError):
+        raise RuntimeError("JEV 응답 형식을 확인할 수 없습니다.") from None
+
+
+def probe_connection(key: str = "", *, allow_inherited: bool = True) -> dict:
+    """Validate a key with a fixed public fixture, independent of private permission."""
+    from notes_engine import runtime_config
+
+    settings = runtime_config()
+    credential = key.strip()
+    if not credential and allow_inherited and not _key_cleared(settings):
+        credential = settings.get("JEV_API_KEY", "").strip()
+    if not credential and allow_inherited and not _key_cleared(settings):
+        credential = _inherited_key(_installed_client(settings))
+    if not credential:
+        raise ValueError("JEV API 키를 입력하세요.")
+    if len(credential) > 4096 or not credential.isascii() or any(c.isspace() for c in credential):
+        raise ValueError("JEV API 키 형식을 확인하세요.")
+    answers = _typesafe_request(credential, "A package arrived.", {
+        "connected": {"type": "noul", "instructions": "Score whether the sentence indicates a delivery happened."},
+    }, timeout=10)
+    if _noul(answers.get("connected")) is None:
+        raise RuntimeError("JEV가 점수 응답을 반환하지 않았습니다.")
+    return {"ok": True, "provider": "Jev", "model": _JEV_MODEL}
+
+
+def _noul(row):
+    score = row.get("noul") if isinstance(row, dict) else None
+    return score if type(score) in (int, float) and 0 <= score <= 1 else None
+
+
+def _ask_answers(state, questions, purpose):
+    from notes_engine import runtime_config
 
     try:
         settings = runtime_config()
-        if settings.get("NOTES_DESK_JEV", "").lower() not in {"1", "true", "yes"}:
+        if settings.get("NOTES_DESK_JEV", "").strip().lower() not in _TRUE or _key_cleared(settings):
             return None
-        path = Path(settings.get("NOTES_DESK_JEV_CLIENT") or DATA_DIR / "plugins/_shared/jev_client.py")
-        if not path.is_file():
+        client = _installed_client(settings)
+        if not _private_allowed(settings, client):
             return None
-        client = _load_client(path)
-        if not getattr(client, "PRIVATE_JEV_ALLOWED", False):
+        key = settings.get("JEV_API_KEY", "").strip()
+        inherited_key = _inherited_key(client)
+        if client is not None and (not key or hmac.compare_digest(key.encode(), inherited_key.encode())):
+            answers = client.ask(state, questions, timeout=1.8, purpose=purpose)
+        elif key:
+            answers = _typesafe_request(key, state, questions, timeout=1.8)
+        else:
             return None
-        answers = client.ask(state, {"selection": question}, timeout=1.8, purpose=purpose)
-        selection = answers.get("selection") if isinstance(answers, dict) else None
-        choice = selection.get("choice") if isinstance(selection, dict) else None
-        return choice if isinstance(choice, str) else None
+        return answers if isinstance(answers, dict) else None
     except Exception:
         # Optional ranking must not interrupt capture or source retrieval.
         return None
+
+
+def _ask(state, question, purpose):
+    answers = _ask_answers(state, {"selection": question}, purpose)
+    selection = (answers or {}).get("selection")
+    choice = selection.get("choice") if isinstance(selection, dict) else None
+    return choice if isinstance(choice, str) else None
 
 
 def choose_recommended_template(category: str, suggested: str, source: str, available: dict) -> str:
@@ -132,3 +262,30 @@ def rerank_passages(query: str, hits: list[dict], limit: int) -> list[dict]:
         return hits[:limit]
     first = candidates[chosen]
     return [first, *(row for row in hits if row is not first)][:limit]
+
+
+def rerank_evidence(hits: list[dict], limit: int) -> list[dict]:
+    """Rank qualifying evidence using anonymous, locally derived evidence attributes."""
+    if not hits:
+        return []
+    candidates = {
+        f"p{index}": {"attribution": hit["evidence_label"], "consequences": hit.get("consequences", [])}
+        for index, hit in enumerate(hits[:8])
+    }
+    questions = {key: {"type": "noul", "instructions": (
+        f"Score how strongly candidate {key} supports the subject experiencing a concrete serious adverse event. "
+        "Give more weight to first-person accounts and specific consequences than indirect reports. "
+        "Do not infer what a person felt from the anonymous features."
+    )} for key in candidates}
+    answers = _ask_answers({"candidates": candidates}, questions, "notes.rag.evidence")
+    scores = {}
+    for key in candidates:
+        score = _noul((answers or {}).get(key))
+        if score is not None:
+            scores[key] = score
+    if not scores:
+        return hits[:limit]
+    head = sorted(enumerate(hits[:8]), key=lambda entry: (
+        bool(entry[1].get("consequences")), scores.get(f"p{entry[0]}", -1), entry[1]["score"],
+    ), reverse=True)
+    return [*(hit for _, hit in head), *hits[8:]][:limit]

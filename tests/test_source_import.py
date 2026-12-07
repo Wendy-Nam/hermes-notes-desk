@@ -41,6 +41,71 @@ class SourceImportTest(unittest.TestCase):
             self.assertEqual(rows[0]["views"], [])
             self.assertIn(source.read_text(encoding="utf-8"), Path(imported["md_path"]).read_text(encoding="utf-8"))
 
+    def test_configured_vault_folders_are_read_only_and_keep_existing_notes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"PATH": os.defpath, "HOME": tmp, "NOTES_DESK_DATA_DIR": tmp}
+            fixture = """
+import os
+from pathlib import Path
+import notes_engine as engine
+
+engine.ensure_dirs()
+root = engine.DATA_DIR / "vaults" / "work-wiki"
+legacy = engine.STUDY_DIR / "same-name.md"
+legacy.write_text("Original learning note", encoding="utf-8")
+assert engine.sync_index()["imported"] == 1
+initial = engine.search_items("Original learning")[0]["id"]
+transcripts = root / "recordings"
+materials = root / "materials"
+transcripts.mkdir()
+materials.mkdir()
+outside = engine.DATA_DIR / "private"
+outside.mkdir()
+(outside / "private.md").write_text("private content never imported", encoding="utf-8")
+(root / "escape").symlink_to(outside, target_is_directory=True)
+(materials / "link.md").symlink_to(outside / "private.md")
+raw = transcripts / "transcript.md"
+raw.write_text("## 전사본\\n\\n[00:01] Imported transcript", encoding="utf-8")
+extra = materials / legacy.name
+extra.write_text("Different learning note", encoding="utf-8")
+
+def service(**kwargs):
+    return engine.service_vault_imports("", True, **kwargs)
+
+def set_folders(a, b):
+    return service(write=True, payload={"transcript": a, "study": b})
+
+assert service()[1]["folders"]["study"]["path"] == str(engine.STUDY_DIR.resolve())
+assert set_folders("recordings", "escape")[0] == 400
+assert set_folders("recordings", "../private")[0] == 400
+assert set_folders("recordings", str(outside))[0] == 400
+assert set_folders("recordings", "recordings")[0] == 400
+assert set_folders("recordings", str(materials))[0] == 200
+assert (engine.STATE_DIR / "vault-imports.json").stat().st_mode & 0o777 == 0o600
+status, redacted = engine.service_vault_imports("viewer@example.test", False)
+assert status == 200 and not redacted["editable"] and "path" not in redacted["folders"]["study"]
+assert engine.service_vault_imports("viewer@example.test", False, write=True, payload={})[0] == 403
+assert engine.sync_index()["imported"] == 2
+new = engine.search_items("Different learning")[0]["id"]
+assert new != initial
+assert engine.search_items("Original learning")[0]["id"] == initial
+assert not engine.search_items("private content never imported")
+assert engine.load_meta(new)["vault_import_read_only"]
+assert not engine._sync_study_source(engine.load_meta(new), "replacement")
+assert extra.read_text() == "Different learning note"
+assert engine.STUDY_DIR == legacy.parent
+assert engine.INBOX_DIR != transcripts
+
+materials.rename(root / "previous-materials")
+materials.symlink_to(outside, target_is_directory=True)
+assert not service()[1]["folders"]["study"]["readable"]
+assert engine.sync_index()["imported"] == 1
+assert set_folders("", "")[0] == 200
+assert engine.sync_index()["imported"] == 1
+assert engine.search_items("Different learning")[0]["id"] == new
+"""
+            subprocess.run([sys.executable, "-c", fixture], cwd=ROOT, env=env, check=True, timeout=10)
+
     def test_source_filter_follows_legacy_references_before_applying_search_limit(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = {"PATH": os.defpath, "HOME": tmp, "NOTES_DESK_DATA_DIR": tmp}

@@ -11,6 +11,7 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import connection_settings
@@ -142,7 +143,12 @@ def service_settings(login, local_admin, *, operation, provider="", payload=None
         return 403, {"ok": False, "error": "회의 연결을 관리할 관리자 권한이 없습니다."}
     try:
         if operation == "list":
-            return 200, {"ok": True, "connectors": scheduling_config()}
+            from scripts.google_meet_sync import connection_status
+
+            config = engine.runtime_config()
+            home = Path(os.environ.get("HERMES_HOME") or engine.DATA_DIR)
+            return 200, {"ok": True, "connectors": scheduling_config(),
+                         "google_meet": connection_status(engine.DB_PATH, config, home)}
         if provider not in PROVIDERS:
             raise SyncError("지원하지 않는 회의 연결입니다.", 404)
         if operation == "sync":

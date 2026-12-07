@@ -1,10 +1,64 @@
+import io
+import json
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+import notes_engine
 import notes_jev
 
 
 class JevTests(unittest.TestCase):
+    def test_portable_automatic_ranking_requires_permission_and_honors_key_clear(self):
+        inherited = SimpleNamespace(PRIVATE_JEV_ALLOWED=True, _get_api_key=lambda: "inherited-fixture",
+                                    ask=Mock(return_value={"selection": {"choice": "p0"}}))
+        config = {"NOTES_DESK_JEV": "1", "JEV_API_KEY": "managed-fixture"}
+        prompt = {"type": "choice", "criteria": {"p0": "Test"}}
+        with (
+            patch.object(notes_engine, "runtime_config", return_value=config),
+            patch.object(notes_jev, "_installed_client", return_value=None) as client,
+            patch.object(notes_jev, "_typesafe_request", return_value={"selection": {"choice": "p0"}}) as direct,
+        ):
+            self.assertIsNone(notes_jev._ask({"text": "fixture"}, prompt, "notes.rag"))
+            direct.assert_not_called()
+            config["NOTES_DESK_JEV_PRIVATE"] = "1"
+            self.assertEqual(notes_jev._ask({"text": "fixture"}, prompt, "notes.rag"), "p0")
+            direct.assert_called_once()
+            client.return_value = inherited
+            inherited.PRIVATE_JEV_ALLOWED = False
+            self.assertIsNone(notes_jev._ask({"text": "fixture"}, prompt, "notes.rag"))
+            inherited.ask.assert_not_called()
+            self.assertEqual(direct.call_count, 1)
+            inherited.PRIVATE_JEV_ALLOWED = True
+            config.update(JEV_API_KEY="", NOTES_DESK_JEV_PRIVATE="")
+            self.assertEqual(notes_jev._ask({"text": "fixture"}, prompt, "notes.rag"), "p0")
+            inherited.ask.assert_called_once()
+            config["NOTES_DESK_JEV_KEY_CLEARED"] = "1"
+            self.assertFalse(notes_jev.connection_status(config)["configured"])
+            self.assertIsNone(notes_jev._ask({"text": "fixture"}, prompt, "notes.rag"))
+            self.assertEqual(inherited.ask.call_count, 1)
+
+    def test_probe_is_public_and_stays_on_the_fixed_endpoint(self):
+        inherited = SimpleNamespace(PRIVATE_JEV_ALLOWED=False, _get_api_key=lambda: "inherited-fixture")
+        config = {"NOTES_DESK_JEV_PRIVATE": "0", "NOTES_DESK_JEV_KEY_CLEARED": "1"}
+        response = b'{"answers":{"connected":{"noul":0.8}}}'
+        with (
+            patch.object(notes_engine, "runtime_config", return_value=config),
+            patch.object(notes_jev, "_installed_client", return_value=inherited),
+            patch.object(notes_engine._DIRECT_OPENER, "open", return_value=io.BytesIO(response)) as request,
+        ):
+            with self.assertRaisesRegex(ValueError, "API 키"):
+                notes_jev.probe_connection()
+            request.assert_not_called()
+            verified = notes_jev.probe_connection("replacement-fixture", allow_inherited=False)
+            self.assertTrue(verified["ok"])
+            sent = request.call_args.args[0]
+            self.assertEqual(sent.full_url, "https://api.typesafe.ai/v1/systemone")
+            self.assertEqual(sent.get_header("Authorization"), "Bearer replacement-fixture")
+            payload = json.loads(sent.data)
+            self.assertEqual(payload["state"], "A package arrived.")
+            self.assertNotIn("replacement-fixture", str(verified))
+
     def test_recommendation_is_constrained_and_optional(self):
         available = {"meeting": {"name": "미팅"}, "sales": {"picker_hint": "도입 상담"}}
         for answer, expected in [(None, "meeting"), ("other", "meeting"), ("sales", "sales")]:
