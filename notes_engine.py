@@ -3991,10 +3991,13 @@ def ask_tutor(
                     continue
                 seen.add(passage)
                 num = len(citations) + 1
-                stamp = re.search(r"\[(\d{1,2}:\d{2}(?::\d{2})?)\]", passage) if key in ("raw", "refined") else None
+                headers = list(_SCRIPT_TURN_HEADER.finditer(passage)) if key == "refined" else []
+                stamp = (
+                    headers[0]["speaker_time"] or headers[0]["inline_time"] or ""
+                ) if len(headers) == 1 and headers[0].start() == 0 else ""
                 citations.append({"num": num, "item_id": item_id, "title": meta.get("title") or item_id,
                                   "view_key": key, "section_hint": section[:100], "snippet": passage,
-                                  "timestamp": stamp[1] if stamp else ""})
+                                  "timestamp": stamp, "has_audio": bool(stamp and _citation_recording_exists(meta))})
                 prefix = f"[{num}] " if cite else ""
                 context_chunks.append(f"{prefix}{label} · {section}\n{passage}")
 
@@ -4837,22 +4840,55 @@ def _retry_missing_rag_index(
     return result
 
 
-def rag_status() -> dict[str, Any]:
+def rag_status(*, category: str = "") -> dict[str, Any]:
+    settings = runtime_config()
+    model, key = _configured_embedding(settings)
+    tags = _embedding_tags(settings, model)
+    placeholders = ",".join("?" for _ in tags)
     conn = get_db()
     try:
-        total_items = int(conn.execute("SELECT COUNT(*) FROM items").fetchone()[0])
-        indexed_items = int(conn.execute("SELECT COUNT(DISTINCT item_id) FROM rag_chunks").fetchone()[0])
-        dirty_items = int(conn.execute("SELECT COUNT(*) FROM rag_dirty_items").fetchone()[0])
-        total_chunks = int(conn.execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0])
-        row = conn.execute("SELECT embed_model, MAX(updated_at) AS last_at FROM rag_chunks LIMIT 1").fetchone()
+        totals = conn.execute(
+            f"""
+            WITH keywords AS (SELECT DISTINCT id FROM items_fts),
+                 vectors AS (
+                     SELECT item_id, COUNT(*) AS chunks,
+                            MIN(embed_model IN ({placeholders})) AS model_matches
+                     FROM rag_chunks GROUP BY item_id
+                 )
+            SELECT COUNT(*) AS total_items,
+                   COUNT(k.id) AS keyword_indexed_items,
+                   COUNT(v.item_id) AS indexed_items,
+                   COUNT(d.item_id) AS pending_refresh_items,
+                   COUNT(CASE WHEN d.item_id IS NOT NULL OR
+                                  (v.item_id IS NULL AND
+                                   (i.kind != 'study' OR COALESCE(i.views_json, '[]') NOT IN ('[]', '["raw"]')))
+                              THEN 1 END) AS semantic_pending_items,
+                   COUNT(CASE WHEN v.model_matches AND d.item_id IS NULL THEN 1 END) AS semantic_indexed_items,
+                   COALESCE(SUM(v.chunks), 0) AS total_chunks
+            FROM items i
+            LEFT JOIN keywords k ON k.id = i.id
+            LEFT JOIN vectors v ON v.item_id = i.id
+            LEFT JOIN rag_dirty_items d ON d.item_id = i.id
+            WHERE ? = '' OR i.category = ?
+            """,
+            (*tags, category, category),
+        ).fetchone()
+        latest = conn.execute(
+            """SELECT c.embed_model, MAX(c.updated_at) AS last_at FROM rag_chunks c
+               JOIN items i ON i.id = c.item_id WHERE ? = '' OR i.category = ?""",
+            (category, category),
+        ).fetchone()
+        retry = conn.execute(
+            "SELECT retry_after FROM rag_retry_schedule WHERE scope = 'provider' AND retry_after > ?",
+            (time.time(),),
+        ).fetchone()
         return {
-            "total_items": total_items,
-            "indexed_items": indexed_items,
-            "pending_refresh_items": dirty_items,
-            "total_chunks": total_chunks,
-            "embed_model": (_embedding_display_name(row["embed_model"]) if row and row["embed_model"] else
-                            _configured_embedding(runtime_config())[0] or EMBED_MODEL_NAME),
-            "updated_at": (row["last_at"] if row and row["last_at"] else ""),
+            **dict(totals),
+            "semantic_configured": bool(model and key),
+            "semantic_indexed_items": totals["semantic_indexed_items"] if model and key else 0,
+            "provider_retry_after": int(retry["retry_after"]) if retry else None,
+            "embed_model": _embedding_display_name(latest["embed_model"]) if latest["embed_model"] else model or EMBED_MODEL_NAME,
+            "updated_at": latest["last_at"] or "",
         }
     finally:
         conn.close()
@@ -4955,6 +4991,72 @@ def _fts_group_expr(terms: list[str]) -> str:
     if not quoted:
         return ""
     return quoted[0] if len(quoted) == 1 else "(" + " OR ".join(quoted) + ")"
+
+
+_SCRIPT_TIME = r"\d{1,2}:[0-5]\d(?::[0-5]\d)?"
+_SCRIPT_TURN_HEADER = re.compile(
+    rf"^(?:\*\*[^\n*]{{1,36}}\*\*(?:[ \t]+\[?(?P<speaker_time>{_SCRIPT_TIME})\]?)?"
+    rf"(?:[ \t]*[:：][ \t]*(?P<speaker_body>.*))?|"
+    rf"\[(?P<inline_time>{_SCRIPT_TIME})\][ \t]*(?P<inline_body>.*))$", re.M,
+)
+
+
+def _search_script_turn(hit: dict, groups: list[list[str]]) -> dict:
+    """Attach a time only when the found passage can be tied to one source turn."""
+    if hit["source_kind"] != "transcript" and not (
+        hit["source_kind"] == "fts_fallback" and hit["section_hint"] == "스크립트"
+    ):
+        return hit
+    hit = {**hit, "view_key": "refined", "timestamp": ""}
+    try:
+        script = (item_dir(hit["item_id"]) / "refined.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return hit
+    def normalize(text: str) -> str:
+        return " ".join(text.strip(" …").casefold().split())
+
+    hits = []
+    passage_lines = []
+    for line in hit["text"].splitlines():
+        clean = line.strip(" …")
+        if header := _SCRIPT_TURN_HEADER.fullmatch(clean):
+            clean = header["speaker_body"] or header["inline_body"] or ""
+        if len(clean) >= 10:
+            passage_lines.append(normalize(clean))
+    headers = list(_SCRIPT_TURN_HEADER.finditer(script))
+    for index, header in enumerate(headers):
+        stamp = header["speaker_time"] or header["inline_time"]
+        if not stamp:
+            continue
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(script)
+        body = ((header["speaker_body"] or header["inline_body"] or "") + "\n" + script[header.end():end]).strip()
+        folded = normalize(body)
+        match_length = max((len(line) for line in passage_lines if line in folded), default=0)
+        if not match_length:
+            continue
+        matched_groups = sum(any(term.casefold() in folded for term in group) for group in groups)
+        hits.append(((matched_groups, match_length), stamp, script[header.start():end].strip()))
+    hits.sort(key=lambda row: row[0], reverse=True)
+    if not hits or (len(hits) > 1 and hits[0][0] == hits[1][0]):
+        return hit
+    (group_count, _), stamp, text = hits[0]
+    if group_count < len(groups):
+        return hit
+    # Keep the quoted window near the search term when a single turn is very long.
+    anchor = re.search("|".join(re.escape(term) for group in groups for term in group), text, re.IGNORECASE) if groups else None
+    start = max(0, anchor.start() - 200) if anchor and anchor.start() >= 450 else 0
+    excerpt = ("…" if start else "") + text[start:start + 650].strip()
+    meta = load_meta(hit["item_id"])
+    return {**hit, "citation_snippet": excerpt, "section_hint": f"[{stamp}]",
+            "timestamp": stamp, "has_audio": _citation_recording_exists(meta)}
+
+
+def _citation_recording_exists(meta: dict) -> bool:
+    audio = meta.get("audio_path")
+    if meta.get("kind") != "transcript" or not audio or _is_google_meet(meta):
+        return False
+    path = Path(audio)
+    return is_allowed_audio_path(path) and path.is_file()
 
 
 def rag_search(
@@ -5064,6 +5166,7 @@ def rag_search(
                 pass
         ranked: list[tuple[float, dict[str, Any]]] = []
         vector_items: set[str] = set()
+        vector_script_items: set[str] = set()
         single_item_scope = len(item_ids or ()) == 1
         if q_vecs:
             qv = q_vecs[0]
@@ -5088,6 +5191,8 @@ def rag_search(
                     continue
                 iid = cr["item_id"]
                 vector_items.add(iid)
+                if cr["source_kind"] == "transcript":
+                    vector_script_items.add(iid)
                 rrf = 1.0 / (60.0 + v_rank)
                 if iid in fts_ranks:
                     overlap_ratio = fts_overlap.get(iid, len(term_groups)) / max(1, len(term_groups))
@@ -5123,7 +5228,8 @@ def rag_search(
 
         for row in fts_rows:
             iid = row["id"]
-            if iid in vector_items:
+            has_script_match = "\x01" in (row["refined_snip"] or "")
+            if iid in vector_items and (iid in vector_script_items or not has_script_match):
                 continue
             raw_hint = "스크립트" if row["kind"] == "transcript" else "원본"
             passages = [("요약", row["views_snip"]), ("스크립트", row["refined_snip"]),
@@ -5196,7 +5302,7 @@ def rag_search(
             results.append(hit)
             if len(results) >= max(top_k, 8):
                 break
-        return rerank_passages(q, results, top_k)
+        return [_search_script_turn(hit, term_groups) for hit in rerank_passages(q, results, top_k)]
     finally:
         conn.close()
 
@@ -5207,7 +5313,9 @@ def _rag_passage_citation(hit: dict, num: int, passage: str) -> dict:
     source = str(hit.get("source_kind") or "")
     if stamp and hint not in passage:
         hint, stamp = ("스크립트" if source == "transcript" else "본문"), None
-    if source.startswith("view:"):
+    if hit.get("view_key"):
+        view = hit["view_key"]
+    elif source.startswith("view:"):
         view = source.partition(":")[2]
     elif source == "transcript" or hint == "스크립트":
         view = "refined"
@@ -5215,10 +5323,15 @@ def _rag_passage_citation(hit: dict, num: int, passage: str) -> dict:
         view = "raw"
     else:
         view = None
+    if "timestamp" in hit:
+        stamp = None
+    timestamp = hit.get("timestamp") or (stamp.group(1) if stamp else "")
     return {
         "num": num, "item_id": hit["item_id"], "title": hit["title"], "category": hit["category"],
-        "recorded_at": hit["recorded_at"], "section_hint": hint, "timestamp": stamp.group(1) if stamp else "",
-        "vec_score": hit["vec_score"], "match_type": hit["match_type"], "snippet": passage, "view_key": view,
+        "recorded_at": hit["recorded_at"], "section_hint": hint, "timestamp": timestamp,
+        "has_audio": bool(timestamp and hit.get("has_audio")),
+        "vec_score": hit["vec_score"], "match_type": hit["match_type"],
+        "snippet": hit.get("citation_snippet") or passage, "view_key": view,
     }
 
 

@@ -51,7 +51,8 @@ class TutorApiTest(unittest.TestCase):
         default_backend.start()
         self.addCleanup(default_backend.stop)
 
-    def request(self, method, suffix="", payload=None, user="one@example.test", json_content=True, *, endpoint="/api/tutor/sessions"):
+    def request(self, method, suffix="", payload=None, user="one@example.test", json_content=True, *,
+                endpoint="/api/tutor/sessions", request_headers=None):
         with closing(HTTPConnection("127.0.0.1", self.httpd.server_port, timeout=6)) as client:
             headers = {} if user is None else {"Tailscale-User-Login": user}
             if payload is not None:
@@ -59,6 +60,7 @@ class TutorApiTest(unittest.TestCase):
                 if not json_content:
                     headers["Sec-Fetch-Site"] = "same-origin"
                 payload = json.dumps(payload)
+            headers.update(request_headers or {})
             client.request(method, endpoint + suffix, payload, headers)
             response = client.getresponse()
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
@@ -310,6 +312,69 @@ class TutorApiTest(unittest.TestCase):
         self.assertFalse(self.request("GET", path)[1]["session"]["note_available"])
         self.assertEqual(self.request("POST", path + "/messages", {"question": "새 질문", "request_id": "turn-3"})[0], 404)
         self.assertEqual(len(self.request("GET", path)[1]["messages"]), 4)
+
+    def test_delete_removes_only_owned_session_and_its_turns(self):
+        session_id = self.create()
+        path = f"/{session_id}"
+        status, search = self.request("POST", payload={"kind": "search"})
+        self.assertEqual(status, 201)
+        search_id = search["session"]["id"]
+        with patch.object(engine, "llm_chat", return_value=("시험 답변", "fixture")), \
+             patch.object(engine, "rag_search", return_value=[]):
+            self.assertEqual(self.request("POST", path + "/messages", {
+                "question": "시험 질문", "request_id": "delete-tutor",
+            })[0], 200)
+            self.assertEqual(self.request("POST", f"/{search_id}/messages", {
+                "question": "시험 검색", "request_id": "delete-search", "mode": "search",
+            })[0], 200)
+
+        self.assertEqual(self.request("DELETE", path, user="two@example.test")[0], 404)
+        self.assertEqual(self.request("DELETE", path, user=None)[0], 404)
+        self.assertEqual(self.request("DELETE", path, request_headers={
+            "Origin": "https://other.example.test", "Sec-Fetch-Site": "cross-site",
+        })[0], 403)
+        self.assertEqual(self.request("GET", path)[0], 200)
+        self.assertEqual(self.request("DELETE", path, user="ONE@example.test"), (200, {"ok": True}))
+        self.assertEqual(self.request("GET", path)[0], 404)
+        self.assertEqual(self.request("DELETE", path)[0], 404)
+        self.assertEqual([row["id"] for row in self.request("GET")[1]["sessions"]], [search_id])
+        self.assertEqual(len(self.request("GET", f"/{search_id}")[1]["messages"]), 2)
+        self.assertTrue(engine.item_available(self.note_id))
+        self.assertEqual(self.request("DELETE", f"/{search_id}"), (200, {"ok": True}))
+        with closing(sqlite3.connect(self.directory / "private-tutor" / "sessions.db")) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 0)
+
+    def test_delete_prevents_in_flight_answer_from_reappearing(self):
+        path = "/" + self.create("all")
+        model_started = threading.Event()
+        resume = threading.Event()
+        outcomes = []
+
+        def slow_answer(*args, **kwargs):
+            model_started.set()
+            if not resume.wait(timeout=4):
+                raise TimeoutError
+            return {"ok": True, "answer": "늦은 답변"}
+
+        def send_message():
+            outcomes.append(self.request("POST", path + "/messages", {
+                "question": "처리 중인 질문", "request_id": "delete-pending",
+            })[0])
+
+        with patch.object(engine, "rag_ask", side_effect=slow_answer):
+            thread = threading.Thread(target=send_message)
+            thread.start()
+            try:
+                self.assertTrue(model_started.wait(timeout=4))
+                self.assertEqual(self.request("DELETE", path), (200, {"ok": True}))
+            finally:
+                resume.set()
+                thread.join(timeout=6)
+        self.assertEqual(outcomes, [404])
+        self.assertEqual(self.request("GET")[1]["sessions"], [])
+        with closing(sqlite3.connect(self.directory / "private-tutor" / "sessions.db")) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0], 0)
 
     def test_all_notes_cites_and_receives_prior_turn_even_after_model_failure(self):
         session_id = self.create("all")

@@ -170,6 +170,13 @@ class TutorSessions:
             session = self._owned_session(conn, owner, session_id)
             return {"session": _public_session(session), "messages": self._messages(conn, session_id)}
 
+    def delete(self, owner: str, session_id: str) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._owned_session(conn, owner, session_id)
+            conn.execute("DELETE FROM turns WHERE session_id = ?", (session_id,))
+            conn.execute("DELETE FROM sessions WHERE id = ? AND owner = ?", (session_id, owner))
+
     def create(self, owner: str, scope: str, item_id: str | None, note_title: str,
                view_key: str | None, quote: str, client_id: str | None = None, *, kind: str = "tutor") -> dict:
         if kind not in ("tutor", "search"):

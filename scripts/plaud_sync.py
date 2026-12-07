@@ -322,7 +322,9 @@ def transcribe_verbose(
             try:
                 with _DIRECT_OPENER.open(req, timeout=600) as r:
                     data = json.load(r)
-                raw_segs = data.get("segments") or []
+                raw_segs = data.get("segments")
+                if raw_segs is None:
+                    return str(data.get("text") or "").strip(), []
                 clean_segs: list[dict] = []
                 for s in raw_segs:
                     if _filter_segment(s):
@@ -336,8 +338,8 @@ def transcribe_verbose(
                             }
                         )
                 clean_segs = _dedupe_repeated_segments(clean_segs)
-                text = " ".join(s["text"] for s in clean_segs) if clean_segs else str(data.get("text") or "").strip()
-                return text, clean_segs
+                # The full response text can contain speech rejected by the segment filter.
+                return " ".join(s["text"] for s in clean_segs), clean_segs
             except urllib.error.HTTPError as e:
                 last_err = e
                 if e.code == 404 or (e.code == 429 and mdl != models[-1] and attempt >= 1):
@@ -367,6 +369,21 @@ def transcribe_verbose(
     raise RuntimeError(f"Groq transcription failed: {last_err}")
 
 
+def _is_digitally_silent(path: str) -> bool:
+    """Identify silence at the PCM16 noise floor without rejecting quiet speech."""
+    try:
+        volume = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-f", "mp3", "-i", path,
+             "-af", "volumedetect", "-f", "null", "-"],
+            capture_output=True, text=True, check=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    peak = re.search(r"\bmax_volume:\s*(-?[0-9.]+) dB", volume.stderr)
+    # PCM16 full-scale is 32768. A one-step peak is about -90.3 dBFS.
+    return peak is not None and float(peak[1]) <= -90
+
+
 def transcribe_preprocessed_audio(
     clean_mp3: str, chunk_dir: str, key: str, *, context_hint: str, settings: dict[str, str],
 ) -> tuple[str, list[dict]]:
@@ -376,6 +393,9 @@ def transcribe_preprocessed_audio(
     texts: list[str] = []
     prev_tail = ""
     for idx, (cpath, offset) in enumerate(chunks, 1):
+        if _is_digitally_silent(cpath):
+            log(f"chunk {idx}/{len(chunks)} offset={offset:.1f}s silent")
+            continue
         prompt = ne.load_glossary_prompt(800, prev_tail, context_hint=context_hint) if ne else prev_tail[-140:]
         with open(cpath, "rb") as f:
             ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, prompt=prompt, settings=settings)

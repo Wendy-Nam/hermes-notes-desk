@@ -20,12 +20,53 @@ import server
 from scripts import plaud_sync
 
 
-def wav_fixture():
+def wav_fixture(*, silent=False):
     audio = io.BytesIO()
     with wave.open(audio, "wb") as stream:
         stream.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-        stream.writeframes((b"\x00\x01" * 80 + b"\x00\xff" * 80) * 100)
+        samples = b"\x00\x00" * 160 if silent else b"\x00\x01" * 80 + b"\x00\xff" * 80
+        stream.writeframes(samples * 100)
     return audio.getvalue()
+
+
+def groq_response(text, **fields):
+    return io.BytesIO(json.dumps({"text": text, **fields}).encode())
+
+
+def rejected_caption(start=0, end=1):
+    return {"start": start, "end": end, "text": "한글 자막", "no_speech_prob": 0.98, "avg_logprob": -1.3}
+
+
+class AudioTranscriptionTest(unittest.TestCase):
+    def test_missing_peak_measurement_still_allows_transcription(self):
+        with patch.object(plaud_sync.subprocess, "run", side_effect=OSError("ffmpeg unavailable")):
+            self.assertFalse(plaud_sync._is_digitally_silent("fixture.mp3"))
+
+    def test_rejected_chunk_does_not_appear_or_change_later_timestamps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chunk = Path(tmp) / "part.mp3"
+            chunk.write_bytes(b"fixture")
+            speech = {"start": 1.15, "end": 2.5, "text": "정상 발화"}
+            responses = [
+                groq_response("한글 자막", segments=[rejected_caption()]),
+                groq_response("정상 발화, 한글 자막", segments=[speech, rejected_caption(2.8, 3.2)]),
+                groq_response("한글 자막", segments=[]),
+                groq_response("구간 없는 정상 발화"),
+            ]
+            chunks = [(str(chunk), offset) for offset in (0, 6, 10, 12)]
+            with (
+                patch.object(plaud_sync._DIRECT_OPENER, "open", side_effect=responses),
+                patch.object(plaud_sync, "split_audio_silence_aware", return_value=chunks),
+                patch.object(plaud_sync, "_probe_duration", return_value=3),
+                patch.object(plaud_sync, "_is_digitally_silent", return_value=False),
+                patch.object(plaud_sync, "_load_notes_engine", return_value=None),
+                patch.object(plaud_sync, "log"),
+            ):
+                text, segments = plaud_sync.transcribe_preprocessed_audio(
+                    str(chunk), tmp, "fake-key", context_hint="", settings={},
+                )
+            self.assertEqual(text, "정상 발화\n\n구간 없는 정상 발화")
+            self.assertEqual([(s["start"], s["end"]) for s in segments], [(7.15, 8.5), (12, 15)])
 
 
 class AudioIngestTest(unittest.TestCase):
@@ -116,6 +157,26 @@ class AudioIngestTest(unittest.TestCase):
             self.assertEqual(response.headers["Content-Type"], "audio/mpeg")
             self.assertEqual(response.read(), audio.read_bytes()[:16])
         self.assertFalse(list((ne.STATE_DIR / "audio-uploads").iterdir()))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools required")
+    def test_upload_with_only_rejected_segments_reports_no_speech(self):
+        with patch.object(plaud_sync._DIRECT_OPENER, "open", return_value=groq_response(
+            "한글 자막", segments=[rejected_caption()],
+        )), patch.object(ne, "process_recording") as process:
+            job = self.finished(self.post(wav_fixture()))
+        self.assertEqual(job["status"], "error")
+        self.assertEqual(job["error"], "녹음에서 전사할 음성을 찾지 못했습니다.")
+        process.assert_not_called()
+        self.assertFalse(list((ne.AUDIO_DIR / "uploads").iterdir()))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools required")
+    def test_upload_with_digital_silence_skips_groq(self):
+        with patch.object(plaud_sync._DIRECT_OPENER, "open") as groq:
+            job = self.finished(self.post(wav_fixture(silent=True)))
+        self.assertEqual(job["status"], "error")
+        self.assertEqual(job["error"], "녹음에서 전사할 음성을 찾지 못했습니다.")
+        groq.assert_not_called()
+        self.assertFalse(list((ne.AUDIO_DIR / "uploads").iterdir()))
 
     def test_request_validates_type_and_size_before_processing(self):
         for code, name, headers in (

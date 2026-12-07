@@ -39,6 +39,32 @@ class RagRetryTest(unittest.TestCase):
     def embeddings(texts, **_):
         return [[1.0, 0.0] for _ in texts], "test-model"
 
+    def test_search_status_counts_only_current_clean_vectors_in_scope(self):
+        self.add_note("clean", "Clean recording with a complete set of vectors.")
+        self.add_note("dirty", "Edited recording with old vectors in storage.")
+        self.add_note("keywords-only", "A source-only document prepared for keyword search.", kind="study")
+        with patch.object(engine, "embed_texts", side_effect=self.embeddings):
+            engine.index_item_embeddings("clean")
+            engine.index_item_embeddings("dirty")
+        engine.mark_rag_dirty("dirty")
+        with closing(engine.get_db()) as db, db:
+            db.execute("INSERT INTO rag_retry_schedule VALUES ('provider', 1200, 1)")
+        settings = {"GEMINI_API_KEY": "fixture-key", "NOTES_DESK_EMBED_MODEL": "test-model"}
+        with patch.object(engine, "runtime_config", return_value=settings), patch.object(engine.time, "time", return_value=1100):
+            whole = engine.rag_status()
+            memo = engine.rag_status(category="memo")
+            study = engine.rag_status(category="study")
+        self.assertEqual((whole["total_items"], whole["keyword_indexed_items"], whole["indexed_items"]), (3, 3, 2))
+        self.assertEqual((memo["total_items"], memo["semantic_indexed_items"], memo["pending_refresh_items"]), (2, 1, 1))
+        self.assertEqual((study["keyword_indexed_items"], study["semantic_indexed_items"]), (1, 0))
+        self.assertEqual((memo["semantic_pending_items"], study["semantic_pending_items"]), (1, 0))
+        self.assertEqual(whole["provider_retry_after"], 1200)
+        with patch.object(engine, "runtime_config", return_value={**settings, "NOTES_DESK_EMBED_MODEL": "new-model"}):
+            self.assertEqual(engine.rag_status()["semantic_indexed_items"], 0)
+            self.assertIsNone(engine.rag_status()["provider_retry_after"])
+        with patch.object(engine, "runtime_config", return_value={}):
+            self.assertFalse(engine.rag_status()["semantic_configured"])
+
     def test_rate_limit_cooldown_persists_and_only_missing_notes_are_retried(self):
         self.add_note("existing", "An existing note with enough content to be embedded.")
         self.add_note("empty", "Too short.")

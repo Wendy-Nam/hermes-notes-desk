@@ -136,6 +136,42 @@ class RagSearchTest(TestCase):
             if hint.startswith("["):
                 self.assertIn(hint, content)
 
+    def test_global_fts_links_matching_turn_and_keeps_neighboring_context(self):
+        first = "**Speaker A** [00:04]\nWe started the review before the final presentation."
+        later = "**Speaker B** [00:18]\nThe Quasar Handoff requires a second operator on Thursday."
+        script = f"{first}\n\n{later}\n\n**Speaker A** [00:32]\nThe meeting then returned to the schedule."
+        source = self.add_source("recording", "Synthetic recording", script, kind="transcript", category="meeting")
+        (source / "refined.md").write_text(script, encoding="utf-8")
+        audio = engine.INBOX_DIR / "sample.wav"
+        audio.parent.mkdir(exist_ok=True)
+        audio.touch()
+        engine.save_meta("recording", {**engine.load_meta("recording"), "audio_path": str(audio)})
+        engine.index_item("recording")
+
+        hit, = engine.rag_search("Quasar Handoff", top_k=1)
+        self.assertIn(first, hit["text"])
+        citation = engine._rag_passage_citation(hit, 1, hit["text"])
+        self.assertEqual((citation["view_key"], citation["timestamp"], citation["has_audio"]),
+                         ("refined", "00:18", True))
+        self.assertEqual(citation["snippet"], later)
+
+        hit, = engine.rag_search("presentation Thursday", top_k=1)
+        citation = engine._rag_passage_citation(hit, 1, hit["text"])
+        self.assertEqual(citation["view_key"], "refined")
+        self.assertEqual(citation["timestamp"], "")
+        self.assertFalse(citation["has_audio"])
+
+        with closing(engine.get_db()) as conn, conn:
+            conn.execute("INSERT INTO rag_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+                "previous_summary", "recording", "view:detailed", "", 0,
+                "Introduction to the presentation and a recap of general procedures.", "old",
+                engine._pack_vec([1.0, 0.0]), 2, "fixture", "2030-01-02",
+            ))
+        with patch.object(engine, "embed_texts", return_value=([[1.0, 0.0]], "fixture")):
+            hits = engine.rag_search("Quasar Handoff", top_k=4)
+        self.assertEqual({hit["source_kind"] for hit in hits}, {"view:detailed", "fts_fallback"})
+        self.assertEqual([hit.get("timestamp") for hit in hits if hit["match_type"] == "fts"], ["00:18"])
+
     def test_korean_stopwords_and_glossary_alias_expansion_improve_precision(self):
         self.add_source(
             "irrelevant_find_all",

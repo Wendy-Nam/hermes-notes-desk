@@ -624,6 +624,9 @@
   .chat-history-status:empty { display: none; }
   .chat-history-status[role="alert"] { color: #a23b20; }
   .chat-session-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .chat-history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+  .chat-history-delete { min-width: 40px; min-height: 44px; color: var(--muted); }
+  .chat-history-delete:hover, .chat-history-delete:focus-visible { color: #a23b20; }
   .chat-session {
     display: grid; gap: 4px; width: 100%; min-height: 49px; padding: 8px 10px;
     text-align: start; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 9px;
@@ -665,12 +668,14 @@
   .chat-citations summary { color: var(--muted); font-size: 12px; font-weight: 650; cursor: pointer; }
   .chat-citations ol { margin: 7px 0 0; padding-left: 19px; font-size: 12px; }
   .chat-citations li + li { margin-top: 5px; }
-  .chat-citations a { color: var(--link); }
+  .chat-citations a { color: var(--link); white-space: nowrap; }
+  .chat-citation-title { display: block; font-weight: 600; }
   .chat-search-results { margin-top: 0; padding-top: 0; border: 0; }
   .chat-search-results strong { font-size: var(--text-sm); }
   .chat-source-snippet { display: block; margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
   .chat-error { color: #a23b20; margin: 0; }
   .chat-composer { padding: 10px 12px 12px; border-top: 1px solid var(--rule); }
+  .chat-search-status { margin: 6px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
   .chat-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .chat-options select { max-width: 100%; }
   .chat-compose-line {
@@ -1476,6 +1481,7 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5 5 5-5 5 5"/></svg>
       </button>
     </div>
+    <p class="chat-search-status" id="chatSearchStatus" role="status" hidden></p>
       </form>
     </div>
   </section>
@@ -2513,14 +2519,7 @@ function splitParagraphFallback(txt) {
   return out.join("\n\n");
 }
 
-function renderFormattedTranscript(rawText) {
-  const text = (rawText || "").trim();
-  if (!text) {
-    const action = canRefineScript("refined")
-      ? '<button type="button" class="btn btn-sm" onclick="refineTranscript()">스크립트 만들기</button>' : "";
-    return `<p class="reader-status">아직 스크립트가 없습니다. ${action}</p>`;
-  }
-
+function transcriptTurns(text) {
   const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?)?(?:\s*[:：]\s*(.*))?$/;
   const tsOnlyRe = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/;
   const timedSpeakerRe = /^\*\*([^\n*]{1,36})\*\*\s*[:：]?\s*(.*)$/;
@@ -2550,6 +2549,17 @@ function renderFormattedTranscript(rawText) {
     else if (cur.paras.length && cur.paras[cur.paras.length - 1] !== "") cur.paras.push("");
   }
   if (cur && cur.paras.length) turns.push(cur);
+  return turns;
+}
+
+function renderFormattedTranscript(rawText) {
+  const text = (rawText || "").trim();
+  if (!text) {
+    const action = canRefineScript("refined")
+      ? '<button type="button" class="btn btn-sm" onclick="refineTranscript()">스크립트 만들기</button>' : "";
+    return `<p class="reader-status">아직 스크립트가 없습니다. ${action}</p>`;
+  }
+  const turns = transcriptTurns(text);
 
   const hasSpeakers = turns.some(turn => turn.speaker && turn.speaker !== "화자 미확인");
   const hasAudioTimings = turns.some(turn => turn.ts);
@@ -3228,6 +3238,7 @@ window.visualViewport?.addEventListener("resize", updateChatViewport);
 window.visualViewport?.addEventListener("scroll", updateChatViewport);
 
 let tutorHistoryRequest = 0;
+let chatSearchStatusRequest = 0;
 let lastTutorMode = "question";
 let tutorEditDraft = null;
 const chatTabs = document.getElementById("chatTabs");
@@ -3261,6 +3272,7 @@ function setChatAction(action) {
   back.setAttribute("aria-label", `${backTo} 돌아가기`);
   updateChatScope();
   if (isHistory) loadChatHistory();
+  if (action === "search") loadChatSearchStatus();
 }
 
 chatTabs.addEventListener("click", event => {
@@ -3557,9 +3569,12 @@ function updateChatScope(remember = false) {
   const searchCategory = document.getElementById("chatSearchCategory");
   searchCategory.hidden = !isSearch;
   searchCategory.value = thread.category || "";
+  document.getElementById("chatSearchStatus").hidden = !isSearch;
   const input = document.getElementById("chatInput");
   input.placeholder = isSearch ? "검색어를 입력하세요" : "궁금한 내용을 입력하세요";
   input.setAttribute("aria-label", isSearch ? "노트 검색어" : "AI에게 질문");
+  if (isSearch) input.setAttribute("aria-describedby", "chatSearchStatus");
+  else input.removeAttribute("aria-describedby");
   if (input.value !== thread.draft) input.value = thread.draft;
   const submit = document.getElementById("chatSendBtn");
   submit.setAttribute("aria-label", isSearch ? "검색 실행" : "질문 보내기");
@@ -3601,12 +3616,66 @@ async function loadChatHistory() {
       const when = new Date(session.updated_at || session.created_at);
       context.textContent = [source, Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString("ko-KR")].filter(Boolean).join(" · ");
       button.append(title, context);
-      row.append(button);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "icon-btn chat-history-delete";
+      remove.setAttribute("aria-label", `${title.textContent} 기록 삭제`);
+      remove.title = "기록 삭제";
+      remove.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v7m4-7v7"/></svg>';
+      remove.addEventListener("click", () => deleteChatHistoryEntry(session, remove));
+      row.className = "chat-history-row";
+      row.append(button, remove);
       list.append(row);
     }
   } catch (error) {
     if (request === tutorHistoryRequest) chatHistoryMessage(`대화 기록을 불러오지 못했습니다. ${error.message}`, true, true);
   }
+}
+
+const deletedChatSessions = new Set();
+
+async function deleteChatHistoryEntry(session, button) {
+  const label = session.kind === "search" ? "검색 기록" : "대화";
+  const title = session.title || "제목 없는 대화";
+  const confirmed = await confirmDeletion(`${label} 삭제`, `“${title}”의 기록을 삭제할까요? 삭제하면 복원할 수 없습니다.`);
+  if (!confirmed || !button.isConnected) return;
+  const request = ++tutorHistoryRequest;
+  button.disabled = true;
+  try {
+    await reqJson(`/api/tutor/sessions/${encodeURIComponent(session.id)}`, {method: "DELETE"});
+  } catch (error) {
+    if (error.status !== 404) {
+      button.disabled = false;
+      if (button.isConnected && state.chatAction === "history") {
+        chatHistoryMessage(`기록을 삭제하지 못했습니다. ${error.message}`, true);
+        button.focus();
+      }
+      return;
+    }
+  }
+  deletedChatSessions.add(session.id);
+  state.chatThreads.delete(session.id);
+  const wasSearch = state.searchThread?.session?.id === session.id;
+  const wasConversation = state.tutorThread?.session?.id === session.id;
+  if (wasSearch) state.searchThread = emptySearchThread();
+  if (wasConversation) state.tutorThread = emptyTutorThread();
+  if (state.chatAction === "history" && request === tutorHistoryRequest && state.chatOpen) {
+    if ((lastTutorMode === "search" && wasSearch) || (lastTutorMode === "question" && wasConversation)) {
+      returnFromTutorHistory();
+    } else {
+      const row = button.closest("li");
+      const nextFocus = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      const list = document.getElementById("chatSessionList");
+      chatHistoryMessage(list.children.length ? "" : "아직 저장된 대화가 없습니다. 새 대화에서 질문을 시작해 보세요.");
+      (nextFocus?.querySelector("button") || document.getElementById("chatNewBtn")).focus();
+    }
+  } else if (state.chatOpen && state.chatAction === "history") {
+    loadChatHistory();
+  } else if (wasSearch || wasConversation) {
+    updateChatScope();
+  }
+  toast("기록을 삭제했습니다.");
 }
 
 document.getElementById("chatSessionList").addEventListener("click", async event => {
@@ -4813,7 +4882,7 @@ citationPreview.id = "citationPreview";
 citationPreview.hidden = true;
 citationPreview.setAttribute("role", "dialog");
 citationPreview.setAttribute("aria-label", "근거 구절");
-citationPreview.innerHTML = '<div class="citation-heading"><strong></strong><button type="button" aria-label="근거 닫기">×</button></div><p class="citation-location"></p><blockquote></blockquote><button type="button" id="citationOpenSource" class="btn btn-sm">본문에서 보기</button>';
+citationPreview.innerHTML = '<div class="citation-heading"><strong></strong><button type="button" aria-label="근거 닫기">×</button></div><p class="citation-location"></p><blockquote></blockquote><button type="button" id="citationOpenSource" class="btn btn-sm">본문 보기</button>';
 document.body.append(citationPreview);
 
 function hideCitation(restoreFocus = false) {
@@ -4823,19 +4892,26 @@ function hideCitation(restoreFocus = false) {
   citationTrigger = null;
 }
 
-function previewCitation(trigger) {
+async function previewCitation(trigger) {
   const source = citationTargets.get(trigger);
   if (!source) return;
   hideCitation();
   citationTrigger = trigger;
   trigger.setAttribute("aria-expanded", "true");
   citationPreview.querySelector("strong").textContent = source.title || "근거 구절";
-  citationPreview.querySelector(".citation-location").textContent =
-    [...new Set([source.section_hint, source.timestamp].filter(Boolean))].join(" · ");
-  const excerpt = source.snippet || source.text;
+  const stamp = citationStamp(source);
+  const section = source.section_hint === `[${stamp}]` ? "" : source.section_hint;
+  citationPreview.querySelector(".citation-location").textContent = [section, stamp].filter(Boolean).join(" · ");
+  const excerpt = source.citation_snippet || source.snippet || source.text;
   citationPreview.querySelector("blockquote").textContent = excerpt || "이 대화에는 근거 구절의 본문이 저장되지 않았습니다.";
   const jump = document.getElementById("citationOpenSource");
-  jump.textContent = excerpt || source.timestamp ? "본문에서 보기" : "노트 열기";
+  const showAction = detail => {
+    const stamp = detail && citationAudioStamp(source, detail);
+    jump.textContent = stamp ? `${stamp} 듣기` : "본문 보기";
+    jump.dataset.play = stamp ? "true" : "false";
+  };
+  const current = state.currentId === source.item_id ? state.detail : null;
+  showAction(current);
   jump.disabled = false;
   citationPreview.hidden = false;
   const rect = trigger.getBoundingClientRect();
@@ -4844,6 +4920,14 @@ function previewCitation(trigger) {
   citationPreview.style.top = Math.max(8, Math.min(innerHeight - h - 8,
     rect.bottom + h + 8 <= innerHeight ? rect.bottom + 6 : rect.top - h - 6)) + "px";
   jump.focus({preventScroll: true});
+  if (!current && citationStamp(source)) {
+    try {
+      const detail = await reqJson(`/api/items/${encodeURIComponent(source.item_id)}`);
+      if (citationTrigger === trigger) showAction(detail);
+    } catch (_) {
+      // Keep the body action if the recording could not be checked.
+    }
+  }
 }
 
 function wireCitationMarkers(container, sources) {
@@ -4889,16 +4973,62 @@ function wireCitationMarkers(container, sources) {
 function citationParts(source) {
   const plain = value => value.normalize("NFC").replace(/!?(?:\[([^\]]+)\])\([^)]*\)/g, "$1")
     .replace(/^[\s#>|*+-]+/gm, "").replace(/[*_`~|]/g, "").replace(/\s+/g, " ").trim();
-  const lines = (source.snippet || source.text || "").split(/\n|…/).map(line => line.trim()).filter(Boolean);
-  const content = lines.filter(line => !/^#{1,6}\s|^\[\d{1,2}:\d{2}(?::\d{2})?\]$/.test(line));
-  const pieces = (content.length ? content : lines).map(plain).filter(Boolean);
+  const lines = (source.citation_snippet || source.snippet || source.text || "").split(/\n|…/).map(line => line.trim()).filter(Boolean);
+  const pieces = lines.filter(line => !/^#{1,6}\s/.test(line))
+    .map(line => plain(line.replace(/^(?:\*\*[^*]+\*\*\s+)?\[\d{1,2}:\d{2}(?::\d{2})?\]\s*(?:\*\*[^*]+\*\*\s*[:：]?\s*)?/, "")
+      .replace(/^[:：]\s*/, ""))).filter(Boolean);
   return {plain, pieces: pieces.sort((a, b) => b.length - a.length)};
 }
 
-async function openCitationSource(source) {
+function citationStamp(source) {
+  const text = source.timestamp ?? source.section_hint?.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$/)?.[1];
+  return /^\d{1,2}:[0-5]\d(?::[0-5]\d)?$/.test(text || "") ? text : "";
+}
+
+function citationAudioStamp(source, detail) {
+  const stamp = citationStamp(source);
+  if (!stamp || !detail.has_audio || detail.meta?.kind !== "transcript" || isGoogleMeet(detail)) return "";
+  if (source.view_key && source.view_key !== "refined") return "";
+  const turns = transcriptTurns(detail.refined_text || "").filter(turn => turn.ts && parseTS(turn.ts) === parseTS(stamp));
+  if (turns.length !== 1) return "";
+  const {plain, pieces} = citationParts(source);
+  const text = plain(turns[0].paras.join(" "));
+  return pieces.some(part => part.length >= 6 && text.includes(part)) || !pieces.length ? stamp : "";
+}
+
+function playCitationAudio(seconds, detail) {
+  const player = document.getElementById("audioPlayer");
+  const stillActive = () => state.detail === detail && audioViewIsActive();
+  const feedback = () => {
+    if (stillActive()) toast("음성을 재생하지 못했습니다. 스크립트의 재생 버튼을 눌러 주세요.");
+  };
+  const seekAndPlay = () => {
+    if (!stillActive()) return;
+    if (!Number.isFinite(player.duration) || seconds >= player.duration) return feedback();
+    player.currentTime = seconds;
+    player.play().catch(feedback);
+  };
+  if (player.readyState >= HTMLMediaElement.HAVE_METADATA) {
+    seekAndPlay();
+  } else {
+    const loaded = () => {
+      player.removeEventListener("error", failed);
+      seekAndPlay();
+    };
+    const failed = () => {
+      player.removeEventListener("loadedmetadata", loaded);
+      feedback();
+    };
+    if (player.error) return feedback();
+    player.addEventListener("loadedmetadata", loaded, {once: true});
+    player.addEventListener("error", failed, {once: true});
+  }
+}
+
+async function openCitationSource(source, listen = false) {
   hideCitation();
   if (state.deletedItemIds.has(source.item_id)) return toast("삭제된 노트입니다.");
-  const opened = await switchNav("transcript", source.item_id, source.view_key || null);
+  const opened = await switchNav("transcript", source.item_id, source.view_key || (listen ? "refined" : null));
   if (!opened || state.currentId !== source.item_id) return;
   const {plain, pieces} = citationParts(source);
   const detail = state.detail;
@@ -4919,6 +5049,9 @@ async function openCitationSource(source) {
   if (!body) return;
   const blocks = [...body.querySelectorAll("p,li,pre,h1,h2,h3,h4,h5,h6,tr,blockquote")].filter(b => !b.querySelector("p,li,tr"));
   let target = null;
+  const stamp = state.activeView === "refined" ? citationAudioStamp(source, detail) : "";
+  const seconds = stamp ? parseTS(stamp) : null;
+  const turn = seconds !== null && body.querySelector(`.turn-block[data-sec="${seconds}"]`);
   if (!key || state.activeView === key) {
     for (const part of pieces) {
       const matches = blocks.filter(b => {
@@ -4926,23 +5059,16 @@ async function openCitationSource(source) {
         return content === part || (part.length >= 6 && content.includes(part)) ||
           (content.length >= 16 && part.includes(content));
       });
-      if (matches.length === 1) { target = matches[0]; break; }
+      const inTurn = turn && matches.find(block => turn.contains(block));
+      if (inTurn || matches.length === 1) { target = inTurn || matches[0]; break; }
     }
   }
-  const stamp = source.timestamp;
-  if (stamp && state.activeView === "refined" && /^\d{1,2}:\d{2}(?::\d{2})?$/.test(stamp)) {
-    const seconds = stamp.split(":").reduce((n, v) => n * 60 + Number(v), 0);
-    const turns = [...body.querySelectorAll(".turn-block[data-sec]")].filter(el => Number(el.dataset.sec) === seconds);
-    if (turns.length === 1 && (target ? turns[0].contains(target) : !pieces.length)) {
-      target ||= turns[0];
-      if (detail.has_audio) {
-        const player = document.getElementById("audioPlayer");
-        if (player.readyState >= 1) player.currentTime = seconds;
-        else state.pendingAudioSeek = seconds;
-      }
-    }
+  if (turn && (!target || !turn.contains(target))) target = turn;
+  if (listen) {
+    if (turn) playCitationAudio(seconds, detail);
+    else if (target) toast("재생할 수 있는 시각을 확인하지 못해 본문을 열었습니다.");
   }
-  if (!target) return toast(pieces.length || stamp ? "노트를 열었습니다. 현재 본문에서 같은 구절의 위치를 확인할 수 없습니다." : "노트를 열었습니다. 저장된 구절 위치가 없습니다.");
+  if (!target) return toast(pieces.length || citationStamp(source) ? "노트를 열었습니다. 현재 본문에서 같은 구절의 위치를 확인할 수 없습니다." : "노트를 열었습니다. 저장된 구절 위치가 없습니다.");
   body.querySelectorAll(".citation-target").forEach(el => el.classList.remove("citation-target"));
   target.classList.add("citation-target");
   target.tabIndex = -1;
@@ -4951,9 +5077,9 @@ async function openCitationSource(source) {
 }
 
 citationPreview.querySelector(".citation-heading button").onclick = () => hideCitation(true);
-document.getElementById("citationOpenSource").onclick = () => {
+document.getElementById("citationOpenSource").onclick = event => {
   const source = citationTargets.get(citationTrigger);
-  if (source) openCitationSource(source);
+  if (source) openCitationSource(source, event.currentTarget.dataset.play === "true");
 };
 document.addEventListener("pointerdown", event => {
   if (!citationPreview.hidden && !citationPreview.contains(event.target) && event.target !== citationTrigger) hideCitation();
@@ -4970,14 +5096,15 @@ window.addEventListener("resize", () => hideCitation());
 function chatCitations(citations, expanded, turnIndex) {
   const links = citations.map((citation, sourceIndex) => {
     if (!citation.item_id || state.deletedItemIds.has(citation.item_id)) return "";
-    const hint = citation.section_hint || "";
-    const stamp = citation.timestamp || hint.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$/)?.[1] || "";
-    const excerpt = (citation.snippet || citation.text || "").slice(0, 220);
-    const id = escapeHtml(citation.item_id);
-    const view = typeof citation.view_key === "string" ? citation.view_key : "";
+    const current = state.currentId === citation.item_id ? state.detail : null;
+    const stamp = current ? citationAudioStamp(citation, current) : citation.has_audio === true && citationStamp(citation);
+    const hint = stamp && citation.section_hint === `[${stamp}]` ? "" : (citation.section_hint || "");
+    const excerpt = (citation.citation_snippet || citation.snippet || citation.text || "").slice(0, 220);
+    const view = typeof citation.view_key === "string" ? citation.view_key : (stamp ? "refined" : "");
     const href = new URLSearchParams({id: citation.item_id});
     if (view) href.set("view", view);
-    return `<li${Number.isSafeInteger(citation.num) ? ` value="${citation.num}"` : ""}><a href="?${escapeHtml(href.toString())}" data-cite-turn="${turnIndex}" data-cite-source="${sourceIndex}" data-chat-note="${id}" data-chat-view="${escapeHtml(view)}" data-chat-stamp="${escapeHtml(stamp)}">${escapeHtml(citation.title || "노트 열기")}${hint ? ` · ${escapeHtml(hint)}` : ""}</a>${excerpt ? `<span class="chat-source-snippet">${escapeHtml(excerpt)}</span>` : ""}</li>`;
+    const action = stamp ? `${stamp} 듣기` : "본문 보기";
+    return `<li${Number.isSafeInteger(citation.num) ? ` value="${citation.num}"` : ""}><span class="chat-citation-title">${escapeHtml(citation.title || "근거 구절")}${hint ? ` · ${escapeHtml(hint)}` : ""}</span>${excerpt ? `<span class="chat-source-snippet">${escapeHtml(excerpt)}</span>` : ""}<a href="?${escapeHtml(href.toString())}" data-cite-turn="${turnIndex}" data-cite-source="${sourceIndex}" data-chat-note="${escapeHtml(citation.item_id)}" data-chat-play="${Boolean(stamp)}" aria-label="${escapeHtml(`${citation.title || "근거 구절"} ${action}`)}">${escapeHtml(action)}</a></li>`;
   }).filter(Boolean);
   if (!links.length) return "";
   const list = `<ol>${links.join("")}</ol>`;
@@ -5030,6 +5157,7 @@ function renderChatThread() {
 }
 
 function applyTutorSession(thread, {session, messages}) {
+  if (deletedChatSessions.has(session.id)) return;
   thread.session = session;
   state.chatThreads.set(session.id, thread);
   const existing = new Map(thread.turns.filter(turn => turn.requestId).map(turn => [turn.requestId, turn]));
@@ -5067,6 +5195,7 @@ async function runChatTurn(thread, turn) {
         const created = await reqJson("/api/tutor/sessions", {
           ...opts, body: JSON.stringify({kind: "search", scope: "all", client_session_id: thread.clientId}),
         });
+        if (deletedChatSessions.has(created.session.id)) return;
         thread.session = created.session;
         state.chatThreads.set(created.session.id, thread);
       }
@@ -5082,6 +5211,7 @@ async function runChatTurn(thread, turn) {
           ...opts, body: JSON.stringify({scope: target.scope, item_id: target.item_id, view_key: target.view_key,
             quote: thread.initialQuote, client_session_id: thread.clientId}),
         });
+        if (deletedChatSessions.has(created.session.id)) return;
         thread.session = created.session;
         state.chatThreads.set(created.session.id, thread);
       }
@@ -5176,7 +5306,10 @@ document.getElementById("chatMode").addEventListener("change", event => {
     activeChatThread().mode = event.target.value;
   }
 });
-document.getElementById("chatSearchCategory").addEventListener("change", event => { activeChatThread().category = event.target.value; });
+document.getElementById("chatSearchCategory").addEventListener("change", event => {
+  activeChatThread().category = event.target.value;
+  loadChatSearchStatus();
+});
 document.getElementById("chatMessages").addEventListener("click", event => {
   const thread = activeChatThread();
   const marker = event.target.closest(".chat-cite-ref");
@@ -5185,7 +5318,7 @@ document.getElementById("chatMessages").addEventListener("click", event => {
   if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     const source = thread?.turns[Number(link.dataset.citeTurn)]?.citations?.[Number(link.dataset.citeSource)];
-    if (source) openCitationSource(source);
+    if (source) openCitationSource(source, link.dataset.chatPlay === "true");
   }
   const retry = event.target.closest("[data-chat-retry]");
   if (retry && thread) runChatTurn(thread, thread.turns[Number(retry.dataset.chatRetry)]);
@@ -6449,9 +6582,14 @@ let glossaryScroll = 0;
 let showDeletedGlossary = false;
 
 function confirmSettingsDeletion(name) {
+  return confirmDeletion("항목 삭제", `“${name}” 항목을 삭제할까요?`);
+}
+
+function confirmDeletion(title, message) {
   const dialog = document.getElementById("settingsDeleteDialog");
   if (dialog.open) return Promise.resolve(false);
-  document.getElementById("settingsDeleteText").textContent = `“${name}” 항목을 삭제할까요?`;
+  document.getElementById("settingsDeleteTitle").textContent = title;
+  document.getElementById("settingsDeleteText").textContent = message;
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise(resolve => {
@@ -7018,6 +7156,32 @@ function renderGeneralSettings(card, profile, prefs, connData) {
   }
 }
 
+function searchStatusText(status) {
+  const {total_items: total, keyword_indexed_items: keywords, semantic_indexed_items: semantic} = status;
+  if (![total, keywords, semantic].every(Number.isSafeInteger)) throw new Error("검색 상태를 읽을 수 없습니다.");
+  if (!total) return "검색할 노트가 없습니다.";
+  const keywordStatus = keywords === total ? "키워드 검색 가능" : `키워드 색인 ${keywords}/${total}`;
+  if (!status.semantic_configured) return `${keywordStatus} · 의미 검색 미설정`;
+  const pending = status.semantic_pending_items > 0;
+  const retryStatus = (semantic || pending) && status.provider_retry_after ? " · 제공자 재시도 대기" : "";
+  if (semantic === total) return `${keywordStatus} · 의미 색인 완료${retryStatus}`;
+  const semanticStatus = semantic ? `의미 색인 ${semantic}/${total}` : pending ? "의미 색인 준비 중" : "의미 색인 없음";
+  return `${keywordStatus} · ${semanticStatus}${retryStatus}`;
+}
+
+async function loadChatSearchStatus() {
+  const target = document.getElementById("chatSearchStatus");
+  const request = ++chatSearchStatusRequest;
+  const category = activeChatThread()?.category || "";
+  target.textContent = "검색 상태 확인 중…";
+  try {
+    const status = await settingsJson(`/api/rag/status?${new URLSearchParams({category})}`);
+    if (request === chatSearchStatusRequest) target.textContent = searchStatusText(status);
+  } catch {
+    if (request === chatSearchStatusRequest) target.textContent = "검색 상태를 확인할 수 없습니다.";
+  }
+}
+
 async function refreshSearchStatus() {
   const target = document.getElementById("settingsSearchStatus");
   if (!target) return;
@@ -7026,7 +7190,7 @@ async function refreshSearchStatus() {
   try {
     const status = await settingsJson("/api/rag/status");
     if (request !== settingsLoad) return;
-    target.textContent = `색인 ${status.indexed_items} / ${status.total_items}개 노트 · ${status.total_chunks}개 구간`;
+    target.textContent = searchStatusText(status);
   } catch (error) {
     if (request !== settingsLoad) return;
     const message = document.createElement("p");

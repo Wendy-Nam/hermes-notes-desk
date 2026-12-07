@@ -628,6 +628,11 @@ class NotesHandler(BaseHTTPRequestHandler):
             session["note_available"] = not session["item_id"] or session["item_id"] in available
         return {"sessions": sessions}
 
+    def tutor_delete(self, session_id: str) -> dict:
+        store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
+        store.delete(self.tutor_owner(), session_id)
+        return {}
+
     def tutor_create(self, body: dict) -> dict:
         kind = body.get("kind") or "tutor"
         if kind not in ("tutor", "search"):
@@ -835,7 +840,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_settings_result("사전 불러오기", lambda: {"glossary": ne.load_glossary()})
 
         if path == "/api/rag/status":
-            return self.send_settings_result("검색 상태 확인", ne.rag_status)
+            return self.send_settings_result("검색 상태 확인", lambda: ne.rag_status(category=q.get("category", [""])[0]))
 
         if path == "/api/settings/preferences":
             return self.send_settings_result("작업공간 설정 불러오기", ne.get_workspace_preferences)
@@ -967,6 +972,9 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard_write():
             return
         path, _ = self.norm_path()
+        tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
+        if tutor_route and tutor_route[1] and not tutor_route[2]:
+            return self.tutor_result(lambda: self.tutor_delete(tutor_route[1]))
         meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)
         if meeting and not meeting[2]:
             return self.meeting_settings("delete", meeting[1])
