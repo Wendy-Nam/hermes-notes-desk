@@ -272,19 +272,6 @@ def _add_audio_availability(metadata: dict[str, Any], result: dict[str, Any]) ->
     result["has_audio"] = path is not None and path.is_file()
 
 
-def _hand_to_worker(*paths: Path) -> None:
-    """Give upload files to the state dir owner so the container user can read them.
-
-    The host service runs as root; files it creates are root-only 0600 and the
-    worker containers (uid 10000) cannot open them.
-    """
-    if not CONTAINER_NAME or os.geteuid() != 0:
-        return
-    owner = ne.STATE_DIR.stat()
-    for path in paths:
-        os.chown(path, owner.st_uid, owner.st_gid)
-
-
 def start_job(label: str, fn, *, preview_owner: str | None = None) -> str:
     jid = secrets.token_hex(6)
     with JOBS_LOCK:
@@ -449,7 +436,6 @@ class NotesHandler(BaseHTTPRequestHandler):
                         remaining -= len(block)
             finally:
                 self.connection.settimeout(original_timeout)
-            _hand_to_worker(staging, upload_path)
             worker_path = str(_container_path(upload_path))
 
             def process_video(publish):
@@ -1447,7 +1433,6 @@ class NotesHandler(BaseHTTPRequestHandler):
             with tempfile.NamedTemporaryFile(dir=up_dir, suffix=f"_{safe_fn}", delete=False) as upload:
                 upload.write(raw_bytes)
                 saved_path = Path(upload.name)
-            _hand_to_worker(up_dir, saved_path)
             payload = {
                 "title": str(body.get("title") or Path(fname).stem),
                 "series": str(body.get("series") or ""),
