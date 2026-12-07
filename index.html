@@ -227,7 +227,14 @@
   .settings-group-card h4 { margin: 0 0 10px; font-size: var(--text-base); color: var(--ink-strong); }
   .settings-toggle-row { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; font-size: var(--text-sm); }
   .settings-toggle-row input { width: auto; margin-top: 3px; accent-color: var(--accent); }
+  .settings-defaults-box {
+    padding: 16px 18px; border: 1px solid var(--rule); border-radius: 12px; background: var(--canvas);
+  }
   .template-defaults-grid { display: grid; gap: 12px; margin-top: 10px; }
+  .settings-defaults-box .template-defaults-grid {
+    gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule);
+  }
+  .settings-defaults-box .connection-actions { margin-top: 14px; }
   .template-defaults-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 4px; }
   .template-defaults-checks label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); cursor: pointer; }
   .template-defaults-checks input { width: auto; accent-color: var(--accent); }
@@ -1123,10 +1130,17 @@
     padding: 10px 18px; border-bottom: 1px solid var(--rule); background: var(--surface);
     color: var(--muted); font-size: var(--text-sm);
   }
-  .generation-notice[hidden] { display: none; }
+  .generation-notice[hidden], .generation-notice [hidden] { display: none; }
   .generation-notice[data-state="failed"] { background: #fff9f5; color: #8d321d; }
-  .generation-notice-copy { min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; }
+  .generation-notice-copy { min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; }
+  .generation-dot {
+    flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent); animation: genPulse 1.4s ease-in-out infinite;
+  }
+  .generation-notice[data-state="failed"] .generation-dot { background: #b43c20; animation: none; }
+  @keyframes genPulse { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.1); } }
   .generation-notice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .generation-notice-actions:not(:has(button:not([hidden]))) { display: none; }
   .generation-notice-actions .btn { min-height: 32px; }
   .generation-preview { grid-column: 1 / -1; min-width: 0; margin: 0; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); }
   .generation-preview summary { padding: 8px 10px; color: var(--ink-strong); font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -2608,18 +2622,28 @@ function renderGenerationNotice() {
   const failed = entry.status === "failed";
   const label = viewLabel(entry.view_key);
   notice.dataset.state = failed ? "failed" : "running";
-  document.getElementById("generationNoticeCopy").setAttribute("role", failed ? "alert" : "status");
+  const copy = document.getElementById("generationNoticeCopy");
+  copy.setAttribute("role", failed ? "alert" : "status");
   const summaryExists = Boolean(state.detail?.views?.brief && entry.view_key !== "brief");
+  const showExisting = summaryExists && state.activeView !== "brief";
   const summaryIsProvider = state.detail?.meta?.source_type === "google_meet";
   const preview = typeof entry.preview_text === "string" ? entry.preview_text.slice(0, 2000) : "";
-  document.getElementById("generationNoticeCopy").textContent = failed
-    ? `${label} 생성에 실패했습니다. ${entry.error || "다시 시도해 주세요."}`
+  const retrying = pendingViewChanges.has(viewChangeKey(entry.item_id, entry.view_key));
+  const dot = document.createElement("span");
+  dot.className = "generation-dot";
+  dot.setAttribute("aria-hidden", "true");
+  const msg = document.createElement("span");
+  msg.textContent = failed
+    ? `${label} 생성 실패 · ${entry.error || "다시 시도해 주세요."}`
     : entry.status === "starting"
-      ? `${label} 생성 요청을 보내고 있습니다.`
-      : `${label} 생성 중입니다. 현재 노트 내용은 기존 탭이며, 새 결과는 완료된 뒤 추가됩니다.${summaryIsProvider && summaryExists ? " Google Meet 제공 요약을 먼저 볼 수 있습니다." : ""}`;
-  document.getElementById("generationRetry").hidden = !failed;
+      ? `${label} 생성 요청 중…`
+      : `${label} 생성 중… 완료되면 새 탭으로 열립니다.${summaryIsProvider && showExisting ? " Google Meet 기본 요약을 먼저 볼 수 있습니다." : ""}`;
+  copy.replaceChildren(dot, msg);
+  const retryBtn = document.getElementById("generationRetry");
+  retryBtn.hidden = !failed;
+  retryBtn.disabled = !failed || retrying;
   document.getElementById("generationDismiss").hidden = !failed;
-  document.getElementById("generationExistingSummary").hidden = !summaryExists;
+  document.getElementById("generationExistingSummary").hidden = !showExisting;
   const previewPanel = document.getElementById("generationPreview");
   previewPanel.hidden = !preview;
   document.getElementById("generationPreviewHeading").textContent = failed ? "저장되지 않은 초안 · 생성 실패" : "작성 중인 초안 · 저장 전";
@@ -6039,6 +6063,20 @@ function settingsMessage(message, error = false, status = document.getElementByI
   status.textContent = message;
 }
 
+function setButtonBusy(button, busyText) {
+  if (!button) return () => {};
+  if (button.dataset.idleLabel === undefined) button.dataset.idleLabel = button.textContent;
+  button.textContent = busyText;
+  button.setAttribute("aria-busy", "true");
+  return () => {
+    if (button.dataset.idleLabel !== undefined) {
+      button.textContent = button.dataset.idleLabel;
+      delete button.dataset.idleLabel;
+    }
+    button.removeAttribute("aria-busy");
+  };
+}
+
 async function showSettingsSection(section) {
   const targetSection = resolveSettingsTarget(section);
   const request = ++settingsLoad;
@@ -6175,9 +6213,11 @@ function renderMcpSettings(card, connections) {
     const button = findAction(entry.id, "tools");
     const result = button.closest("[data-mcp-id]").querySelector(".mcp-tools");
     const probe = discoveries.get(entry.id);
-    button.disabled = saving || !entry.enabled || Boolean(probe?.controller);
-    result.hidden = !probe;
-    settingsMessage(probe?.message || "", Boolean(probe?.error), result.querySelector("p"));
+    const loading = Boolean(probe?.controller);
+    button.disabled = saving || !entry.enabled || loading;
+    button.textContent = loading ? "확인 중…" : "도구 확인";
+    result.hidden = !probe || loading;
+    settingsMessage(loading ? "" : (probe?.message || ""), Boolean(probe?.error), result.querySelector("p"));
     result.querySelector("ul").replaceChildren(...(probe?.tools || []).map(tool => {
       const item = document.createElement("li");
       const name = document.createElement("strong");
@@ -6237,10 +6277,12 @@ function renderMcpSettings(card, connections) {
   async function mutate(path, method, payload, message, {entry, action, editor = false} = {}) {
     if (saving) return;
     const feedback = editor ? editorStatus : status;
+    const busyBtn = editor ? form.querySelector('button[type="submit"]') : (entry && action ? findAction(entry.id, action) : null);
+    const restoreBusy = setButtonBusy(busyBtn, action === "delete" ? "삭제 중…" : "저장 중…");
     saving = true;
     for (const control of [add, ...form.elements, ...list.querySelectorAll("button")]) control.disabled = true;
     if (entry) clearDiscovery(entry.id);
-    settingsMessage("저장 중…", false, feedback);
+    settingsMessage("", false, feedback);
     try {
       const result = await settingsJson(path, {method, ...(payload ? {
         headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
@@ -6253,6 +6295,7 @@ function renderMcpSettings(card, connections) {
       if (current()) settingsMessage(error.message, true, feedback);
     } finally {
       saving = false;
+      restoreBusy();
       if (current()) {
         for (const control of form.elements) control.disabled = false;
         token.disabled = clear.checked;
@@ -6506,6 +6549,7 @@ async function bindPlaudSettings(panel, sortCards) {
     }
     for (const control of form.elements) control.disabled = busy || !state.configured;
     sync.disabled = busy || !state.configured || last?.status === "running";
+    if (sync.dataset.idleLabel === undefined) sync.textContent = last?.status === "running" ? "동기화 중…" : "지금 동기화";
     sortCards();
   }
   try {
@@ -6522,7 +6566,10 @@ async function bindPlaudSettings(panel, sortCards) {
     const trigger = document.activeElement;
     const payload = {scheduler: "notes_desk", enabled: form.elements.enabled.checked,
       interval_minutes: Number(form.elements.interval_minutes.value)};
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const restoreSubmit = setButtonBusy(submitBtn, "저장 중…");
     paint(true);
+    settingsMessage("", false, feedback);
     let saved = false;
     try {
       state = await settingsJson(url, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
@@ -6530,6 +6577,7 @@ async function bindPlaudSettings(panel, sortCards) {
       settingsMessage("수집 설정을 저장했습니다.", false, feedback);
     } catch (error) { settingsMessage(error.message, true, feedback); }
     finally {
+      restoreSubmit();
       if (row.isConnected) {
         paint(false, saved);
         if (document.activeElement === document.body && row.contains(trigger)) trigger.focus({preventScroll: true});
@@ -6537,10 +6585,11 @@ async function bindPlaudSettings(panel, sortCards) {
     }
   };
   sync.onclick = async () => {
+    const restoreSync = setButtonBusy(sync, "동기화 중…");
     paint(true);
+    settingsMessage("", false, feedback);
     try {
       const job = await settingsJson(url + "/sync", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
-      settingsMessage("새 녹음을 확인하는 중입니다. 설정을 닫아도 수집은 계속됩니다.", false, feedback);
       while (row.isConnected && document.getElementById("settingsModal").open) {
         const {job: task} = await settingsJson(`/api/jobs/${encodeURIComponent(job.job_id)}`);
         if (task.status === "error" || task.result?.ok === false) throw new Error(task.error || task.result?.error || "PLAUD 수집 실패");
@@ -6554,6 +6603,7 @@ async function bindPlaudSettings(panel, sortCards) {
       if (document.getElementById("itemList")) loadItems({quiet: true});
     } catch (error) { if (row.isConnected) settingsMessage(error.message, true, feedback); }
     finally {
+      restoreSync();
       if (row.isConnected) {
         try { state = await settingsJson(url); } catch (error) { settingsMessage(error.message, true, feedback); }
         paint();
@@ -6677,14 +6727,14 @@ function renderMeetingSettings(card, data, connData = null) {
       row.dataset.connectionState = entry.enabled ? "enabled" : entry.has_token ? "connected" : "disconnected";
       toggle.title = canEnable || entry.enabled ? "자동 동기화 설정" : `${meetingProviders[provider].name} 연결을 먼저 설정하세요.`;
       sync.disabled = busy || isSyncing || !entry.enabled || !canEnable;
-      sync.textContent = isSyncing ? "동기화 중" : "지금 동기화";
+      if (sync.dataset.idleLabel === undefined) sync.textContent = isSyncing ? "동기화 중…" : "지금 동기화";
       remove.hidden = !entry.has_token;
       row.querySelector("[data-meeting-auth-state]").textContent = entry.has_token
         ? token ? "설정됨 · 비워 두면 현재 토큰을 유지합니다." : "Readray 계정이 연결되어 있습니다."
         : token ? "미설정" : "Readray 계정에 로그인해 접근을 승인해 주세요.";
       if (authorize) {
         authorize.disabled = busy;
-        authorize.textContent = entry.has_token ? "Readray 계정 다시 연결" : "Readray 계정 연결";
+        if (authorize.dataset.idleLabel === undefined) authorize.textContent = entry.has_token ? "Readray 계정 다시 연결" : "Readray 계정 연결";
       }
       for (const control of controls.elements) control.disabled = busy;
       if (token) {
@@ -6708,9 +6758,11 @@ function renderMeetingSettings(card, data, connData = null) {
     async function save(payload, message, method = "PUT") {
       if (pending.has(provider)) return;
       const trigger = document.activeElement;
+      const busyBtn = trigger && row.contains(trigger) && trigger.tagName === "BUTTON" ? trigger : controls.querySelector('button[type="submit"]');
+      const restoreBusy = setButtonBusy(busyBtn, method === "DELETE" ? "삭제 중…" : "저장 중…");
       pending.add(provider);
       paint();
-      settingsMessage("저장 중…", false, feedback);
+      settingsMessage("", false, feedback);
       try {
         const result = await settingsJson(path, {method, ...(payload ? {
           headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
@@ -6724,6 +6776,7 @@ function renderMeetingSettings(card, data, connData = null) {
         if (current()) settingsMessage(error.message, true, feedback);
       } finally {
         pending.delete(provider);
+        restoreBusy();
         if (current()) {
           paint();
           if (row.contains(trigger) && document.activeElement === document.body) {
@@ -6736,9 +6789,10 @@ function renderMeetingSettings(card, data, connData = null) {
     async function runSync() {
       if (!getEntry().enabled || running.has(provider) || pending.has(provider)) return;
       const controller = new AbortController();
+      const restoreSync = setButtonBusy(sync, "동기화 중…");
       running.set(provider, controller);
       paint();
-      settingsMessage("새 회의를 가져오는 중…", false, feedback);
+      settingsMessage("", false, feedback);
       try {
         const {job_id: jobId} = await settingsJson(`${path}/sync`, {method: "POST",
           headers: {"Content-Type": "application/json"}, body: "{}"});
@@ -6765,6 +6819,7 @@ function renderMeetingSettings(card, data, connData = null) {
         }
       } finally {
         if (running.get(provider) === controller) running.delete(provider);
+        restoreSync();
         if (current()) paint();
       }
     }
@@ -6793,9 +6848,10 @@ function renderMeetingSettings(card, data, connData = null) {
     };
     controls.addEventListener("invalid", () => { editor.open = true; }, true);
     if (authorize) authorize.onclick = async () => {
+      const restoreAuth = setButtonBusy(authorize, "준비 중…");
       pending.add(provider);
       paint();
-      settingsMessage("Readray 계정 연결 화면을 준비하는 중…", false, feedback);
+      settingsMessage("", false, feedback);
       try {
         const result = await settingsJson(`${path}/authorize`, {method: "POST",
           headers: {"Content-Type": "application/json"}, body: "{}"});
@@ -6808,6 +6864,7 @@ function renderMeetingSettings(card, data, connData = null) {
         if (current()) settingsMessage(error.message, true, feedback);
       } finally {
         pending.delete(provider);
+        restoreAuth();
         if (current()) paint();
       }
     };
@@ -6850,8 +6907,11 @@ function renderMeetingSettings(card, data, connData = null) {
         settingsMessage("변경 사항이 없습니다.", false, gmeetStatus);
         return;
       }
+      const submitBtn = gmeetForm.querySelector('button[type="submit"]');
+      const restoreSubmit = setButtonBusy(submitBtn, "저장 중…");
       gmeetForm.dataset.saving = "true";
-      settingsMessage("저장 중…", false, gmeetStatus);
+      if (submitBtn) submitBtn.disabled = true;
+      settingsMessage("", false, gmeetStatus);
       try {
         const saved = await settingsJson("/api/settings/connections", {
           method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({values, clear}),
@@ -6869,6 +6929,8 @@ function renderMeetingSettings(card, data, connData = null) {
         if (current()) settingsMessage(error.message, true, gmeetStatus);
       } finally {
         delete gmeetForm.dataset.saving;
+        restoreSubmit();
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
@@ -7112,6 +7174,7 @@ function bindConnectionModels(form, button) {
   let pending = null;
   let models = [];
   let modelIds = new Set();
+  let restoreBusy = () => {};
 
   function renderChoices({select, input, showAll}, query = "") {
     const matches = [];
@@ -7144,7 +7207,7 @@ function bindConnectionModels(form, button) {
       select.disabled = true;
       showAll.hidden = true;
     }
-    button.removeAttribute("aria-busy");
+    restoreBusy();
     settingsMessage("", false, status);
   }
   for (const control of [controls.address, controls.key, controls.clearKey]) {
@@ -7178,8 +7241,8 @@ function bindConnectionModels(form, button) {
     const version = settingsLoad;
     const timer = setTimeout(() => controller.abort(), 35000);
     pending = controller;
-    button.setAttribute("aria-busy", "true");
-    settingsMessage("모델 목록을 불러오는 중…", false, status);
+    restoreBusy = setButtonBusy(button, "불러오는 중…");
+    settingsMessage("", false, status);
     const isCurrent = () => pending === controller && version === settingsLoad && form.isConnected
       && document.getElementById("settingsModal").open;
     try {
@@ -7207,7 +7270,7 @@ function bindConnectionModels(form, button) {
       clearTimeout(timer);
       if (pending === controller) {
         pending = null;
-        button.removeAttribute("aria-busy");
+        restoreBusy();
       }
     }
   });
@@ -7219,10 +7282,11 @@ function bindConnectionTest(form, button) {
   const {group, address} = controls;
   const status = group.querySelector(`#connectionTestStatus-${provider}`);
   let pending = null;
+  let restoreTest = () => {};
   function invalidate() {
     pending?.abort();
     pending = null;
-    button.removeAttribute("aria-busy");
+    restoreTest();
     settingsMessage("", false, status);
   }
   group.addEventListener("input", invalidate);
@@ -7250,8 +7314,8 @@ function bindConnectionTest(form, button) {
     const version = settingsLoad;
     const timer = setTimeout(() => controller.abort(), provider === "hermes" ? 100000 : 70000);
     pending = controller;
-    button.setAttribute("aria-busy", "true");
-    settingsMessage("답변을 받는 중…", false, status);
+    restoreTest = setButtonBusy(button, "테스트 중…");
+    settingsMessage("", false, status);
     const isCurrent = () => pending === controller && version === settingsLoad && form.isConnected
       && document.getElementById("settingsModal").open;
     try {
@@ -7273,7 +7337,7 @@ function bindConnectionTest(form, button) {
       clearTimeout(timer);
       if (pending === controller) {
         pending = null;
-        button.removeAttribute("aria-busy");
+        restoreTest();
       }
     }
   });
@@ -7443,8 +7507,10 @@ function renderTutorPersona(container, data, profile, onSaved) {
   const form = container.querySelector("form");
   const status = form.querySelector("[data-persona-status]");
   const save = async updates => {
+    const busyBtn = updates.reset ? form.querySelector("[data-persona-reset]") : form.querySelector('button[type="submit"]');
+    const restoreBusy = setButtonBusy(busyBtn, updates.reset ? "복원 중…" : "저장 중…");
     for (const input of form.elements) input.disabled = true;
-    settingsMessage("저장 중…", false, status);
+    settingsMessage("", false, status);
     try {
       const saved = await settingsJson("/api/settings/tutor/persona", {
         method: "PUT", headers: {"Content-Type": "application/json"},
@@ -7458,6 +7524,7 @@ function renderTutorPersona(container, data, profile, onSaved) {
     } catch (error) {
       settingsMessage(error.message, true, status);
     } finally {
+      restoreBusy();
       for (const input of form.elements) input.disabled = false;
     }
   };
@@ -7518,8 +7585,9 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
     const revision = ++jevRevision;
     const key = form.elements.JEV_API_KEY.value.trim();
     const clear = jevPanel.querySelector("[data-connection-clear]")?.checked ? ["JEV_API_KEY"] : [];
+    const restoreJev = setButtonBusy(jevButton, "테스트 중…");
     jevButton.disabled = true;
-    settingsMessage("JEV 응답 확인 중…", false, jevStatus);
+    settingsMessage("", false, jevStatus);
     try {
       await settingsJson("/api/settings/connections/test", {
         method: "POST", headers: {"Content-Type": "application/json"},
@@ -7529,6 +7597,7 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
     } catch (error) {
       if (revision === jevRevision) settingsMessage(error.message, true, jevStatus);
     } finally {
+      restoreJev();
       if (revision === jevRevision) jevButton.disabled = false;
     }
   };
@@ -7580,9 +7649,10 @@ async function saveConnectionSettings(form, data, syncAiTabs = () => {}) {
     return;
   }
   const controls = [...form.elements].map(control => [control, control.disabled]);
+  const restoreSubmit = setButtonBusy(form.querySelector('button[type="submit"]'), "저장 중…");
   form.dataset.saving = "true";
   controls.forEach(([control]) => { control.disabled = true; });
-  settingsMessage("저장 중…", false, status);
+  settingsMessage("", false, status);
   try {
     const saved = await settingsJson("/api/settings/connections", {
       method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({values, clear}),
@@ -7597,6 +7667,7 @@ async function saveConnectionSettings(form, data, syncAiTabs = () => {}) {
     if (revision === settingsLoad && form.isConnected) settingsMessage(error.message, true, status);
   } finally {
     delete form.dataset.saving;
+    restoreSubmit();
     controls.forEach(([control, disabled]) => { control.disabled = disabled; });
   }
 }
@@ -7871,7 +7942,11 @@ async function saveGlossaryEntry(source, action, changes, key) {
   const request = settingsLoad;
   const isEditor = source instanceof HTMLFormElement;
   const controls = (isEditor ? [...source.elements] : [source]).map(control => [control, control.disabled]);
-  const progress = {delete: "삭제 중…", restore: "복원 중…", purge: "영구 삭제 중…", purge_deleted: "삭제됨 비우는 중…"};
+  const progress = {delete: "삭제 중…", restore: "복원 중…", purge: "영구 삭제 중…", purge_deleted: "비우는 중…"};
+  const busyBtn = isEditor
+    ? (action === "save" ? source.querySelector('[type="submit"]') : source.querySelector(`[data-entry-action="${action}"]`))
+    : source;
+  const restoreBusy = setButtonBusy(busyBtn, progress[action] || "저장 중…");
   const done = {
     delete: "항목을 삭제했습니다.",
     restore: "항목을 복원했습니다.",
@@ -7880,7 +7955,7 @@ async function saveGlossaryEntry(source, action, changes, key) {
     purge_deleted: "삭제된 항목을 모두 비웠습니다.",
   };
   controls.forEach(([control]) => { control.disabled = true; });
-  settingsMessage(progress[action] || "저장 중…");
+  settingsMessage("");
   try {
     const data = await settingsJson(`/api/glossary/sections/${section}`, {
       method: "PUT", headers: {"Content-Type": "application/json"},
@@ -7916,6 +7991,7 @@ async function saveGlossaryEntry(source, action, changes, key) {
   } catch (error) {
     if (request === settingsLoad && (source.isConnected || !isEditor && selectedGlossaryKey === null)) settingsMessage(error.message, true);
   } finally {
+    restoreBusy();
     controls.forEach(([control, disabled]) => { control.disabled = disabled; });
   }
 }
@@ -8142,8 +8218,9 @@ function renderVaultFolders(container, data) {
     event.preventDefault();
     const paths = Object.fromEntries(new FormData(form));
     const status = form.querySelector("[data-vault-status]");
+    const restoreBusy = setButtonBusy(form.querySelector('button[type="submit"]'), "저장 중…");
     for (const input of form.elements) input.disabled = true;
-    settingsMessage("저장 중…", false, status);
+    settingsMessage("", false, status);
     try {
       const saved = await settingsJson("/api/settings/obsidian", {
         method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(paths),
@@ -8155,6 +8232,7 @@ function renderVaultFolders(container, data) {
     } catch (error) {
       settingsMessage(error.message, true, status);
     } finally {
+      restoreBusy();
       for (const input of form.elements) input.disabled = false;
     }
   };
@@ -8166,23 +8244,25 @@ function renderGeneralSettings(card, prefs) {
 
     <section class="settings-group-card" aria-labelledby="genDefaultsHeading">
       <div class="settings-card-head"><h4 id="genDefaultsHeading">자동 생성 기본값</h4></div>
-      <label class="settings-toggle-row">
-        <input type="checkbox" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
-        <span><strong>새 녹음에 추천 템플릿 추가</strong><br/><span class="settings-note">녹음 분류에 맞는 보조 탭 하나를 자동으로 만듭니다.</span></span>
-      </label>
-      <div class="template-defaults-grid">
-        <div>
-          <strong style="font-size:var(--text-sm);">YouTube 기본 템플릿</strong>
-          <div class="template-defaults-checks">${templateDefaultChoices("default_youtube_templates", prefs.default_youtube_templates)}</div>
+      <div class="settings-defaults-box">
+        <label class="settings-toggle-row">
+          <input type="checkbox" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
+          <span><strong>새 녹음에 추천 템플릿 추가</strong><br/><span class="settings-note">녹음 분류에 맞는 보조 탭 하나를 자동으로 만듭니다.</span></span>
+        </label>
+        <div class="template-defaults-grid">
+          <div>
+            <strong style="font-size:var(--text-sm);">YouTube 기본 템플릿</strong>
+            <div class="template-defaults-checks">${templateDefaultChoices("default_youtube_templates", prefs.default_youtube_templates)}</div>
+          </div>
+          <div>
+            <strong style="font-size:var(--text-sm);">문서·웹 기본 템플릿</strong>
+            <div class="template-defaults-checks">${templateDefaultChoices("default_study_templates", prefs.default_study_templates)}</div>
+          </div>
         </div>
-        <div>
-          <strong style="font-size:var(--text-sm);">문서·웹 기본 템플릿</strong>
-          <div class="template-defaults-checks">${templateDefaultChoices("default_study_templates", prefs.default_study_templates)}</div>
+        <div class="connection-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="saveWorkspaceDefaultsBtn">기본값 저장</button>
+          <span class="settings-status" id="workspacePreferenceStatus" role="status" aria-live="polite"></span>
         </div>
-      </div>
-      <div class="connection-actions" style="margin-top:12px;">
-        <button type="button" class="btn btn-primary btn-sm" id="saveWorkspaceDefaultsBtn">기본값 저장</button>
-        <span class="settings-status" id="workspacePreferenceStatus" role="status" aria-live="polite"></span>
       </div>
     </section>
 
@@ -8196,7 +8276,7 @@ function renderGeneralSettings(card, prefs) {
             <p class="settings-status" role="status" aria-live="polite"></p>
           </div>
           <div class="settings-task-actions">
-            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
+            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex, '작업 중…')">검색 데이터 갱신</button>
           </div>
         </div>
         <div class="settings-task" id="obsidianVaultTask">
@@ -8210,7 +8290,7 @@ function renderGeneralSettings(card, prefs) {
           </div>
           <div class="settings-task-actions">
             <button type="button" class="btn btn-sm" id="obsidianVaultToggle" aria-expanded="false" hidden>폴더 설정</button>
-            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
+            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex, '동기화 중…')" aria-label="Obsidian 볼트 동기화">동기화</button>
           </div>
           <div id="obsidianVaultFolders" class="settings-task-expand" hidden role="status" aria-live="polite"></div>
         </div>
@@ -8221,7 +8301,7 @@ function renderGeneralSettings(card, prefs) {
             <p class="settings-status" role="status" aria-live="polite"></p>
           </div>
           <div class="settings-task-actions">
-            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
+            <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn, '학습 중…')" aria-label="누적 노트에서 자동 학습">학습 시작</button>
           </div>
         </div>
       </div>
@@ -8237,8 +8317,9 @@ function renderGeneralSettings(card, prefs) {
       settingsMessage("기본 템플릿은 각 4개 이하로 선택하세요.", true, defaultsStatus);
       return;
     }
+    const restoreBusy = setButtonBusy(defaultsBtn, "저장 중…");
     defaultsBtn.disabled = true;
-    settingsMessage("저장 중…", false, defaultsStatus);
+    settingsMessage("", false, defaultsStatus);
     try {
       await settingsJson("/api/settings/preferences", {
         method: "POST",
@@ -8253,6 +8334,7 @@ function renderGeneralSettings(card, prefs) {
     } catch (error) {
       settingsMessage(error.message, true, defaultsStatus);
     } finally {
+      restoreBusy();
       defaultsBtn.disabled = false;
     }
   };
@@ -8308,11 +8390,12 @@ async function refreshSearchStatus() {
   }
 }
 
-async function runSettingsTask(button, task) {
+async function runSettingsTask(button, task, busyLabel = "작업 중…") {
   const request = settingsLoad;
   const status = button.closest(".settings-task").querySelector(".settings-status");
+  const restoreBusy = setButtonBusy(button, busyLabel);
   button.disabled = true;
-  settingsMessage("작업 중…", false, status);
+  settingsMessage("", false, status);
   try {
     const message = await task();
     if (request !== settingsLoad) return;
@@ -8321,6 +8404,7 @@ async function runSettingsTask(button, task) {
   } catch (error) {
     if (request === settingsLoad) settingsMessage(error.message, true, status);
   } finally {
+    restoreBusy();
     button.disabled = false;
   }
 }
@@ -8372,8 +8456,9 @@ async function saveCustomTemplate() {
   if (!prompt) return settingsMessage("작성 지시나 섹션을 입력하세요.", true);
   const request = settingsLoad;
   const button = form.querySelector('[type="submit"]');
+  const restoreBusy = setButtonBusy(button, "저장 중…");
   button.disabled = true;
-  settingsMessage("저장 중…");
+  settingsMessage("");
   try {
     const {template} = await settingsJson("/api/templates", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -8387,6 +8472,7 @@ async function saveCustomTemplate() {
   } catch (error) {
     if (request === settingsLoad && form.isConnected) settingsMessage(error.message, true);
   } finally {
+    restoreBusy();
     button.disabled = false;
   }
 }
@@ -8395,8 +8481,9 @@ async function deleteCustomTpl(key, button) {
   const template = state.templates.custom[key];
   if (!template || !await confirmSettingsDeletion(template.name) || !button.isConnected) return;
   const request = settingsLoad;
+  const restoreBusy = setButtonBusy(button, "삭제 중…");
   button.disabled = true;
-  settingsMessage("삭제 중…");
+  settingsMessage("");
   try {
     await settingsJson(`/api/templates/${encodeURIComponent(key)}`, { method: "DELETE" });
     delete state.templates.custom[key];
@@ -8407,6 +8494,7 @@ async function deleteCustomTpl(key, button) {
   } catch (error) {
     if (request === settingsLoad && button.isConnected) settingsMessage(error.message, true);
   } finally {
+    restoreBusy();
     button.disabled = false;
   }
 }

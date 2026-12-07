@@ -415,10 +415,13 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(engine._heuristic_source_scale("a" * 200, {"duration": "65:00"}), "very_long")
 
         short_note, short_tokens, short_scale = engine._length_guidance("detailed", "짧은 메모입니다.", {"duration": "01:30"})
+        mid_short_note, mid_short_tokens, mid_short_scale = engine._length_guidance("detailed", "가" * 900, {"duration": "03:00"})
         long_note, long_tokens, long_scale = engine._length_guidance("detailed", "긴 본문 " * 5000, {"duration": "55:00"})
-        self.assertEqual((short_scale, long_scale), ("short", "very_long"))
+        self.assertEqual((short_scale, mid_short_scale, long_scale), ("short", "short", "very_long"))
+        self.assertEqual((short_tokens, mid_short_tokens), (1200, 2000))
         self.assertLess(short_tokens, long_tokens)
-        self.assertIn("500~1,200자", short_note)
+        self.assertIn("150~400자", short_note)
+        self.assertIn("350~800자", mid_short_note)
         self.assertIn("5,000~9,000자", long_note)
 
         engine.save_meta("scale_item", {"kind": "study", "title": "RAG 특강", "recorded_at": "2026-12-07 10:00 KST", "duration": "03:00"})
@@ -427,10 +430,27 @@ class PlaudCoreViewsTest(unittest.TestCase):
         with patch.object(engine, "llm_chat", return_value=("## 영상 요약\n\n짧은 핵심 요약", "role-chat")) as llm:
             res = engine.generate_view("scale_item", "video_summary", visual="none", custom_instruction="실습 명령어 위주로 강조")
         self.assertEqual(res["ok"], True)
-        self.assertEqual(llm.call_args.kwargs["max_tokens"], 3200)
+        self.assertEqual(llm.call_args.kwargs["max_tokens"], 1200)
+        self.assertEqual(llm.call_args.kwargs["tier"], "fast")
         user_msg = llm.call_args.args[0][1]["content"]
         self.assertIn("[원문 분량 비례 가이드]", user_msg)
         self.assertIn("실습 명령어 위주로 강조", user_msg)
+
+        engine.save_meta("short_sales_item", {"kind": "transcript", "title": "짧은 확인 통화", "recorded_at": "2026-12-07 10:05 KST", "duration": "01:00"})
+        engine.item_dir("short_sales_item").joinpath("raw.txt").write_text("고객과 내일 오후 2시 데모 일정만 간단히 확정함.", encoding="utf-8")
+        engine.index_item("short_sales_item")
+        with patch.object(engine, "llm_chat", return_value=("## 상담 결과\n\n- 내일 오후 2시 데모 확정", "role-chat")) as llm:
+            res_sales = engine.generate_view("short_sales_item", "sales", visual="auto")
+        self.assertEqual(res_sales["ok"], True)
+        self.assertEqual(llm.call_args.kwargs["tier"], "fast")
+        self.assertEqual(llm.call_args.kwargs["max_tokens"], 1200)
+        self.assertNotIn("[[VISUAL:", llm.call_args.args[0][0]["content"])
+
+        clamped_note, clamped_tokens, clamped_scale = engine._length_guidance(
+            "sales", "짧은 요약 400자 미만.", {"duration": "40:00"}
+        )
+        self.assertEqual((clamped_scale, clamped_tokens), ("short", 1200))
+        self.assertIn("원문 분량 약", clamped_note)
 
         self.assertEqual(engine.recommend_study_template("Abstract\nMethodology\nBaseline ablation results", source_type="pdf"), "paper_report")
         self.assertEqual(engine.recommend_study_template("Redis vs Kafka 트레이드오프 비교", title="Redis vs Kafka", source_type="web"), "comparison")

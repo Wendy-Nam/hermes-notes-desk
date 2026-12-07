@@ -3230,27 +3230,38 @@ def _heuristic_source_scale(source_text: str, meta: dict[str, Any] | None = None
 
 
 def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] | None = None) -> tuple[str, int, str]:
-    heuristic = _heuristic_source_scale(source_text, meta)
-    scale = choose_note_scale(template_key, heuristic, source_text, meta)
+    chars = len(source_text.strip())
+    if chars < 800:
+        scale = "short"
+    else:
+        heuristic = _heuristic_source_scale(source_text, meta)
+        scale = choose_note_scale(template_key, heuristic, source_text, meta)
+        if chars < 2200 and scale in ("long", "very_long"):
+            scale = "medium"
+    prefix = f"원문 분량 약 {chars:,}자. "
     if template_key in _BRIEF_SCALE_TEMPLATES:
         brief_map = {
-            "short": ("짧은 원문이다. 핵심 주장과 결론만 150~350자(1문단)로 압축하고 불필요한 배경·반복을 생략하라.", 2200),
-            "medium": ("중간 분량 원문이다. 첫 문단에 주제·결론·이유, 둘째 문단에 대표 사례와 조건·한계를 담아 350~650자로 작성하라.", 3000),
-            "long": ("분량이 긴 원문이다. 핵심 논지, 주요 근거 수치, 적용 조건과 한계를 균형 있게 추려 500~850자로 정리하라.", 3500),
-            "very_long": ("장편 원문이다. 전체 흐름에서 빠지는 주제가 없도록 핵심 결정·근거·제약을 650~1,000자로 압축 정리하라.", 4000),
+            "short": ("짧은 원문이다. 핵심 주장과 결론만 150~350자(1문단)로 압축하고 불필요한 배경·반복을 생략하라.", 1200 if chars < 800 else 1800),
+            "medium": ("중간 분량 원문이다. 첫 문단에 주제·결론·이유, 둘째 문단에 대표 사례와 조건·한계를 담아 350~650자로 작성하라.", 2400),
+            "long": ("분량이 긴 원문이다. 핵심 논지, 주요 근거 수치, 적용 조건과 한계를 균형 있게 추려 500~850자로 정리하라.", 3200),
+            "very_long": ("장편 원문이다. 전체 흐름에서 빠지는 주제가 없도록 핵심 결정·근거·제약을 650~1,000자로 압축 정리하라.", 3800),
         }
         guidance, tokens = brief_map[scale]
-        return guidance, tokens, scale
+        return prefix + guidance, tokens, scale
 
     is_deep_tpl = template_key in _DEEP_SCALE_TEMPLATES
+    short_entry = (
+        "매우 짧은 자료(약 800자 미만)다. 원문 분량보다 길게 부풀리지 말고, 확인된 사실·결론·약속만 150~400자(핵심 2~4줄 또는 1개 섹션)로 아주 간결하게 정리하라. 원문에 없는 섹션·배경·억지 분석·빈 체크리스트를 만들지 마라.",
+        1200,
+    ) if chars < 800 else (
+        "짧은 자료(약 5분 미만 또는 1,500자 미만)다. 억지로 섹션이나 항목 수를 늘리지 말고 확인된 핵심 2~4개 포인트로 350~800자 안팎으로 간결하게 정리하라. 근거가 없는 항목은 생략하고 원문에 없는 내용은 채우지 마라.",
+        2000,
+    )
     deep_map = {
-        "short": (
-            "짧은 자료(약 5분 미만 또는 1,500자 미만)다. 억지로 섹션이나 항목 수를 늘리지 말고 핵심 2~4개 포인트로 500~1,200자 안팎으로 간결하게 정리하라. 원문에 없는 내용은 채우지 마라.",
-            3200,
-        ),
+        "short": short_entry,
         "medium": (
-            "중간 분량 자료(약 5~20분 또는 1,500~8,000자)다. 핵심 4~7개 포인트로 이유·구체 사례·조건을 연결해 1,500~3,200자 분량으로 균형 있게 작성하라.",
-            6000,
+            "중간 분량 자료(약 5~20분 또는 1,500~8,000자)다. 원문 밀도에 맞춰 핵심 4~7개 포인트로 이유·구체 사례·조건을 연결해 1,200~2,800자 분량으로 균형 있게 작성하라.",
+            4200,
         ),
         "long": (
             "긴 자료(약 20~50분 또는 8,000~22,000자)다. 6~10개 핵심 포인트 또는 주요 전환점마다 근거·수치·실습 절차·질의응답을 빠짐없이 보존해 3,200~6,200자 분량으로 충실히 작성하라.",
@@ -3262,7 +3273,7 @@ def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] |
         ),
     }
     guidance, tokens = deep_map[scale]
-    return guidance, tokens, scale
+    return prefix + guidance, tokens, scale
 
 
 _LECTURE_SECTION_CHARS = 7500
@@ -3444,13 +3455,21 @@ def generate_view(
     direct = lecture or 14000 < len(source_text) <= 80000
     prepared = source_text if lecture or len(source_text) <= 80000 else _cached_source_facts(d, source_text, generation_model, prepare)
     series_ctx = _related_series_context(item_id, meta)
+    length_note, max_tokens, note_scale = _length_guidance(template_key, source_text, meta)
+    if visual == "auto" and note_scale == "short" and template_key not in ("lecture", "study_guide", "paper_report"):
+        visual = "none"
 
     prompt_tpl = str(tpl.get("prompt") or "")
     if "{{DIFFICULTY_INSTRUCTION}}" in prompt_tpl:
         diff_txt = DIFFICULTY_PROMPTS.get(difficulty, DIFFICULTY_PROMPTS["standard"])
         prompt_tpl = prompt_tpl.replace("{{DIFFICULTY_INSTRUCTION}}", diff_txt)
 
-    tier = "deep" if tpl.get("tier") == "deep" else "detail"
+    if tpl.get("tier") == "deep":
+        tier = "deep"
+    elif template_key == "brief" or (note_scale == "short" and template_key not in ("lecture", "paper_report")):
+        tier = "fast"
+    else:
+        tier = "detail"
     if template_key == "brief":
         sys_msg = (
             f"{prompt_tpl}\n첫 줄에 ‘## 요약’을 쓰고 빈 줄 뒤에 본문을 시작한다. "
@@ -3491,7 +3510,6 @@ def generate_view(
         user_msg += f"페이지 수: {meta['pages_count']}쪽\n"
     if series_ctx:
         user_msg += f"\n<previous_series_context>\n{series_ctx}\n</previous_series_context>\n"
-    length_note, max_tokens, _scale = _length_guidance(template_key, source_text, meta)
     guidance = f"\n[원문 분량 비례 가이드]\n{length_note}"
     extra_inst = re.sub(r"\s+", " ", str(custom_instruction or "").strip())[:400]
     if extra_inst:
