@@ -5307,7 +5307,7 @@ def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selectio
                     raw, _ = _answer_with_hermes(guide, data, "위 요청의 수정안을 작성하세요.", None, hermes)
                 else:
                     raw, _ = llm_chat([{"role": "system", "content": guide}, {"role": "user", "content": data}],
-                                     tier="detail", max_tokens=7000, temperature=0.1)
+                                     tier="detail", max_tokens=12000, temperature=0.1)
                 draft = _extract_json_block(raw)
             except Exception as error:
                 raise NoteEditError(502, "AI가 수정안을 만들지 못했습니다. 다시 시도해 주세요.") from error
@@ -5383,7 +5383,44 @@ def apply_note_edit(item_id: str, view_key: str, base_hash: str, edits: list[dic
             revised = _apply_note_edits(content, edits)
             if _note_visuals(content) - _note_visuals(revised):
                 raise NoteEditError(409, "이 수정안에 기존 시각 자료를 지우는 변경이 있어 적용할 수 없습니다.")
+            # One undo step per view: the text before this edit, valid while the note stays as edited.
+            # Written first, so a failed snapshot never leaves the note changed without its DB record.
+            undo = _note_undo_path(item_id, view_key)
+            undo.parent.mkdir(mode=0o700, exist_ok=True)
+            _write_note_file(undo, json.dumps({"after_sha": _sha_text(revised), "content": content},
+                                              ensure_ascii=False).encode("utf-8"), mode=0o600)
             result = _store_note_edit(conn, item_id, view_key, path, meta, revised)
+            result["undo_available"] = True
+    except NoteEditError as error:
+        return {"ok": False, "status": error.status, "error": str(error)}
+    _refresh_note_edit_embeddings(item_id)
+    return result
+
+
+def _sha_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _note_undo_path(item_id: str, view_key: str) -> Path:
+    return item_dir(item_id) / ".undo" / f"{view_key}.json"
+
+
+def undo_note_edit(item_id: str, view_key: str) -> dict:
+    try:
+        with closing(get_db()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            path, meta, _ = _editable_note_view(conn, item_id, view_key)
+            undo = _note_undo_path(item_id, view_key)
+            try:
+                saved = json.loads(undo.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise NoteEditError(404, "되돌릴 AI 수정이 없습니다.") from None
+            if not isinstance(saved, dict) or not isinstance(saved.get("content"), str):
+                raise NoteEditError(404, "되돌릴 AI 수정이 없습니다.")
+            if _sha_text(_note_edit_text(path)) != saved.get("after_sha"):
+                raise NoteEditError(409, "AI 수정 뒤에 노트가 다시 바뀌어 되돌릴 수 없습니다.")
+            result = _store_note_edit(conn, item_id, view_key, path, meta, saved["content"])
+            undo.unlink(missing_ok=True)
     except NoteEditError as error:
         return {"ok": False, "status": error.status, "error": str(error)}
     _refresh_note_edit_embeddings(item_id)

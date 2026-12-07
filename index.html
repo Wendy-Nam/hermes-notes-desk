@@ -1263,6 +1263,10 @@
   }
   .rag-hit-card:hover { background: #EFEFEB; }
 
+  .toast-action { margin-left: 10px; padding: 2px 10px; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 99px;
+    background: transparent; color: #fff; font: inherit; cursor: pointer; }
+  .chat-edit-change del { background: #fde2e1; color: #8a1c17; text-decoration: line-through; }
+  .chat-edit-change ins { background: #dff3e4; color: #14532d; text-decoration: none; }
   .toast {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
     background: var(--ink-strong); color: #fff; padding: 9px 18px; border-radius: 99px;
@@ -2012,9 +2016,17 @@ if (window.mermaid) {
   });
 }
 
-function toast(msg, ms = 3200) {
+function toast(msg, ms = 3200, action = null) {
   const el = document.getElementById("toast");
   el.textContent = msg;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "toast-action";
+    button.textContent = action.label;
+    button.onclick = () => { el.style.display = "none"; action.onClick(); };
+    el.append(" ", button);
+  }
   el.style.display = "block";
   clearTimeout(toast._t);
   toast._t = setTimeout(() => { el.style.display = "none"; }, ms);
@@ -3823,15 +3835,26 @@ function showTutorEditProposal(proposal) {
   for (const edit of proposal.edits) {
     const change = document.createElement("article");
     change.className = "chat-edit-change";
-    for (const [name, text] of [["수정 전", edit.before], ["수정 후", edit.after]]) {
-      const row = document.createElement("div");
-      const label = document.createElement("strong");
-      const value = document.createElement("pre");
-      label.textContent = name;
-      value.textContent = text || "삭제";
-      row.append(label, value);
-      change.append(row);
-    }
+    // Show only what changed, with a little shared context on each side.
+    const before = edit.before, after = edit.after;
+    let head = 0;
+    while (head < before.length && head < after.length && before[head] === after[head]) head++;
+    if (head && /[\uD800-\uDBFF]/.test(before[head - 1])) head--;
+    let tail = 0;
+    while (tail < before.length - head && tail < after.length - head
+      && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+    if (tail && /[\uDC00-\uDFFF]/.test(before[before.length - tail])) tail--;
+    const context = 60;
+    const prefix = (head > context ? "…" : "") + before.slice(Math.max(0, head - context), head);
+    const suffix = before.slice(before.length - tail, before.length - tail + context) + (tail > context ? "…" : "");
+    const value = document.createElement("pre");
+    const removed = document.createElement("del");
+    const added = document.createElement("ins");
+    removed.textContent = before.slice(head, before.length - tail);
+    added.textContent = after.slice(head, after.length - tail);
+    value.append(prefix, removed, added, suffix);
+    if (!after) value.append(" (삭제)");
+    change.append(value);
     nodes.push(change);
   }
   tutorEditPreview.replaceChildren(...nodes);
@@ -3908,7 +3931,7 @@ tutorEditApply.addEventListener("click", async () => {
       await openItem(itemId, viewKey, {closeSidebar: false});
       if (state.chatOpen && state.chatAction === "question") focusTutorInput();
     }
-    toast("노트 본문에 적용했습니다.");
+    toast("노트 본문에 적용했습니다.", 12000, {label: "되돌리기", onClick: () => undoTutorNoteEdit(itemId, viewKey)});
   } catch (error) {
     if (tutorEditIsCurrent(draft)) {
       if (error.status === 409) {
@@ -3927,6 +3950,23 @@ tutorEditApply.addEventListener("click", async () => {
     }
   }
 });
+
+async function undoTutorNoteEdit(itemId, viewKey) {
+  const change = viewChangeKey(itemId, viewKey);
+  if (pendingViewChanges.has(change)) return toast("현재 보기를 갱신 중입니다.");
+  pendingViewChanges.add(change);
+  try {
+    await reqJson(`/api/items/${encodeURIComponent(itemId)}/edit-proposals/undo`, {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({view_key: viewKey}),
+    });
+    if (state.currentId === itemId) await openItem(itemId, viewKey, {closeSidebar: false});
+    toast("AI 수정 전으로 되돌렸습니다.");
+  } catch (error) {
+    toast(error.message, 6000);
+  } finally {
+    pendingViewChanges.delete(change);
+  }
+}
 
 function startTutorConversation() {
   discardTutorNoteEdit();
@@ -5792,6 +5832,10 @@ async function runChatTurn(thread, turn) {
   if (activeChatThread() === thread) updateChatScope();
 }
 
+// A request that names the note and asks for a change goes to the edit preview, never straight into the note.
+const NOTE_EDIT_INTENT = /(노트|본문|문서|섹션|문단|이 부분|여기|위 내용|제목|표로|표를|목록).{0,40}(고쳐|수정해|바꿔|추가해|넣어|빼 ?줘|삭제해|지워|다듬어|보완해|채워|반영해|정리해 ?줘|만들어 ?줘)/;
+const NOTE_QUESTION_INTENT = /(설명해|알려 ?줘|뭐야|무슨 뜻|왜 |어떻게 생각)/;
+
 function sendChat() {
   const thread = activeChatThread();
   const question = thread?.draft.trim();
@@ -5799,6 +5843,17 @@ function sendChat() {
   const searching = state.chatAction === "search";
   if (!searching && tutorUnavailable(thread)) return;
   const target = searching ? null : tutorTarget(thread);
+  if (!searching && target?.scope === "note" && target.item_id === state.currentId && canTutorEditCurrentView()
+      && NOTE_EDIT_INTENT.test(question) && !NOTE_QUESTION_INTENT.test(question)
+      && !pendingViewChanges.has(viewChangeKey(state.currentId, state.activeView))) {
+    const quote = thread.quote;
+    thread.draft = "";
+    thread.quote = "";
+    startTutorNoteEdit(quote ? {selection: quote} : null);
+    tutorEditInstruction.value = question;
+    tutorEditForm.requestSubmit();
+    return;
+  }
   if (!searching) thread.target = target;
   if (!thread.session && !thread.clientId) {
     thread.clientId = crypto.randomUUID();

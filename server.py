@@ -637,7 +637,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(503, {"ok": False, "error": "대화를 저장소에서 열지 못했습니다. 잠시 후 다시 시도해 주세요."})
         return self.send_json(status, {"ok": True, **result})
 
-    def note_edit_proposal(self, item_id: str, *, apply: bool) -> None:
+    def note_edit_proposal(self, item_id: str, *, apply: bool, undo: bool = False) -> None:
         if not SAFE_ID_RE.fullmatch(item_id):
             return self.send_json(400, {"ok": False, "error": "수정할 노트를 확인해 주세요."})
         if self.headers.get_content_type() != "application/json":
@@ -649,7 +649,9 @@ class NotesHandler(BaseHTTPRequestHandler):
         except (UnicodeError, ValueError):
             return self.send_json(400, {"ok": False, "error": "노트 수정 요청 형식을 확인해 주세요."})
         try:
-            if apply:
+            if undo:
+                result = _call_engine(ne.undo_note_edit, item_id, data.get("view_key"))
+            elif apply:
                 result = _call_engine(ne.apply_note_edit, item_id, data.get("view_key"),
                                       data.get("base_hash"), data.get("edits"))
             else:
@@ -1263,9 +1265,10 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.connection_settings(probe=True)
         if path == "/api/settings/connections/models":
             return self.connection_settings(discover=True)
-        edit_proposal = re.fullmatch(r"/api/items/([^/]+)/edit-proposals(/apply)?", path)
+        edit_proposal = re.fullmatch(r"/api/items/([^/]+)/edit-proposals(?:/(apply|undo))?", path)
         if edit_proposal:
-            return self.note_edit_proposal(unquote(edit_proposal[1]), apply=bool(edit_proposal[2]))
+            return self.note_edit_proposal(unquote(edit_proposal[1]), apply=edit_proposal[2] == "apply",
+                                           undo=edit_proposal[2] == "undo")
         tutor_route = TUTOR_SESSION_ROUTE.fullmatch(path)
         if tutor_route and self.headers.get_content_type() != "application/json":
             return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})

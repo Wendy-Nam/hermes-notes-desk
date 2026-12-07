@@ -213,6 +213,27 @@ class TutorApiTest(unittest.TestCase):
         self.assertEqual(path.read_text(), "## 선택한 보기\n\n선택된 도구.\n\n다시 검증된 도구.\n")
         self.assertEqual(self.request("POST", "/apply", apply_body, endpoint=start)[0], 409)
         self.assertFalse((self.note / "qa.json").exists())
+        undo = self.note / ".undo" / "custom_handout.json"
+        self.assertEqual(undo.stat().st_mode & 0o777, 0o600)
+        with patch.object(engine, "index_item_embeddings"):
+            status, _ = self.request("POST", "/undo", {"view_key": "custom_handout"}, endpoint=start)
+            self.assertEqual(status, 200)
+            self.assertEqual(path.read_text(), original)
+            self.assertEqual(self.request("POST", "/undo", {"view_key": "custom_handout"}, endpoint=start)[0], 404)
+
+    def test_note_edit_undo_refuses_after_a_later_change(self):
+        path = self.note / "views" / "custom_handout.md"
+        path.write_text("## 보기\n\n첫 문장.\n", encoding="utf-8")
+        start = f"/api/items/{self.note_id}/edit-proposals"
+        draft = json.dumps({"edits": [{"first_line": 3, "last_line": 3, "after": "고친 문장."}]})
+        with patch.object(engine, "llm_chat", return_value=(draft, "fixture")):
+            _, result = self.request("POST", endpoint=start, payload={"view_key": "custom_handout", "instruction": "고쳐"})
+        with patch.object(engine, "index_item_embeddings"):
+            self.assertEqual(self.request("POST", "/apply", {k: result[k] for k in ("view_key", "base_hash", "edits")}, endpoint=start)[0], 200)
+            engine.save_view_edit(self.note_id, "custom_handout", "## 보기\n\n직접 쓴 문장.\n")
+            status, body = self.request("POST", "/undo", {"view_key": "custom_handout"}, endpoint=start)
+        self.assertEqual(status, 409, body)
+        self.assertIn("직접 쓴 문장", path.read_text())
 
     def test_selected_heading_receives_replacement_without_echoing_original(self):
         path = self.note / "views/custom_handout.md"
