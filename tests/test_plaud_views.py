@@ -7,6 +7,56 @@ from pathlib import Path
 from unittest.mock import patch
 
 import notes_engine as engine
+from scripts import plaud_sync
+
+
+class PlaudFileListingTest(unittest.TestCase):
+    def test_file_listing_follows_provider_pages_and_deduplicates(self):
+        token = {}
+        pages = [
+            {"data": [{"id": f"recording-{i}"} for i in range(20)], "page_size": 20},
+            {"data": [{"id": f"recording-{i}"} for i in range(19, 24)], "page_size": 20},
+        ]
+        with patch.object(plaud_sync, "api_get", side_effect=pages) as request:
+            self.assertEqual([r["id"] for r in plaud_sync.list_files(token)],
+                             [f"recording-{i}" for i in range(24)])
+        self.assertEqual([call.args[1] for call in request.call_args_list],
+                         ["files?page=1&page_size=50", "files?page=2&page_size=50"])
+
+    def test_file_listing_stops_if_provider_repeats_a_full_page(self):
+        page = {"files": [{"id": "recording"}], "page_size": 1}
+        with patch.object(plaud_sync, "api_get", side_effect=[page, page]) as request:
+            self.assertEqual(plaud_sync.list_files({}), [{"id": "recording"}])
+        self.assertEqual(request.call_count, 2)
+
+    def test_managed_sync_changes_scheduler_and_prevents_double_polling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            token = folder / "token.json"
+            token.write_text("{}", encoding="utf-8")
+            with (
+                patch.multiple(plaud_sync, STATE_DIR=str(folder), TOKEN_PATH=str(token),
+                               LOCK_PATH=str(folder / "sync.lock")),
+                patch.object(plaud_sync, "_sync_recordings", return_value=plaud_sync._sync_result("complete")) as poll,
+            ):
+                self.assertEqual(plaud_sync.sync_settings("other@example.test", False, operation="get")[0], 403)
+                before = plaud_sync.sync_settings("", True, operation="get")[1]
+                self.assertEqual((before["scheduler"], before["enabled"]), ("hermes", False))
+                self.assertEqual(plaud_sync.run_notes_desk_sync(scheduled=True)["status"], "skipped")
+                config = {"scheduler": "notes_desk", "enabled": True, "interval_minutes": 5}
+                status, settings = plaud_sync.sync_settings("", True, operation="update", payload=config)
+                self.assertEqual((status, settings["configured"], settings["enabled"]), (200, True, True))
+                self.assertEqual(plaud_sync._sync_entry([], origin="hermes")["status"], "skipped")
+                self.assertEqual(plaud_sync.run_notes_desk_sync(scheduled=True)["status"], "complete")
+                self.assertEqual(plaud_sync.run_notes_desk_sync(scheduled=True)["status"], "skipped")
+                poll.assert_called_once_with(check=False, dry=False, mark=False, retry_all=False, limit=4, notify=False)
+                report = plaud_sync.sync_settings("", True, operation="get")[1]["last_run"]
+                self.assertEqual(report["imported"], 0)
+                self.assertIsNotNone(report["finished_at"])
+                plaud_sync.update_sync_preferences({**config, "enabled": False})
+                self.assertEqual(plaud_sync.run_notes_desk_sync(scheduled=True)["status"], "skipped")
+                self.assertEqual(plaud_sync.run_notes_desk_sync()["status"], "complete")
+                self.assertEqual(poll.call_count, 2)
 
 
 class PlaudCoreViewsTest(unittest.TestCase):
@@ -53,6 +103,32 @@ class PlaudCoreViewsTest(unittest.TestCase):
 
     def note_dir(self):
         return engine.item_dir(self.item_id)
+
+    def test_managed_sync_retries_saved_transcript_without_new_groq_work(self):
+        folder = engine.STATE_DIR / "plaud"
+        folder.mkdir()
+        token = folder / "token.json"
+        token.write_text("{}", encoding="utf-8")
+        with (
+            patch.multiple(plaud_sync, STATE_DIR=str(folder), TOKEN_PATH=str(token),
+                           LOCK_PATH=str(folder / "sync.lock"), STATE_PATH=str(folder / "seen.json"),
+                           AUDIO_DIR=str(folder)),
+            patch.object(plaud_sync, "ensure_token", return_value={}),
+            patch.object(plaud_sync, "list_files", return_value=[{"id": "123abc"}]),
+            patch.object(plaud_sync, "groq_key", side_effect=AssertionError("No new Groq call")),
+            patch.object(plaud_sync, "post_inbox", side_effect=AssertionError("No Hermes webhook")),
+            patch.object(engine, "process_plaud_note", side_effect=[OSError, {"item_id": self.item_id}]) as index,
+        ):
+            pending = {"meta": {"id": "123abc"}, "audio": str(folder / "existing.mp3"),
+                       "transcript": self.raw, "segments": []}
+            plaud_sync.save_state({"done": {"123abc": {"note": str(self.source), "pending": pending}}})
+            failed = plaud_sync.run_notes_desk_sync()
+            self.assertEqual((failed["status"], failed["imported"]), ("error", 0))
+            self.assertEqual(plaud_sync.load_state()["done"]["123abc"]["pending"], pending)
+            retried = plaud_sync.run_notes_desk_sync()
+            self.assertEqual((retried["status"], retried["imported"]), ("complete", 1))
+            self.assertNotIn("pending", plaud_sync.load_state()["done"]["123abc"])
+            self.assertEqual(index.call_count, 2)
 
     def test_sync_and_old_db_migration_keep_files_and_exclude_legacy_content(self):
         source_before = self.source.read_bytes()
@@ -209,6 +285,24 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(internal["category"], "meeting")
         with patch.object(engine, "llm_chat", side_effect=RuntimeError("provider unavailable")):
             self.assertEqual(self.classify_and_title("고객 도입 상담", "세일즈콜")["category"], "sales")
+
+    def test_interview_routing_requires_an_interview_and_keeps_memo_category(self):
+        actual = ("**면접관** [00:02]\n지원 동기와 본인이 맡았던 일을 설명해 주세요.\n\n"
+                  "**지원자** [00:15]\n프로젝트에서 노트 검색의 품질을 개선했습니다.")
+        with patch.object(engine, "llm_chat", side_effect=RuntimeError("unavailable")):
+            explicit = self.classify_and_title(actual, "백엔드 1차 면접")
+            mock = self.classify_and_title(actual, "모의 면접")
+            neutral = self.classify_and_title(actual, "녹음 33")
+            tutorial = self.classify_and_title("면접 질문을 준비해 보겠습니다.", "채용 면접 준비 강의")
+            customer = self.classify_and_title("사용자가 겪는 화면 문제를 조사합니다.", "고객 조사 인터뷰 회의")
+        for result in (explicit, mock, neutral):
+            self.assertEqual((result["category"], result["recommended_template"]), ("memo", "interview"))
+        self.assertEqual((tutorial["category"], tutorial["recommended_template"]), ("lecture", "lecture"))
+        self.assertEqual((customer["category"], customer["recommended_template"]), ("meeting", "meeting"))
+        folder = engine.item_dir("older_interview")
+        (folder / "raw.txt").write_text(actual, encoding="utf-8")
+        engine.save_meta("older_interview", {"kind": "transcript", "category": "memo", "title": "백엔드 1차 면접"})
+        self.assertEqual(engine.index_item("older_interview")["recommended_template"], "interview")
 
     def test_reclassify_sales_is_dry_run_by_default_and_preserves_views(self):
         fixtures = {

@@ -24,6 +24,7 @@ uploads/
 *.m4a
 *.pdf
 *.png
+!/assets/meeting-apps.png
 *.log
 
 # Python & OS caches

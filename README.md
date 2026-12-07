@@ -26,7 +26,7 @@ Use the **대화** (chat) and **검색** (search) tabs at the top of the tutor. 
 
 Open **설정 → 연결**, choose the model API or Hermes, and enter its address and API key. Use **모델 목록 불러오기** to select a base model, or enter an ID manually. Test the connection with **연결 테스트** before saving. A blank key field keeps the stored key. Changing its address requires replacing or removing the key. Expand **고급 설정** for per-task models, embeddings, transcription and sync. After switching embedding providers or models, use **검색 데이터 갱신** under **검색·동기화** to refresh existing notes.
 
-In **대화 기록**, use the trash button beside a saved conversation or search and confirm its title to delete that session.
+In **대화 기록**, open **⋯** inside a saved conversation or search card, choose **삭제** (Delete), and confirm its title to delete that session.
 
 Open the tutor’s **검색** tab to check keyword and semantic search availability. Select a citation number in an answer to preview the excerpt. **본문 보기** opens the source passage. A timed citation with available audio shows a listening action such as **02:15 듣기**. Choose **노트 편집** in the tutor or on a text selection to request a change to the active tab. Review the proposed edits and apply them to save the note.
 
@@ -59,7 +59,7 @@ Optional format tools belong in the environment that runs note generation. Insta
 
 ### Create a note view or diagram
 
-Open a note and choose **만들기 → 템플릿 탭 추가** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select a tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. The built-in **상세 노트** (detailed notes), **요약** (brief summary), and **스크립트** (refined transcript) appear on the right. Their menus support regeneration and protect against deletion. Regenerating a recording script keeps the timed segments in recording order and preserves available speaker labels. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
+Open a note and choose **만들기 → 템플릿 탭 추가** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select a tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. Built-in recording tabs appear on the right. When detailed notes open with a summary, the separate brief tab is hidden. Existing brief links and original Google Meet summaries still open. Their menus support regeneration and protect against deletion. Regenerating a recording script keeps the timed segments in recording order and preserves available speaker labels. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
 
 Select or right-click a passage to add a poster, an SVG diagram, or a Mermaid flowchart. Choose above or below before generating. The position belongs to that view and carries through to PDF. If later edits remove the selected passage, the reader groups its visuals at the end of the view. Right-click a poster or diagram, or open its **⋯** menu on mobile. Choose **포스터 삭제** (delete poster) or **도식 삭제** (delete diagram) and confirm to remove the selected visual from the reader and future PDF exports.
 
@@ -125,9 +125,13 @@ For a standalone deployment, schedule `python notes_engine.py retry-rag --limit 
 
 The Notes Desk Plaud pipeline generates **상세 노트**, **요약**, and the refined **스크립트**. Use **만들기 → 템플릿 탭 추가** for optional formats such as timelines and lecture notes. The **새 녹음에 추천 템플릿 추가** option in **설정 → 검색·동기화** can generate one recommended tab for each new recording. It is off by default. For existing Markdown imported with `sync-index`, open **스크립트** and run refinement when the transcript tab is empty. The old Plaud summary tab has been retired.
 
+After authorizing PLAUD on the server, open **Settings → Integrations → PLAUD** to import new recordings now or enable scheduled collection. App scheduling starts disabled. When migrating, reuse the token and seen-state directory, verify the first run, then pause the old schedule. Host installations use `notes-desk-plaud.timer`. Standalone installations use the application scheduler.
+
 - **Existing Hermes Notes Desk producer.** Keep the current cron or gateway job that calls the Notes Desk `scripts/plaud_sync.py`. It passes new recordings to the note engine directly. Leave the existing token file, `PLAUD_STATE_DIR`, and note and audio directories in place.
 - **[Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe).** Run it inside Hermes with `PLAUD_OUTPUT_DIR=/opt/data/vaults/work-wiki/02_work/plaud-inbox` and `PLAUD_AUDIO_DIR=/opt/data/vaults/work-wiki/04_assets/plaud-audio`. Keep its current OAuth/Groq configuration and `PLAUD_STATE_DIR`. Run the command below once for existing Markdown. Add the same index step after the existing producer command succeeds to pick up new transcripts.
 - **Notes Desk processing from Plaud-Groq-transcribe.** Add `--notes-desk` to the existing pipeline command inside an environment with Notes Desk installed. Check the connection with `NOTES_DESK_APP_DIR=/opt/data/apps/notes-desk python3 plaud_sync.py --notes-desk --check`. Keep one Plaud scheduler per account. [Integration guide](https://github.com/Wendy-Nam/Plaud-Groq-transcribe/blob/main/README.en.md#3-optional-notes-desk-integration)
+
+With the server-side PLAUD account already connected, an administrator can run **지금 동기화** in **설정 → 회의 앱 → PLAUD**. Each run processes up to four new recordings and shows the latest run result. Turn on **Notes Desk에서 자동 수집** and save the interval to let Notes Desk manage polling. This uses the existing account token and recording history. The bundled Hermes job yields when Notes Desk owns the schedule. Pause that old schedule after confirming the Notes Desk run. Automatic collection is off until an administrator enables it.
 - **Existing Markdown archive.** Place the exported recordings in the same inbox and run the index command. Its lightweight import uses the Plaud frontmatter and transcript from each note. Audio requires files accessible inside the shared mount.
 
 ```bash

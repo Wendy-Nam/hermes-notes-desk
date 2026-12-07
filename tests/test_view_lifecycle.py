@@ -1,12 +1,15 @@
 import json
+import io
 import shutil
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from contextlib import closing
-from http.server import ThreadingHTTPServer
+from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -56,6 +59,52 @@ class ViewLifecycleTest(unittest.TestCase):
         path = self.folder / "views" / (key + ".md")
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_flash_lite_uses_configured_gemini_only_and_streams(self):
+        response = io.BytesIO(b'data: {"choices":[{"delta":{"content":"## Draft"}}]}\n\ndata: [DONE]\n')
+        response.headers = Message()
+        response.headers["Content-Type"] = "text/event-stream"
+        previews = []
+        cfg = {"LLM_BASE_URL": "https://gateway.example.test/v1", "LLM_API_KEY": "local-fixture",
+               "GEMINI_API_KEY": "google-fixture"}
+        with (
+            patch.object(engine, "runtime_config", return_value=cfg),
+            patch.object(engine._DIRECT_OPENER, "open", return_value=response) as request,
+        ):
+            options = engine.template_generation_options()
+            self.assertTrue(options["flash_lite"])
+            self.assertNotIn("google-fixture", json.dumps(options))
+            draft, model = engine.llm_chat([{"role": "user", "content": "Example"}],
+                                           generation_model="flash_lite", model="ignored-model",
+                                           on_preview=previews.append)
+            sent = request.call_args.args[0]
+            self.assertEqual(sent.full_url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+            self.assertEqual(sent.get_header("Authorization"), "Bearer google-fixture")
+            self.assertEqual(json.loads(sent.data)["model"], engine.GEMINI_FLASH_LITE_MODEL)
+            self.assertEqual((draft, model, previews), ("## Draft", engine.GEMINI_FLASH_LITE_MODEL, ["## Draft"]))
+            request.reset_mock()
+            cfg.pop("GEMINI_API_KEY")
+            self.assertFalse(engine.template_generation_options()["flash_lite"])
+            with self.assertRaisesRegex(ValueError, "Gemini API 키"):
+                engine.llm_chat([], generation_model="flash_lite")
+            request.assert_not_called()
+
+    def test_flash_lite_context_fallback_keeps_explicit_model(self):
+        raw = "Unique source sentence about deployment prerequisites.\n" * 500
+        (self.folder / "raw.txt").write_text(raw, encoding="utf-8")
+        calls = []
+        def chat(messages, **kwargs):
+            calls.append(kwargs)
+            if kwargs.get("detect_context_limit"):
+                raise engine.ModelContextLimit()
+            return "## 설명\n\n" + ("검증된 정보입니다. " * 500), engine.GEMINI_FLASH_LITE_MODEL
+        with patch.object(engine, "llm_chat", side_effect=chat):
+            generated = engine.generate_view(self.id, "detailed", visual="none", generation_model="flash_lite",
+                                             _sync_primary=False, _defer_embeddings=True)
+        self.assertTrue(generated["ok"])
+        self.assertGreater(len(calls), 2)
+        self.assertTrue(all(call["generation_model"] == "flash_lite" for call in calls))
+        self.assertIn(engine.GEMINI_FLASH_LITE_MODEL, (self.folder / "views" / "detailed.md").read_text())
 
     @staticmethod
     def embeddings(texts, **_):
@@ -120,6 +169,39 @@ class ViewLifecycleTest(unittest.TestCase):
         self.assertEqual(set(engine.get_item_detail(self.id)["views"]), {"detailed", "brief"})
         self.assertEqual((self.folder / "views" / "brief.md").read_text(encoding="utf-8"), "## Existing brief")
 
+    def test_source_extraction_shared_across_templates_until_transcript_changes(self):
+        source = "긴 원문입니다. " * 10001
+        script = self.folder / "refined.md"
+        script.write_text(source)
+        with (
+            patch.object(engine, "_map_reduce_prepare", return_value="긴 원문의 근거") as prepare,
+            patch.object(engine, "llm_chat", return_value=("## 작성된 노트", "fixture")),
+            patch.object(engine, "index_item_embeddings"),
+        ):
+            engine.generate_view(self.id, "timeline", visual="none")
+            engine.generate_view(self.id, "interview", visual="none")
+            prepare.assert_called_once()
+            script.write_text(source + "새 발언")
+            engine.generate_view(self.id, "interview", visual="none")
+            self.assertEqual(prepare.call_count, 2)
+
+    def test_medium_transcript_uses_full_source_and_falls_back_for_small_context_models(self):
+        text = "첫 문장." + " 발언을 시간순으로 보존한다." * 1200 + "마지막 문장."
+        (self.folder / "refined.md").write_text(text)
+        with (
+            patch.object(engine, "_map_reduce_prepare", return_value="압축한 근거") as prepare,
+            patch.object(engine, "llm_chat", return_value=("## 시간순 요약", "fixture")) as model,
+            patch.object(engine, "index_item_embeddings"),
+        ):
+            engine.generate_view(self.id, "timeline", visual="none")
+            prepare.assert_not_called()
+            self.assertIn(text, model.call_args.args[0][1]["content"])
+            model.side_effect = [engine.ModelContextLimit("context length"), ("## 시간순 요약", "fixture")]
+            engine.generate_view(self.id, "timeline", visual="none")
+            prepare.assert_called_once()
+            self.assertIn("압축한 근거", model.call_args.args[0][1]["content"])
+            self.assertNotIn(text, model.call_args.args[0][1]["content"])
+
     def test_old_embedding_and_generation_cannot_publish_after_deletion(self):
         def delete_on_embed(texts, **kwargs):
             engine.delete_view(self.id, "lecture")
@@ -165,6 +247,110 @@ class ViewLifecycleTest(unittest.TestCase):
                 engine.re_refine_item(self.id, expected_revision=revision)
             refine.assert_not_called()
         self.assertEqual(path.read_text(encoding="utf-8"), "Newer script\n")
+
+    def test_generation_exposes_actual_provider_draft_before_atomic_save(self):
+        release_provider = threading.Event()
+        first_chunk = "## 작성 중인 본문\n\n"
+        real_body = "예시 내용 " * 450
+
+        class Provider(BaseHTTPRequestHandler):
+            def do_POST(provider):
+                provider.rfile.read(int(provider.headers["Content-Length"]))
+                provider.send_response(200)
+                provider.send_header("Content-Type", "text/event-stream")
+                provider.end_headers()
+
+                def delta(text):
+                    data = json.dumps({"choices": [{"delta": {"content": text}}]})
+                    provider.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                    provider.wfile.flush()
+
+                delta(first_chunk + real_body)
+                release_provider.wait(8)
+                delta("마지막 단락.")
+                provider.wfile.write(b"data: [DONE]\n\n")
+
+        def launch(handler):
+            instance = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            self.addCleanup(instance.server_close)
+            threading.Thread(target=instance.serve_forever, daemon=True).start()
+            self.addCleanup(instance.shutdown)
+            return f"http://127.0.0.1:{instance.server_port}"
+
+        model = launch(Provider)
+        base = launch(server.NotesHandler)
+        generate = f"/api/items/{self.id}/generate"
+        path = self.folder / "views" / "detailed.md"
+        before = path.read_bytes()
+
+        def request(route, payload=None, owner="owner@example.test"):
+            req = Request(base + route, data=json.dumps(payload).encode() if payload is not None else None,
+                          headers={"Content-Type": "application/json", "Tailscale-User-Login": owner})
+            with urlopen(req, timeout=5) as response:
+                return json.load(response)
+
+        def get_job(until):
+            deadline = time.monotonic() + 7
+            while time.monotonic() < deadline:
+                job = request(job_url)["job"]
+                if until(job):
+                    return job
+                time.sleep(.02)
+            self.fail("Generation job did not reach expected state")
+
+        with (
+            patch.multiple(server, ALLOW_LOCALHOST=True, CONTAINER_NAME=""),
+            patch.object(engine, "runtime_config", return_value={"LLM_BASE_URL": model}),
+            patch.object(engine, "embed_texts", return_value=([], "")),
+        ):
+            job_url = "/api/jobs/" + request(generate, {"template_key": "detailed", "visual": "none"})["job_id"]
+            try:
+                shown = get_job(lambda job: bool(job.get("preview_text")))
+                self.assertEqual(shown["status"], "running")
+                self.assertEqual(shown["preview_text"], (first_chunk + real_body)[:2000])
+                self.assertNotIn("preview_owner", shown)
+                self.assertEqual(path.read_bytes(), before)
+                with self.assertRaises(HTTPError) as wrong_account:
+                    request(job_url, owner="other@example.test")
+                with wrong_account.exception:
+                    self.assertEqual(wrong_account.exception.code, 404)
+            finally:
+                release_provider.set()
+            complete = get_job(lambda job: job["status"] != "running")
+            self.assertEqual(complete["status"], "done", complete)
+            self.assertNotIn("preview_text", complete)
+            self.assertIn("마지막 단락.", path.read_text(encoding="utf-8"))
+
+    def test_host_container_pipe_delivers_preview_before_final_json(self):
+        published = threading.Event()
+        snapshots = []
+        gate = self.state / "release-draft"
+        child = (
+            "import json, pathlib, sys, time\n"
+            "payload = json.load(sys.stdin)\n"
+            "print('__NOTES_PREVIEW__:' + json.dumps(payload['draft']), flush=True)\n"
+            "deadline = time.monotonic() + 7\n"
+            "while time.monotonic() < deadline and not pathlib.Path(sys.argv[1]).exists(): time.sleep(0.02)\n"
+            "print(json.dumps({'ok': pathlib.Path(sys.argv[1]).exists()}), flush=True)\n"
+        )
+
+        def preview(text):
+            snapshots.append(text)
+            published.set()
+
+        results = []
+        worker = threading.Thread(target=lambda: results.append(server._stream_container_call(
+            [sys.executable, "-c", child, str(gate)], json.dumps({"draft": "초안 A\nB"}), 10, preview,
+        )), daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(published.wait(5))
+            self.assertEqual(snapshots, ["초안 A\nB"])
+            self.assertTrue(worker.is_alive())
+        finally:
+            gate.touch()
+            worker.join(10)
+        self.assertEqual(json.loads(results[0].stdout), {"ok": True})
 
     def test_http_deletes_orphan_instance_and_regenerates_existing_definition(self):
         self.view("old_custom", "Template definition removed separately")

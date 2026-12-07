@@ -97,3 +97,7 @@ Notes Desk pairs high-legibility Korean long-form editorial typography with fros
 
 - Interactive transitions use `180ms cubic-bezier(0.22, 1, 0.36, 1)` on `transform`, `opacity`, and `background-color` only, and respect `@media (prefers-reduced-motion: reduce)`.
 - Use a centered 840px reading sheet when space permits. Shrink it for small screens and source comparison. Opening chat overlays the page, so the reading width stays steady. Use `word-break: keep-all` for Korean text.
+
+## Meeting connector icons
+
+The meeting and recording cards use the providers’ product icons, stored locally in `assets/meeting-apps.png`. Each icon identifies its respective integration. The original assets are published by [Tiro](https://tiro.ooo/images/tiro-app-icon.png), [Callabo](https://callabo.ai/favicons/callabo_favicon_production_120.png), [Readray](https://readray.ai/landing/readray/readray-favicon.svg), [PLAUD](https://www.plaud.ai/cdn/shop/files/plaud-fa.png), and [Google Meet](https://www.gstatic.com/images/branding/productlogos/meet_2026/v2/web/192px.svg).

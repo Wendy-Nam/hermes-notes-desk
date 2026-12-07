@@ -66,6 +66,41 @@ class TutorApiTest(unittest.TestCase):
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
             return response.status, json.loads(response.read())
 
+    def test_identity_questions_use_the_authenticated_setting_without_remote_answers(self):
+        owner = "one@example.test"
+        other = "two@example.test"
+        session_id = self.create("all")
+        status, session = self.request("POST", user=other, payload={"scope": "all"})
+        self.assertEqual(status, 201)
+        other_session = session["session"]["id"]
+        request = {"question": "너는 연습튜터니 아님 AI 튜터니 지금", "request_id": "identity"}
+        config = {"NOTES_DESK_TUTOR_BACKEND": "hermes", "NOTES_DESK_HERMES_TUTOR_LOGIN": owner}
+        with (
+            patch.dict(os.environ, config),
+            patch.object(engine, "hermes_tutor_profile", return_value={"available": True, "name": "연습튜터"}) as profile,
+            patch.object(engine, "rag_ask", return_value={"ok": True, "answer": "일반 문서 근거", "citations": []}) as search,
+        ):
+            self.assertEqual(self.request("POST", f"/{session_id}/messages", request, user=other)[0], 404)
+            profile.assert_not_called()
+            status, selected = self.request("POST", f"/{session_id}/messages", request, user=owner)
+            self.assertEqual(status, 200)
+            self.assertIn("연습튜터", selected["messages"][-1]["content"])
+            self.assertEqual(selected["messages"][-1]["citations"], [])
+            profile.assert_called_once_with(check_connection=False)
+            stored = self.request("GET", f"/{session_id}", user=owner)[1]
+            self.assertEqual(stored["messages"], selected["messages"])
+            self.assertEqual(self.request("POST", f"/{session_id}/messages", request, user=owner)[0], 200)
+            profile.assert_called_once()
+            status, regular = self.request("POST", f"/{other_session}/messages", request, user=other)
+            self.assertEqual(status, 200)
+            self.assertIn("일반 모델 API", regular["messages"][-1]["content"])
+            self.assertNotIn("연습튜터", regular["messages"][-1]["content"])
+            search.assert_not_called()
+            for i, question in enumerate(("AI 튜터", "노트에서 AI 튜터 개선점을 찾아줘")):
+                self.assertEqual(self.request("POST", f"/{other_session}/messages",
+                                              {"question": question, "request_id": f"normal-{i}"}, user=other)[0], 200)
+            self.assertEqual(search.call_count, 2)
+
     def test_account_backend_preference_and_private_name(self):
         endpoint = "/api/settings/tutor"
         config = {"NOTES_DESK_TUTOR_BACKEND": "model", "NOTES_DESK_HERMES_TUTOR_LOGIN": "one@example.test"}
@@ -110,6 +145,37 @@ class TutorApiTest(unittest.TestCase):
         self.assertEqual(path.read_text(), "## 선택한 보기\n\n선택된 도구.\n\n다시 검증된 도구.\n")
         self.assertEqual(self.request("POST", "/apply", apply_body, endpoint=start)[0], 409)
         self.assertFalse((self.note / "qa.json").exists())
+
+    def test_selected_heading_receives_replacement_without_echoing_original(self):
+        path = self.note / "views/custom_handout.md"
+        heading = "### 전체 구조도"
+        original = f"## 첫 수업\n\n{heading}\n\n개요 문단.\n"
+        replacement = f"{heading}\n\n```mermaid\nflowchart TD\n    A --> B\n```"
+        path.write_text(original)
+        endpoint = f"/api/items/{self.note_id}/edit-proposals"
+        with patch.object(engine, "llm_chat", return_value=(json.dumps({"replacement": replacement}), "fixture")), patch.object(engine, "index_item_embeddings"):
+            status, draft = self.request("POST", endpoint=endpoint, payload={
+                "view_key": "custom_handout", "instruction": "제목 아래 흐름도를 만들어 줘", "selection": heading,
+            })
+            self.assertEqual(status, 200, draft)
+            self.assertEqual(path.read_text(), original)
+            apply = {key: draft[key] for key in ("view_key", "base_hash", "edits")}
+            self.assertEqual(self.request("POST", "/apply", apply, endpoint=endpoint)[0], 200)
+        self.assertEqual(path.read_text(), original.replace(heading, replacement))
+
+    def test_whole_note_range_keeps_duplicate_and_markdown_line_endings(self):
+        path = self.note / "views/custom_handout.md"
+        original = "개요  \r\n반복\r\n반복\r\n"
+        path.write_bytes(original.encode())
+        endpoint = f"/api/items/{self.note_id}/edit-proposals"
+        response = json.dumps({"edits": [{"first_line": 3, "last_line": 3, "after": "새 결론"}]})
+        with patch.object(engine, "llm_chat", return_value=(response, "fixture")) as model, patch.object(engine, "index_item_embeddings"):
+            status, draft = self.request("POST", endpoint=endpoint, payload={"view_key": "custom_handout", "instruction": "마지막 줄 교정"})
+            self.assertEqual(status, 200, draft)
+            self.assertEqual(json.loads(model.call_args.args[0][1]["content"])["numbered_lines"][0], "1: 개요  ")
+            apply = {k: draft[k] for k in ("view_key", "base_hash", "edits")}
+            self.assertEqual(self.request("POST", "/apply", apply, endpoint=endpoint)[0], 200)
+        self.assertEqual(path.read_bytes(), "개요  \r\n반복\r\n새 결론\r\n".encode())
 
     def test_note_edit_retries_unmatched_quote_and_applies_original_source_offsets(self):
         path = self.note / "views" / "custom_handout.md"

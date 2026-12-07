@@ -73,7 +73,7 @@ def choose_category(suggested: str, title: str, source: str) -> str:
         "tutoring_out": "The owner is teaching students/tutees AI, automation, or practical workflows.",
         "sales": "Actual external customer/prospect sales call, demo, or pricing/adoption negotiation (NEVER internal sales team meetings or roleplay).",
         "meeting": "Internal team sync, internal sales KPI review, partner sync, retro, or networking coffee chat.",
-        "memo": "Short solo voice memo, monologue thoughts, or casual snippet.",
+        "memo": "An actual hiring interview or candidate mock interview, a short solo voice memo, or an uncategorized conversation. Classify interview instruction and customer research by the speaker activity.",
     }
     answer = _ask(state, {
         "type": "choice",

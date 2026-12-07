@@ -14,6 +14,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -83,6 +84,34 @@ BROWSER_FORM_TYPES = {"application/x-www-form-urlencoded", "multipart/form-data"
 
 TUTOR_SESSION_ROUTE = re.compile(r"/api/tutor/sessions(?:/([a-f0-9]{32})(/messages)?)?\Z")
 TUTOR_REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
+_TUTOR_PROVIDER_NAME = r"(?:ai\s*튜터|ai\s*tutor|개인\s*hermes|hermes|헤르메스|일반\s*모델)"
+_TUTOR_SELF_QUESTION = r"(?:(?:지금(?:은)?|현재|너(?:는)?|넌)\s*){0,3}"
+_TUTOR_QUESTION_END = r"(?:인지|인가요|인가|이에요|예요|이야|이니|이냐|니|야|냐|입니까)?"
+_TUTOR_NAME = rf"(?:{_TUTOR_PROVIDER_NAME}|[가-힣a-z0-9_.-]{{1,24}})"
+_TUTOR_IDENTITY_PAIR = re.compile(
+    rf"{_TUTOR_SELF_QUESTION}(?P<first>{_TUTOR_NAME}){_TUTOR_QUESTION_END}\s*"
+    rf"(?:아님|아니면|vs\.?)\s*(?P<second>{_TUTOR_NAME}){_TUTOR_QUESTION_END}(?:\s*지금)?",
+    re.I,
+)
+_TUTOR_IDENTITY_ONLY = re.compile(
+    rf"{_TUTOR_SELF_QUESTION}(?:누구(?:야|니|인가요|예요)|정체가\s*뭐(?:야|니|예요)|"
+    rf"(?:어떤|어느)\s*(?:튜터|모델|제공자)(?:에|로)?\s*(?:연결(?:돼|되어)\s*있(?:어|나요|니)|"
+    rf"사용\s*중(?:이야|인가요)|{_TUTOR_QUESTION_END})|{_TUTOR_PROVIDER_NAME}{_TUTOR_QUESTION_END})"
+    rf"|(?:who are you|which (?:tutor|backend|provider) are you (?:using|connected to))",
+    re.I,
+)
+
+
+def _is_tutor_identity_question(text: str) -> bool:
+    if len(text) > 80 or "\n" in text:
+        return False
+    stripped = text.strip()
+    question = stripped.rstrip("?？.!").rstrip()
+    if re.fullmatch(_TUTOR_PROVIDER_NAME, question, re.I) and not stripped.endswith(("?", "？")):
+        return False
+    pair = _TUTOR_IDENTITY_PAIR.fullmatch(question)
+    return bool(_TUTOR_IDENTITY_ONLY.fullmatch(question) or pair and re.search(_TUTOR_PROVIDER_NAME, question, re.I))
+
 MCP_SETTINGS_ITEM_ROUTE = re.compile(r"/api/settings/mcp/([a-f0-9]{32})(/tools)?\Z")
 MEETING_SETTINGS_ROUTE = re.compile(r"/api/settings/meeting-connectors/(tiro|callabo|readray)(/sync)?\Z")
 READRAY_CALLBACK = "/api/settings/meeting-connectors/readray/callback"
@@ -114,8 +143,53 @@ if _public_origin and PUBLIC_ORIGIN is None:
     raise SystemExit("NOTES_DESK_PUBLIC_ORIGIN must be an HTTP(S) origin such as https://notes.example.org.")
 
 
-def _call_engine(func, *args, **kwargs) -> Any:
+_PREVIEW_LINE = "__NOTES_PREVIEW__:"
+
+
+def _stream_container_call(command, payload, timeout, on_preview) -> subprocess.CompletedProcess:
+    # Drain the child's stdout while it works. Stderr goes to an anonymous file,
+    # so provider errors and debug output cannot fill an unread pipe.
+    out = ""
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as err, subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
+        encoding="utf-8", errors="replace",
+    ) as proc:
+        def receive():
+            nonlocal out
+            for line in proc.stdout:
+                if line.startswith(_PREVIEW_LINE):
+                    try:
+                        preview = json.loads(line[len(_PREVIEW_LINE):])
+                    except ValueError:
+                        continue
+                    if isinstance(preview, str):
+                        on_preview(preview[:ne.DRAFT_PREVIEW_CHARS])
+                elif line.strip():
+                    out = line
+
+        reader = threading.Thread(target=receive, daemon=True)
+        reader.start()
+        try:
+            try:
+                proc.stdin.write(payload)
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise
+        finally:
+            reader.join()
+        err.seek(0)
+        return subprocess.CompletedProcess(command, proc.returncode, out, err.read())
+
+
+def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
     if not CONTAINER_NAME:
+        if _on_preview:
+            kwargs["_on_preview"] = _on_preview
         return func(*args, **kwargs)
 
     payload = json.dumps([args, kwargs], ensure_ascii=False)
@@ -125,6 +199,7 @@ def _call_engine(func, *args, **kwargs) -> Any:
         "import notes_engine as ne",
         f"from {func.__module__} import {func.__name__}",
         "args, kwargs = json.load(sys.stdin)",
+        *((f"kwargs['_on_preview'] = lambda text: print({_PREVIEW_LINE!r} + json.dumps(text, ensure_ascii=False), flush=True)",) if _on_preview else ()),
         "try:",
         f"    print(json.dumps({func.__name__}(*args, **kwargs), ensure_ascii=False))",
         "except ValueError as e:",
@@ -142,15 +217,17 @@ def _call_engine(func, *args, **kwargs) -> Any:
         value = os.environ.get(key)
         if value:
             env[key] = str(_container_path(Path(value)))
-    if func is connection_settings.service_settings or func.__module__ in {"mcp_connections", "meeting_sync", "readray_sync"}:
+    if func is connection_settings.service_settings or func.__module__ in {
+        "mcp_connections", "meeting_sync", "readray_sync", "scripts.plaud_sync",
+    }:
         for key in ("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "NOTES_DESK_HERMES_TUTOR_LOGIN"):
             if key in os.environ:
                 env[key] = os.environ[key]
     env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
-    proc = subprocess.run(
-        ["docker", "exec", "-i", "-u", "hermes", *env_args, CONTAINER_NAME, "python3", "-c", script],
-        input=payload, text=True, capture_output=True, timeout=7200 if func is doc_ingest.ingest_audio else 600,
-    )
+    command = ["docker", "exec", "-i", "-u", "hermes", *env_args, CONTAINER_NAME, "python3", "-c", script]
+    timeout = 7200 if func is doc_ingest.ingest_audio or func.__name__ == "run_notes_desk_sync" else 600
+    proc = (_stream_container_call(command, payload, timeout, _on_preview) if _on_preview else
+            subprocess.run(command, input=payload, text=True, capture_output=True, timeout=timeout))
     if proc.returncode != 0:
         err = proc.stderr.strip() or proc.stdout.strip() or f"docker exec rc={proc.returncode}"
         for line in reversed(err.splitlines()):
@@ -182,20 +259,27 @@ def _add_audio_availability(metadata: dict[str, Any], result: dict[str, Any]) ->
     result["has_audio"] = path is not None and path.is_file()
 
 
-def start_job(label: str, fn) -> str:
-    jid = hashlib.sha1(f"{label}:{time.time()}".encode()).hexdigest()[:12]
+def start_job(label: str, fn, *, preview_owner: str | None = None) -> str:
+    jid = secrets.token_hex(6)
     with JOBS_LOCK:
-        JOBS[jid] = {"id": jid, "label": label, "status": "running", "created_at": time.time(), "result": None, "error": None}
+        job = JOBS[jid] = {"id": jid, "label": label, "status": "running", "created_at": time.time(), "result": None, "error": None}
+        if preview_owner is not None:
+            job.update(preview_owner=preview_owner, preview_text="")
+
+    def publish_preview(preview: str) -> None:
+        with JOBS_LOCK:
+            job["preview_text"] = preview[:ne.DRAFT_PREVIEW_CHARS]
+
     def _worker():
         try:
-            res = fn()
+            result = fn(publish_preview) if preview_owner is not None else fn()
             with JOBS_LOCK:
-                JOBS[jid]["status"] = "done"
-                JOBS[jid]["result"] = res
-        except Exception as e:
+                job.update(status="done", result=result)
+                job.pop("preview_text", None)
+        except Exception as error:
             with JOBS_LOCK:
-                JOBS[jid]["status"] = "error"
-                JOBS[jid]["error"] = str(e)
+                job.update(status="error", error=str(error))
+                job.pop("preview_text", None)
     threading.Thread(target=_worker, daemon=True).start()
     return jid
 
@@ -465,6 +549,32 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(202, {"ok": True, "job_id": jid})
         return self.send_json(status, result)
 
+    def plaud_settings(self, operation: str) -> None:
+        from scripts import plaud_sync
+
+        login = self.who()
+        local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+        payload = None
+        if operation != "get":
+            if self.headers.get_content_type() != "application/json":
+                return self.send_json(415, {"ok": False, "error": "JSON 요청 형식을 확인하세요."})
+            try:
+                payload = self.read_json_body(limit=4096)
+                if not isinstance(payload, dict) or (operation == "sync" and payload):
+                    raise ValueError
+            except (UnicodeError, ValueError):
+                return self.send_json(400, {"ok": False, "error": "PLAUD 수집 요청을 확인해 주세요."})
+        try:
+            status, result = _call_engine(plaud_sync.sync_settings, login, local_admin,
+                                          operation=operation, payload=payload)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
+            self.log_message("PLAUD settings unavailable (%s)", type(error).__name__)
+            return self.send_json(503, {"ok": False, "error": "PLAUD 수집 설정을 열지 못했습니다."})
+        if operation == "sync" and status == 200:
+            jid = start_job("plaud_sync", lambda: _call_engine(plaud_sync.run_notes_desk_sync))
+            return self.send_json(202, {"ok": True, "job_id": jid})
+        return self.send_json(status, result)
+
     def readray_oauth(self, *, callback: dict[str, list[str]] | None = None) -> None:
         import readray_sync
 
@@ -558,18 +668,33 @@ class NotesHandler(BaseHTTPRequestHandler):
         login = config.get("NOTES_DESK_HERMES_TUTOR_LOGIN", "").strip()
         return bool(login and login.casefold() == self.who().strip().casefold())
 
+    def tutor_profile(self, config: dict, *, check_connection: bool = False) -> dict:
+        if self.hermes_login_matches(config):
+            try:
+                return _call_engine(ne.hermes_tutor_profile, check_connection=check_connection)
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                self.log_message("Tutor profile unavailable (%s)", type(error).__name__)
+        return {"available": False, "name": "Hermes"}
+
+    def tutor_identity_answer(self, owner: str) -> str:
+        config = ne.runtime_config()
+        if self.tutor_backend(owner, config) == "model":
+            return "지금 이 대화는 AI 튜터의 일반 모델 API를 사용합니다."
+        if not self.hermes_login_matches(config):
+            return "이 대화의 Hermes 연결을 사용하려면 계정 설정을 확인해 주세요."
+        profile = self.tutor_profile(config)
+        name = profile["name"]
+        if profile["available"]:
+            return f"지금 이 대화의 튜터는 ‘{name}’입니다. 개인 Hermes 연결을 사용합니다."
+        return f"현재 튜터는 ‘{name}’으로 설정돼 있습니다. Hermes 연결 정보가 확인되지 않습니다."
+
     def tutor_preferences(self, body: dict | None = None) -> dict:
         owner = self.tutor_owner()
         config = ne.runtime_config()
         store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
-        profile = {"available": False, "name": "Hermes"}
         want_backend = body.get("backend") if isinstance(body, dict) and "backend" in body else None
         want_mode = body.get("default_mode") if isinstance(body, dict) and "default_mode" in body else None
-        if self.hermes_login_matches(config):
-            try:
-                profile = _call_engine(ne.hermes_tutor_profile, check_connection=(want_backend == "hermes"))
-            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-                self.log_message("Tutor profile unavailable (%s)", type(error).__name__)
+        profile = self.tutor_profile(config, check_connection=(want_backend == "hermes"))
         if body is not None:
             if not isinstance(body, dict) or (want_backend is None and want_mode is None):
                 raise TutorSessionError(400, "튜터 설정 항목을 확인하세요.")
@@ -674,7 +799,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                 or (quote is not None and (not isinstance(quote, str) or len(quote) > 12_000))):
             raise TutorSessionError(400, "질문과 대화 요청 값을 확인하세요.")
         owner = self.tutor_owner()
-        hermes = None if mode == "search" else self.tutor_hermes_context(owner=owner, session_id=session_id, request_id=request_id)
+        hermes = None
         store = TutorSessions(ne.STATE_DIR / "private-tutor" / "sessions.db")
         reserve_quote = category.strip() if mode == "search" else (quote.strip() if quote is not None else None)
         pending, lease = store.reserve(owner, session_id, request_id, question.strip(), mode, reserve_quote)
@@ -684,7 +809,6 @@ class NotesHandler(BaseHTTPRequestHandler):
             return pending
         history = pending["messages"]
         selected = pending["quote"]
-        backend = {"hermes": hermes} if hermes is not None else {}
         try:
             session_kind = session.get("kind") or "tutor"
             if mode == "search":
@@ -696,13 +820,18 @@ class NotesHandler(BaseHTTPRequestHandler):
             else:
                 if session_kind == "search":
                     raise TutorSessionError(400, "검색 기록에는 일반 질문을 보낼 수 없습니다.")
-                if session["scope"] == "note":
-                    if not ne.item_available(session["item_id"]):
-                        raise TutorSessionError(404, "이 대화에 연결된 노트를 찾을 수 없습니다.")
-                    answer = _call_engine(ne.ask_tutor, session["item_id"], question.strip(), quote=selected,
-                                          mode=mode, history=history, view_key=session["view_key"], cite=True, **backend)
+                if mode in ("auto", "free") and not selected and _is_tutor_identity_question(question):
+                    answer = {"ok": True, "answer": self.tutor_identity_answer(owner), "citations": []}
                 else:
-                    answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected, **backend)
+                    hermes = self.tutor_hermes_context(owner=owner, session_id=session_id, request_id=request_id)
+                    backend = {"hermes": hermes} if hermes is not None else {}
+                    if session["scope"] == "note":
+                        if not ne.item_available(session["item_id"]):
+                            raise TutorSessionError(404, "이 대화에 연결된 노트를 찾을 수 없습니다.")
+                        answer = _call_engine(ne.ask_tutor, session["item_id"], question.strip(), quote=selected,
+                                              mode=mode, history=history, view_key=session["view_key"], cite=True, **backend)
+                    else:
+                        answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected, **backend)
                 content = answer.get("answer") if isinstance(answer, dict) and answer.get("ok") else None
                 if not isinstance(content, str) or not content.strip():
                     raise ValueError("Empty tutor answer")
@@ -788,6 +917,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             raw = raw.replace("__NOTES_BASE_PATH__", prefix)
             return self.send_bytes(200, raw.encode("utf-8"), "text/html; charset=utf-8")
 
+        if path == "/assets/meeting-apps.png":
+            return self.send_bytes(200, (HERE / "assets" / "meeting-apps.png").read_bytes(), "image/png", cache="no-cache")
+
         if path in ("/assets/mermaid-10.9.8.min.js", "/assets/render-mermaid.js"):
             asset = HERE / path.lstrip("/")
             if asset.is_file():
@@ -813,6 +945,8 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.mcp_settings("list")
         if path == "/api/settings/meeting-connectors":
             return self.meeting_settings("list")
+        if path == "/api/settings/plaud":
+            return self.plaud_settings("get")
         if path == READRAY_CALLBACK:
             return self.readray_oauth(callback=q)
 
@@ -834,7 +968,10 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "templates": poster_design.template_options()})
 
         if path == "/api/templates":
-            return self.send_settings_result("템플릿 불러오기", lambda: {"templates": ne.load_templates()})
+            return self.send_settings_result("템플릿 불러오기", lambda: {
+                "templates": ne.load_templates(),
+                "generation_options": _call_engine(ne.template_generation_options),
+            })
 
         if path == "/api/glossary":
             return self.send_settings_result("사전 불러오기", lambda: {"glossary": ne.load_glossary()})
@@ -851,7 +988,11 @@ class NotesHandler(BaseHTTPRequestHandler):
         if path.startswith("/api/jobs/"):
             jid = path[len("/api/jobs/"):]
             with JOBS_LOCK:
-                job = JOBS.get(jid)
+                entry = JOBS.get(jid)
+                owner = entry.get("preview_owner") if entry else None
+                job = {key: value for key, value in entry.items() if key != "preview_owner"} if (
+                    entry and (owner is None or owner == self.tutor_owner())
+                ) else None
             if not job:
                 return self.send_json(404, {"ok": False, "error": "Job not found"})
             return self.send_json(200, {"ok": True, "job": job})
@@ -918,6 +1059,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         path, _ = self.norm_path()
         if path == "/api/settings/connections":
             return self.connection_settings(write=True)
+        if path == "/api/settings/plaud":
+            return self.plaud_settings("update")
         meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)
         if meeting and not meeting[2]:
             return self.meeting_settings("update", meeting[1])
@@ -1021,6 +1164,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         if not self.guard_write():
             return
         path, _ = self.norm_path()
+        if path == "/api/settings/plaud/sync":
+            return self.plaud_settings("sync")
         if path == "/api/settings/meeting-connectors/readray/authorize":
             return self.readray_oauth()
         meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)
@@ -1215,18 +1360,12 @@ class NotesHandler(BaseHTTPRequestHandler):
             if not ne.item_available(item_id):
                 return self.send_json(404, {"ok": False, "error": "노트를 찾을 수 없습니다."})
             if action == "meta":
-                meta = ne.load_meta(item_id)
-                prev_cat = meta.get("category")
-                for k in ("title", "category", "series"):
-                    if k in body and body[k] is not None:
-                        value = str(body[k]).strip()
-                        if k == "category" and value != prev_cat:
-                            meta["category_source"] = "manual"
-                            if meta.get("kind") != "study" and value != "study" and meta.get("recommended_template") in ("", None, prev_cat, "timeline"):
-                                meta["recommended_template"] = "timeline" if value == "memo" else value
-                        meta[k] = value
-                ne.save_meta(item_id, meta)
-                ne.index_item(item_id)
+                try:
+                    meta = ne.update_item_metadata(item_id, body)
+                except ne.NoteEditError as error:
+                    return self.send_json(error.status, {"ok": False, "error": str(error)})
+                except (OSError, sqlite3.Error):
+                    return self.send_json(503, {"ok": False, "error": "노트 정보를 저장하지 못했습니다. 다시 시도해 주세요."})
                 return self.send_json(200, {"ok": True, "meta": meta})
 
             if action == "pin-qa":
@@ -1254,7 +1393,10 @@ class NotesHandler(BaseHTTPRequestHandler):
                 template_key = str(body.get("template_key") or "detailed")
                 difficulty = str(body.get("difficulty") or "standard")
                 visual = body.get("visual", "auto")
+                generation_model = body.get("generation_model", "default")
                 custom_instruction = str(body.get("custom_instruction") or "").strip()
+                if generation_model not in ("default", "flash_lite"):
+                    return self.send_json(400, {"ok": False, "error": "지원하지 않는 작성 모델입니다."})
                 if len(custom_instruction) > 400:
                     return self.send_json(400, {"ok": False, "error": "추가 강조 요청은 400자 이내로 입력해 주세요."})
                 if visual not in ("auto", "none", "diagram", "image"):
@@ -1267,17 +1409,33 @@ class NotesHandler(BaseHTTPRequestHandler):
                     return self.send_json(409, {"ok": False, "error": "Google Meet가 제공한 요약은 Google 문서에서 동기화됩니다."})
                 if not ne.get_template_def(template_key):
                     return self.send_json(400, {"ok": False, "error": "템플릿을 찾을 수 없습니다."})
+                if generation_model == "flash_lite":
+                    try:
+                        available = _call_engine(ne.template_generation_options)["flash_lite"]
+                    except (OSError, RuntimeError, subprocess.SubprocessError):
+                        return self.send_json(503, {"ok": False, "error": "Flash-Lite 설정을 확인할 수 없습니다."})
+                    if not available:
+                        return self.send_json(409, {"ok": False, "error": "Flash-Lite를 쓰려면 설정에서 Gemini API 키를 연결하세요."})
                 payload = {
                     "item_id": item_id,
                     "template_key": template_key,
                     "difficulty": difficulty,
                     "model": body.get("model") or None,
+                    "generation_model": generation_model,
                     "restore_deleted": True,
                     "expected_revision": ne.view_revision(item_id, view_key),
                     "visual": visual,
                     "custom_instruction": custom_instruction,
                 }
-                jid = start_job("generate", lambda: _call_engine(ne.generate_view, **payload))
+                def generate_view_job(publish):
+                    result = _call_engine(ne.generate_view, _on_preview=publish, _defer_embeddings=True, **payload)
+                    if result.get("ok") and not result.get("skipped"):
+                        start_job("rag-index", lambda: _call_engine(
+                            ne.index_item_embeddings, item_id, missing_only=True,
+                        ))
+                    return result
+
+                jid = start_job("generate", generate_view_job, preview_owner=self.tutor_owner())
                 return self.send_json(202, {"ok": True, "job_id": jid})
 
             if action == "regenerate-watch-note":
@@ -1348,7 +1506,10 @@ def main() -> int:
     sys.stderr.write(f"notes-desk listening on http://{HOST}:{PORT}{BASE_PATH or '/'} (engine={mode}, data={DATA_DIR})\n")
     if not CONTAINER_NAME:
         from meeting_schedule import watch
+        from scripts.plaud_sync import watch_notes_desk_sync
+
         threading.Thread(target=watch, name="meeting-sync", daemon=True).start()
+        threading.Thread(target=watch_notes_desk_sync, name="plaud-sync", daemon=True).start()
     srv.serve_forever()
     return 0
 

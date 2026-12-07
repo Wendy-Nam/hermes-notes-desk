@@ -588,6 +588,9 @@ def save_material(ne, material, *, first_import_only=False, source_document=""):
         recorded_at = recorded_at or meta.get("recorded_at") or datetime.now(ne.KST).strftime("%Y-%m-%d %H:%M KST")
         note_title = meta.get("title") if previous and meta.get("title") and meta.get("title") != meta.get("orig_title") else title
         category = meta.get("category") if meta.get("kind") == "transcript" else ""
+        interview = ne._interview_recording(note_title, script)
+        if interview and not (meta.get("category_locked") or meta.get("category_source") == "manual"):
+            category = "memo"
         category = category or ("sales" if ne._explicit_customer_sales_title(note_title) else "meeting")
         saved_brief_hash = old_brief_hash
         saved_script_hash = old_script_hash

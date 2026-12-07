@@ -21,6 +21,7 @@ CLI:
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import hmac
 import json
@@ -34,7 +35,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
 
@@ -443,11 +446,7 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    os.makedirs(STATE_DIR, exist_ok=True)
-    tmp = STATE_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, STATE_PATH)
+    _store_sync_json(Path(STATE_PATH), state)
 
 
 def load_token() -> dict:
@@ -506,14 +505,28 @@ def api_get(tok: dict, path: str):
         return json.load(r)
 
 
-def list_files(tok: dict, limit: int = 50):
-    data = api_get(tok, f"files?limit={limit}")
-    if isinstance(data, dict):
-        for key in ("data", "files", "items", "list"):
-            if isinstance(data.get(key), list):
-                return data[key]
-        return []
-    return data or []
+def list_files(tok: dict) -> list[dict]:
+    """List all recordings before applying the CLI's per-run transcription limit."""
+    page_size = 50
+    page = 1
+    files = {}
+    while True:
+        data = api_get(tok, f"files?page={page}&page_size={page_size}")
+        if isinstance(data, dict):
+            rows = next((data[key] for key in ("data", "files", "items", "list")
+                         if isinstance(data.get(key), list)), [])
+            reported_size = data.get("page_size")
+            effective_size = reported_size if type(reported_size) is int and reported_size > 0 else page_size
+        else:
+            rows = data if isinstance(data, list) else []
+            effective_size = page_size
+        before = len(files)
+        for row in rows:
+            if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"]:
+                files.setdefault(row["id"], row)
+        if len(rows) < effective_size or len(files) == before:
+            return list(files.values())
+        page += 1
 
 
 def fmt_dur(ms) -> str:
@@ -661,8 +674,108 @@ def release_lock() -> None:
         pass
 
 
-def main() -> int:
-    args = sys.argv[1:]
+_SYNC_DEFAULTS = {"scheduler": "hermes", "enabled": False, "interval_minutes": 30}
+_SYNC_BATCH_SIZE = 4
+
+
+def _store_sync_json(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        pending = Path(stream.name)
+        try:
+            json.dump(value, stream, ensure_ascii=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
+def _sync_preferences() -> dict:
+    path = Path(STATE_DIR) / "plaud-sync-settings.json"
+    try:
+        return {**_SYNC_DEFAULTS, **json.loads(path.read_text(encoding="utf-8"))}
+    except FileNotFoundError:
+        return dict(_SYNC_DEFAULTS)
+
+
+def _last_sync_run() -> dict | None:
+    path = Path(STATE_DIR) / "plaud-sync-run.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
+def _sync_due(preferences: dict) -> bool:
+    last = _last_sync_run()
+    if not last:
+        return True
+    started = datetime.fromisoformat(last["started_at"])
+    return (datetime.now(timezone.utc) - started).total_seconds() >= preferences["interval_minutes"] * 60
+
+
+def _utc_timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _sync_result(status: str, *, discovered: int = 0, imported: int = 0, failed: int = 0) -> dict:
+    return {"status": status, "discovered": discovered, "imported": imported, "failed": failed}
+
+
+def _save_sync_run(started: str, result: dict) -> None:
+    _store_sync_json(Path(STATE_DIR) / "plaud-sync-run.json", {
+        **result, "started_at": started, "finished_at": None if result["status"] == "running" else _utc_timestamp(),
+    })
+
+
+def update_sync_preferences(payload: dict) -> dict:
+    if (not isinstance(payload, dict) or payload.keys() != _SYNC_DEFAULTS.keys()
+            or payload["scheduler"] not in ("hermes", "notes_desk")
+            or type(payload["enabled"]) is not bool or type(payload["interval_minutes"]) is not int
+            or not 1 <= payload["interval_minutes"] <= 1440):
+        raise ValueError("자동 수집 간격은 1~1440분으로 설정하세요.")
+    _store_sync_json(Path(STATE_DIR) / "plaud-sync-settings.json", payload)
+    return payload
+
+
+def sync_settings(login: str, local_admin: bool, *, operation: str, payload: dict | None = None) -> tuple[int, dict]:
+    from connection_settings import installation_settings, is_settings_admin
+
+    engine = _load_notes_engine()
+    baseline = installation_settings(engine.load_env_map(), os.environ)
+    if not is_settings_admin(baseline, login, local_admin):
+        return 403, {"ok": False, "error": "PLAUD 수집을 관리할 권한이 없습니다."}
+    configured = Path(TOKEN_PATH).is_file()
+    try:
+        settings = update_sync_preferences(payload) if operation == "update" else _sync_preferences()
+    except ValueError as error:
+        return 400, {"ok": False, "error": str(error)}
+    if operation == "sync" and not configured:
+        return 409, {"ok": False, "error": "서버에 PLAUD 계정 연결이 필요합니다."}
+    return 200, {"ok": True, **settings, "configured": configured, "last_run": _last_sync_run()}
+
+
+def run_notes_desk_sync(*, scheduled: bool = False) -> dict:
+    if not Path(TOKEN_PATH).is_file():
+        return _sync_result("skipped")
+    try:
+        result = _sync_entry(["--limit", str(_SYNC_BATCH_SIZE)], origin="scheduled" if scheduled else "manual")
+    except Exception as error:
+        log(f"Notes Desk PLAUD sync failed ({type(error).__name__})")
+        result = _sync_result("error")
+    if result["status"] == "error":
+        return {**result, "ok": False, "error": "PLAUD 녹음을 가져오지 못했습니다. 설정에서 최근 수집 결과를 확인해 주세요."}
+    return result
+
+
+def watch_notes_desk_sync() -> None:
+    while True:
+        run_notes_desk_sync(scheduled=True)
+        time.sleep(max(1, 60 - time.time() % 60))
+
+
+def _sync_entry(args: list[str], *, origin: str) -> dict:
     if "--reprocess" in args:
         idx = args.index("--reprocess")
         target_path = args[idx + 1]
@@ -671,7 +784,7 @@ def main() -> int:
             raise RuntimeError("notes_engine unavailable")
         res = ne.reprocess_existing_file(target_path)
         out(json.dumps(res, ensure_ascii=False, indent=2))
-        return 0
+        return _sync_result("complete")
 
     check = "--check" in args
     dry = "--dry-run" in args
@@ -681,6 +794,55 @@ def main() -> int:
     if "--limit" in args:
         limit = int(args[args.index("--limit") + 1])
 
+    read_only = check or dry
+    if origin != "hermes" and (retry_all or mark):
+        raise ValueError("Notes Desk sync can only import new recordings.")
+    if origin == "hermes" and not read_only and not mark and not retry_all:
+        if _sync_preferences()["scheduler"] == "notes_desk":
+            return _sync_result("skipped")
+    config = _sync_preferences() if origin == "scheduled" else None
+    if config and (config["scheduler"] != "notes_desk" or not config["enabled"]):
+        return _sync_result("skipped")
+
+    # All entry points share the provider's token and done index. Keep a
+    # process-owned guard even if a long transcription exceeds the old lock TTL.
+    os.makedirs(STATE_DIR, exist_ok=True)
+    fd = os.open(LOCK_PATH + ".guard", os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(fd, "a") as guard:
+        try:
+            fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return _sync_result("busy")
+        # Another process could change ownership while this task was waiting.
+        preferences = _sync_preferences()
+        if origin == "scheduled":
+            if preferences["scheduler"] != "notes_desk" or not preferences["enabled"] or not _sync_due(preferences):
+                return _sync_result("skipped")
+        elif origin == "hermes" and not read_only and not mark and not retry_all and preferences["scheduler"] == "notes_desk":
+            return _sync_result("skipped")
+        if not acquire_lock():
+            return _sync_result("busy")
+        try:
+            should_log = not (read_only or mark)
+            started = _utc_timestamp()
+            if should_log:
+                _save_sync_run(started, _sync_result("running"))
+            try:
+                result = _sync_recordings(check=check, dry=dry, mark=mark, retry_all=retry_all, limit=limit,
+                                          notify=origin == "hermes")
+            except Exception:
+                if should_log:
+                    _save_sync_run(started, _sync_result("error"))
+                raise
+            if should_log:
+                _save_sync_run(started, result)
+            return result
+        finally:
+            release_lock()
+
+
+def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
+                     limit: int | None, notify: bool) -> dict:
     tok = ensure_token()
     try:
         files = list_files(tok)
@@ -695,14 +857,18 @@ def main() -> int:
 
     state = load_state()
     done = state.setdefault("done", {})
-    new = files if retry_all else [f for f in files if f["id"] not in done]
+    pending_files = {fid: row["pending"] for fid, row in done.items()
+                     if isinstance(row, dict) and row.get("pending")}
+    new = files if retry_all else [
+        f for f in files if f["id"] not in done or f["id"] in pending_files
+    ]
 
     if check:
         out(f"플라우드 {len(files)}건 중 신규 {len(new)}건")
         for f in files[:8]:
             flag = "NEW " if f["id"] in {n["id"] for n in new} else "    "
             out(f"{flag}{_resolve_kst_stamp(f)[0][:16]} · {fmt_dur(f.get('duration'))} · {f.get('name')}")
-        return 0
+        return _sync_result("complete", discovered=len(new))
 
     if dry or mark:
         if mark:
@@ -713,76 +879,102 @@ def main() -> int:
             out(f"신규 {len(new)}건을 처리 완료로 표시")
         else:
             out(f"신규 {len(new)}건 (전사 안 함)")
-        return 0
+        return _sync_result("complete", discovered=len(new))
 
     if not new:
-        return 0
-
-    if not acquire_lock():
-        log("lock busy, skip")
-        return 0
+        return _sync_result("complete", discovered=len(new))
 
     processed, failed = [], []
-    todo = new if limit is None else new[:limit]
-    try:
-        settings = _transcription_config()
-        key = groq_key(settings)
-        os.makedirs(AUDIO_DIR, exist_ok=True)
-        for f in todo:
-            fid = f["id"]
-            try:
-                meta = api_get(tok, f"files/{fid}")
-                if isinstance(meta.get("data"), dict):
-                    meta = meta["data"]
-                meta.setdefault("id", fid)
-                url = meta.get("presigned_url") or meta.get("presignedUrl")
-                if not url:
-                    raise RuntimeError("no presigned_url")
-                audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
-                with tempfile.NamedTemporaryFile(mode="wb", dir=AUDIO_DIR, prefix=f".{fid}-", suffix=".tmp", delete=False) as fh:
-                    tmp_audio = fh.name
-                    try:
-                        with urllib.request.urlopen(
-                                urllib.request.Request(url, headers={"User-Agent": UA}), timeout=300) as r:
-                            shutil.copyfileobj(r, fh, length=262144)
-                        fh.flush()
-                        os.fsync(fh.fileno())
-                        os.chmod(tmp_audio, 0o600)
-                        os.replace(tmp_audio, audio_path)
-                    finally:
-                        if os.path.exists(tmp_audio):
-                            os.unlink(tmp_audio)
-                transcript, segments = transcribe_file(audio_path, key, context_hint=str(meta.get("name") or ""), settings=settings)
-                if not transcript.strip():
-                    raise RuntimeError("empty transcript")
-                note = write_note(meta, transcript, audio_path, transcription_model=settings.get("PLAUD_GROQ_MODEL") or GROQ_MODEL)
-                done[fid] = {
-                    "note": note, "at": int(time.time()),
-                    "chars": len(transcript), "segments": len(segments),
-                    "name": meta.get("name"),
-                }
-                state["done"] = done
-                save_state(state)
-                processed.append((meta, fmt_dur(meta.get("duration")), len(transcript),
-                                  fid, note, audio_path, transcript, segments))
-                log(f"ok {fid} {len(transcript)}chars segs={len(segments)} -> {note}")
-            except Exception as e:
-                failed.append((f.get("name") or fid, str(e)[:120]))
-                log(f"fail {fid}: {e}")
-    finally:
-        release_lock()
-
     ne = _load_notes_engine()
+    todo = new if limit is None else new[:limit]
+    settings = _transcription_config()
+    os.makedirs(AUDIO_DIR, exist_ok=True)
+    for f in todo:
+        fid = f["id"]
+        try:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", fid):
+                raise ValueError("Invalid recording ID")
+            if pending := pending_files.get(fid):
+                processed.append((pending["meta"], fmt_dur(pending["meta"].get("duration")),
+                                  len(pending["transcript"]), fid, done[fid]["note"], pending["audio"],
+                                  pending["transcript"], pending["segments"]))
+                continue
+            meta = api_get(tok, f"files/{fid}")
+            if isinstance(meta.get("data"), dict):
+                meta = meta["data"]
+            meta.setdefault("id", fid)
+            url = meta.get("presigned_url") or meta.get("presignedUrl")
+            if not url:
+                raise RuntimeError("no presigned_url")
+            audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
+            with tempfile.NamedTemporaryFile(mode="wb", dir=AUDIO_DIR, prefix=f".{fid}-", suffix=".tmp", delete=False) as fh:
+                tmp_audio = fh.name
+                try:
+                    with urllib.request.urlopen(
+                            urllib.request.Request(url, headers={"User-Agent": UA}), timeout=300) as r:
+                        shutil.copyfileobj(r, fh, length=262144)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                    os.chmod(tmp_audio, 0o600)
+                    os.replace(tmp_audio, audio_path)
+                finally:
+                    if os.path.exists(tmp_audio):
+                        os.unlink(tmp_audio)
+            transcript, segments = transcribe_file(audio_path, groq_key(settings), context_hint=str(meta.get("name") or ""), settings=settings)
+            if not transcript.strip():
+                raise RuntimeError("empty transcript")
+            note = write_note(meta, transcript, audio_path, transcription_model=settings.get("PLAUD_GROQ_MODEL") or GROQ_MODEL)
+            done[fid] = {
+                "note": note, "at": int(time.time()),
+                "chars": len(transcript), "segments": len(segments),
+                "name": meta.get("name"),
+            }
+            if not notify:
+                done[fid]["pending"] = {
+                    "audio": audio_path, "transcript": transcript, "segments": segments,
+                    "meta": {key: meta.get(key) for key in ("id", "name", "duration")},
+                }
+            state["done"] = done
+            save_state(state)
+            processed.append((meta, fmt_dur(meta.get("duration")), len(transcript),
+                              fid, note, audio_path, transcript, segments))
+            log(f"ok {fid} {len(transcript)}chars segs={len(segments)} -> {note}")
+        except Exception as e:
+            failed.append((f.get("name") or fid, str(e)[:120]))
+            log(f"fail {fid}: {type(e).__name__}")
+
     unsent = []
+    indexed = 0
     for meta, dur, chars, fid, note, audio_path, transcript, segments in processed:
         name = meta.get("name") or fid
         rel = f"02_work/plaud-inbox/{os.path.basename(note)}"
         res = None
         if ne:
             try:
+                if done[fid].get("pending"):
+                    path = Path(note)
+                    iid = ne._make_plaud_item_id({"plaud_id": fid}, path)
+                    with closing(ne.get_db()) as conn:
+                        exists = conn.execute("SELECT 1 FROM items WHERE id = ?", (iid,)).fetchone()
+                        deleted = ne._item_deleted(conn, iid)
+                    if deleted or exists:
+                        done[fid].pop("pending", None)
+                        save_state(state)
+                        if exists:
+                            indexed += 1
+                        continue
                 res = ne.process_plaud_note(note, meta, transcript, segments=segments, audio_path=audio_path)
             except Exception as e:
-                log(f"notes_engine fail {fid}: {e}")
+                log(f"notes_engine fail {fid}: {type(e).__name__}")
+
+        if res:
+            indexed += 1
+            if done[fid].pop("pending", None):
+                save_state(state)
+        elif not notify:
+            failed.append((name, "Notes Desk에서 노트를 색인하지 못했습니다."))
+        if not notify:
+            continue
 
         if res:
             rel = f"02_work/plaud-inbox/{os.path.basename(res.get('md_path') or note)}"
@@ -822,8 +1014,17 @@ def main() -> int:
             lines.append(f"· {name} ({dur}, {chars:,}자)")
         lines.append("→ `02_work/plaud-inbox/`")
         out("\n".join(lines))
-    if failed:
+    if failed and notify:
         out("⚠️ 실패: " + " / ".join(f"{n} ({e})" for n, e in failed))
+    status = "partial" if indexed and failed else "error" if failed else "complete"
+    return _sync_result(status, discovered=len(new), imported=indexed if not notify else len(processed), failed=len(failed))
+
+
+def main() -> int:
+    if sys.argv[1:] == ["--notes-desk-scheduled"]:
+        result = run_notes_desk_sync(scheduled=True)
+        return 1 if result["status"] == "error" else 0
+    _sync_entry(sys.argv[1:], origin="hermes")
     return 0
 
 

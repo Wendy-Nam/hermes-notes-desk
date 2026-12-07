@@ -199,3 +199,45 @@ class RagSearchTest(TestCase):
             hits = engine.rag_search("솔방울가상인물가 부당함을 느꼈을 상황을 전부 찾아줘", top_k=8)
         self.assertEqual([h["item_id"] for h in hits], ["relevant_unfair"])
         self.assertIn("부당함을 토로했다", hits[0]["text"])
+
+    def test_person_evidence_requires_relevant_attributed_source_and_keeps_turn_time(self):
+        glossary = {"settings": {"people": [
+            {"name": "문가람", "aliases": ["가람"]},
+            {"name": "Garam Moon", "aliases": ["가람"]},
+        ]}}
+        scripts = {
+            "mention": "### 00:12:10\n동료：문가람님이 캘린더 주소를 공유했습니다.",
+            "other": "### 00:12:10\n다른 화자：제가 그런 억울한 기분이 들었어요. 문가람님도 들었나요?",
+            "reported_other": "### 00:12:10\nGaram Moon：제가 듣기로 다른 팀원이 억울했다고 합니다.",
+            "example": "### 00:12:10\nGaram Moon：예를 들면 제가 억울하다고 말하는 사람이 있다고 가정하죠.",
+            "negated": "### 00:12:10\nGaram Moon：저는 계약을 다시 논의해서 억울하지도 않습니다.",
+            "script_evidence": (
+                "### 00:01:30\n동료：문가람님이 캘린더를 공유했어요.\n\n"
+                "### 00:12:10\n동료：다음 안건은 업무 분담입니다.\n"
+                "Garam Moon：제가 맡지 않은 일까지 책임져야 했어요. 몹시 억울했어요.\n"
+                "동료：일정은 다음 주입니다."
+            ),
+            "context_evidence": "### 00:20:35\nGaram Moon：저한테 계약을 그대로 서명하라고 강요해서 이유를 물었습니다.",
+        }
+        for note_id, script in scripts.items():
+            source = self.add_source(note_id, note_id, script, kind="transcript", category="meeting")
+            (source / "refined.md").write_text(script, encoding="utf-8")
+            engine.save_meta(note_id, {**engine.load_meta(note_id), "source_type": "google_meet"})
+            engine.index_item(note_id)
+        with (
+            patch.object(engine, "load_glossary", return_value=glossary),
+            patch.object(engine, "embed_texts", side_effect=OSError("Unavailable")) as embed,
+        ):
+            hits = engine.rag_search("문가람이 억울했을 파트들을 찾아줘")
+            self.assertEqual([h["item_id"] for h in hits], ["script_evidence", "context_evidence"])
+            direct, situation = hits
+            self.assertEqual((direct["view_key"], direct["timestamp"], direct["evidence_label"]),
+                             ("refined", "00:12:10", "당사자의 직접 표현"))
+            self.assertIn("Garam Moon：제가 맡지 않은 일", direct["citation_snippet"])
+            self.assertEqual(situation["evidence_label"], "당사자가 겪었다고 말한 상황")
+            self.assertFalse(engine.rag_search("문가람이 불안했던 부분을 찾아줘"))
+            self.assertFalse(engine.rag_search("문가람이 억울했던 부분을 찾아줘", item_ids=["mention"]))
+            result = engine.rag_ask("문가람이 불안했던 부분을 찾아줘")
+            self.assertEqual(result["citations"], [])
+            self.assertNotIn("인덱싱", result["answer"])
+        embed.assert_not_called()

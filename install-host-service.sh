@@ -64,7 +64,7 @@ STATE_DIR="${NOTES_DESK_STATE_DIR:-$DATA_DIR/state/notes-desk}"
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
   mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
-  assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
+  assets/meeting-apps.png assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
   persona.example.yaml requirements.txt scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py server.py
   skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py
 )
@@ -214,6 +214,26 @@ AccuracySec=1s
 [Install]
 WantedBy=timers.target
 UNIT
+cat > "$UNIT_TMP/notes-desk-plaud.service" <<UNIT
+[Unit]
+Description=Collect new Notes Desk PLAUD recordings
+After=network-online.target docker.service
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+Environment=DOCKER_CONFIG=${DOCKER_CONFIG_DIR}
+Environment="NOTES_DESK_STATE_DIR=${CONTAINER_STATE_DIR}"
+ExecStart=${RUN_AS_HERMES[*]} docker --host "unix://${DOCKER_SOCKET}" exec -u hermes -e "NOTES_DESK_DATA_DIR=${CONTAINER_DATA_DIR}" -e "NOTES_DESK_APP_DIR=${CONTAINER_APP_DIR}" -e NOTES_DESK_STATE_DIR ${CONTAINER} python3 -B "${CONTAINER_APP_DIR}/scripts/plaud_sync.py" --notes-desk-scheduled
+UNIT
+cat > "$UNIT_TMP/notes-desk-plaud.timer" <<'UNIT'
+[Unit]
+Description=Check the Notes Desk PLAUD sync schedule every minute
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
 chmod 0644 "$UNIT_TMP"/*
 mv -f -- "$UNIT_TMP"/* "$UNIT_DIR/"
 
@@ -221,7 +241,7 @@ systemctl daemon-reload
 systemctl enable notes-desk.service
 systemctl restart notes-desk.service
 systemctl is-active notes-desk.service
-systemctl enable --now notes-desk-rag-retry.timer notes-desk-meetings@{tiro,callabo,readray}.timer
+systemctl enable --now notes-desk-rag-retry.timer notes-desk-plaud.timer notes-desk-meetings@{tiro,callabo,readray}.timer
 
 if command -v tailscale >/dev/null; then
   tailscale serve --bg --set-path "$BASE_PATH" "http://127.0.0.1:$PORT"

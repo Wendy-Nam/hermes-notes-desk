@@ -61,6 +61,7 @@
     --sidebar-width: 284px;
     display: grid;
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     height: 100vh; height: 100dvh;
     overflow: hidden;
     background:
@@ -142,8 +143,10 @@
   }
   .multi-bar.show { display: flex; }
 
-  .item-list { flex: 1; overflow-y: auto; padding: 6px 8px 20px; }
-  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: #EAEAE7; }
+  .item-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 6px 8px 20px; }
+  .item-list:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .item-count { flex: none; margin: 6px 14px 0; color: var(--muted); font-size: 12px; }
+  .sidebar-footer { flex-shrink: 0; margin-top: auto; border-top: 1px solid var(--rule); padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: #EAEAE7; }
   .sidebar-settings {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 0 9px;
     border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font-weight: 650;
@@ -402,6 +405,14 @@
     padding: 2px 4px; border-radius: 5px; cursor: pointer;
     --chevron-inset: 7px;
   }
+  .doc-timing {
+    border: 0; background: transparent; color: var(--muted); font: inherit; padding: 2px 4px;
+    border-radius: 5px; cursor: pointer; text-align: start; text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+  .doc-timing:hover, .doc-timing:focus-visible { background: var(--canvas); color: var(--ink); }
+  .note-timing-fields { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
+  #noteTimingDuration { width: 100%; }
   .doc-inline-select:hover, .doc-inline-input:hover, .doc-inline-input:focus {
     background-color: var(--canvas); outline: none;
   }
@@ -611,10 +622,8 @@
   .chat-edit-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 10px; }
   .chat-history-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .chat-history-actions .btn { min-height: 34px; }
-  .chat-history-new { display: flex; gap: 6px; }
-  .chat-history-new .icon-btn {
-    width: 42px; height: 42px; border: 1px solid var(--rule); border-radius: 50%; background: var(--surface);
-  }
+  #chatNewBtn { padding-inline: 16px; border-radius: 999px; }
+  #chatNewSearchBtn { align-self: flex-end; margin: 6px 12px; }
   .chat-messages {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     background: var(--canvas); padding: 16px 12px; display: flex; flex-direction: column; gap: 11px;
@@ -624,14 +633,17 @@
   .chat-history-status:empty { display: none; }
   .chat-history-status[role="alert"] { color: #a23b20; }
   .chat-session-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .chat-history-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
-  .chat-history-delete { min-width: 40px; min-height: 44px; color: var(--muted); }
-  .chat-history-delete:hover, .chat-history-delete:focus-visible { color: #a23b20; }
+  .chat-history-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    padding-right: 4px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface);
+  }
+  .chat-history-row:focus-within, .chat-history-row:hover { border-color: var(--accent); }
+  .chat-history-more { width: 44px; height: 44px; font-size: 20px; }
+  .chat-history-delete { grid-column: 1 / -1; justify-self: end; margin: 0 0 4px; color: #a23b20; }
   .chat-session {
     display: grid; gap: 4px; width: 100%; min-height: 49px; padding: 8px 10px;
-    text-align: start; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 9px;
+    text-align: start; color: var(--ink); background: transparent; border: 0; border-radius: 9px;
   }
-  .chat-session:focus-visible, .chat-session:hover { border-color: var(--accent); }
   .chat-session strong, .chat-session span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-session strong { font-size: var(--text-sm); }
   .chat-session span { color: var(--muted); font-size: 12px; }
@@ -816,7 +828,9 @@
   .connection-fields { padding: 14px 12px 0; }
   .connection-key-status { margin: 6px 0; color: var(--muted); font-size: var(--text-sm); }
   .connection-clear .connection-clear-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
-  .connection-clear input { width: auto; accent-color: var(--accent); }
+  .connection-clear input[type="checkbox"] { flex: none; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); }
+  .connection-clear-label span { word-break: keep-all; overflow-wrap: normal; }
+  .connection-advanced h4 { margin: 16px 0 4px; font-size: var(--text-sm); }
   .connection-primary { margin: 0; padding: 0; border: 0; min-width: 0; }
   .connection-primary[hidden] { display: none; }
   .connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -831,8 +845,15 @@
   .connection-model-picker select { flex: 1 1 100px; min-width: 0; max-width: 100%; }
   .connection-model-picker [hidden] { display: none; }
   .connection-model-picker [data-model-show-all] { flex: 0 0 auto; }
-  .mcp-list { display: grid; gap: 10px; }
-  .mcp-entry, .mcp-editor { padding: 13px 14px; border: 1px solid var(--rule); border-radius: 10px; }
+  .mcp-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .mcp-entry, .mcp-editor { min-width: 0; padding: 15px 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); }
+  .mcp-entry:focus-within { border-color: color-mix(in srgb, var(--accent) 42%, var(--rule)); box-shadow: 0 0 0 3px var(--accent-tint); }
+  .mcp-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .mcp-brand h4 { margin: 0; }
+  .mcp-mark { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; border-radius: 10px; background: var(--canvas); color: var(--ink-strong); font-size: 11px; font-weight: 750; }
+  .mcp-entry-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .mcp-entry-state { padding: 4px 8px; border-radius: 999px; background: var(--canvas); color: var(--muted); font-size: 11px; font-weight: 650; }
+  .mcp-entry[data-enabled="true"] .mcp-entry-state { background: var(--accent-tint); color: var(--ink-strong); }
   .mcp-editor { display: grid; gap: 12px; margin-bottom: 16px; }
   .mcp-editor .field, .mcp-editor h4 { margin: 0; }
   .mcp-editor input:not([type="checkbox"]) { width: 100%; }
@@ -843,18 +864,48 @@
   .mcp-tools li + li { margin-top: 7px; }
   .mcp-tools li p { margin: 3px 0 0; color: var(--muted); white-space: pre-wrap; }
   .mcp-toggle[aria-checked="true"] { background: var(--accent-tint); color: var(--ink-strong); }
-  .meeting-apps { display: grid; gap: 10px; }
-  .meeting-app { border: 1px solid var(--rule); border-radius: 10px; padding: 13px 14px; }
+  .meeting-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .meeting-app {
+    min-width: 0; padding: 15px 16px; border: 1px solid var(--rule); border-radius: 12px;
+    background: var(--surface); transition: border-color .16s ease, box-shadow .16s ease;
+  }
+  .meeting-app:focus-within { border-color: color-mix(in srgb, var(--accent) 42%, var(--rule)); box-shadow: 0 0 0 3px var(--accent-tint); }
   .meeting-app-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .meeting-app-header h4 { margin: 0; }
-  .meeting-app-status { margin: 7px 0 10px; overflow-wrap: anywhere; }
-  .meeting-app-editor { margin-top: 10px; }
-  .meeting-app-editor form { padding: 12px 0 0; display: grid; gap: 11px; }
+  .meeting-app-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .meeting-app-mark {
+    display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; border-radius: 10px;
+    background-image: url("__NOTES_BASE_PATH__/assets/meeting-apps.png"); background-size: 500% 100%;
+    background-repeat: no-repeat; background-position-y: center; background-color: var(--canvas);
+  }
+  .meeting-app-mark[data-meeting-brand="tiro"] { background-position-x: 0%; }
+  .meeting-app-mark[data-meeting-brand="callabo"] { background-position-x: 25%; }
+  .meeting-app-mark[data-meeting-brand="readray"] { background-position-x: 50%; }
+  .meeting-app-mark[data-meeting-brand="google-meet"] { background-position-x: 75%; }
+  .meeting-app-mark[data-meeting-brand="plaud"] { background-position-x: 100%; }
+  .meeting-app-header h4 { margin: 0; overflow-wrap: anywhere; }
+  .meeting-app-badge {
+    flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; background: var(--canvas);
+    color: var(--muted); font-size: 11px; line-height: 1.3; font-weight: 650;
+  }
+  .meeting-app[data-connection-state="connected"] .meeting-app-badge,
+  .meeting-app[data-connection-state="enabled"] .meeting-app-badge { background: var(--accent-tint); color: var(--ink-strong); }
+  .meeting-app-status { margin: 10px 0; min-height: 1.4em; overflow-wrap: anywhere; }
+  .meeting-app .connection-actions { min-height: 34px; }
+  .meeting-app-editor { margin-top: 12px; border-top: 1px solid var(--rule); }
+  .meeting-app-editor > summary { padding: 11px 0 0; color: var(--muted); font-size: var(--text-sm); font-weight: 650; cursor: pointer; }
+  .meeting-app-editor[open] > summary { color: var(--ink-strong); }
+  .meeting-apps:has(.meeting-app-editor[open]) > .meeting-app:not(:has(.meeting-app-editor[open])) { display: none; }
+  .meeting-app:has(.meeting-app-editor[open]) { grid-column: 1 / -1; }
+  .meeting-app-editor form { padding: 12px 0 0; display: grid; gap: 13px; }
   .meeting-app-editor .field { margin: 0; min-width: 0; }
   .meeting-app-editor input:not([type="checkbox"]) { width: 100%; min-width: 0; }
   .meeting-schedule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .meeting-schedule-grid .field { margin: 0; min-width: 0; }
   .meeting-schedule-grid input { width: 100%; min-width: 0; }
+  .meeting-schedule h5, .meeting-composio-fields h5 { margin: 0; color: var(--ink-strong); font-size: var(--text-sm); }
+  .meeting-schedule-grid { padding: 8px 0 0; }
+  .meeting-composio-fields { padding-top: 4px; }
+  .meeting-composio-fields .settings-editor-grid { margin-top: 10px; padding: 0; }
 
   .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .settings-pane [hidden] { display: none; }
@@ -977,6 +1028,19 @@
   .generation-status { flex: 1; min-width: 120px; margin: 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
   .generation-status[role="alert"] { color: #a23b20; }
   .generation-footer .btn:disabled { cursor: default; opacity: 0.6; }
+  .generation-notice {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 12px;
+    padding: 10px 18px; border-bottom: 1px solid var(--rule); background: var(--surface);
+    color: var(--muted); font-size: var(--text-sm);
+  }
+  .generation-notice[hidden] { display: none; }
+  .generation-notice[data-state="failed"] { background: #fff9f5; color: #8d321d; }
+  .generation-notice-copy { min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; }
+  .generation-notice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .generation-notice-actions .btn { min-height: 32px; }
+  .generation-preview { grid-column: 1 / -1; min-width: 0; margin: 0; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); }
+  .generation-preview summary { padding: 8px 10px; color: var(--ink-strong); font-size: 12px; font-weight: 700; cursor: pointer; }
+  .generation-preview pre { max-height: 220px; margin: 0; padding: 10px; overflow: auto; border-top: 1px solid var(--rule); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
   .field { margin-bottom: 16px; }
   .field label { display: block; font-size: var(--text-sm); font-weight: 650; margin-bottom: 7px; color: var(--muted); }
   .field input, .field select {
@@ -1081,6 +1145,10 @@
     .app { --sidebar-width: 268px; }
   }
   @media (min-width: 921px) {
+    .item-list { scrollbar-gutter: stable; }
+    .item-list::-webkit-scrollbar { width: 9px; }
+    .item-list::-webkit-scrollbar-thumb { background: var(--soft); border: 2px solid var(--stone); border-radius: 8px; }
+    .item-list::-webkit-scrollbar-thumb:hover { background: var(--muted); }
     .viewbar { column-gap: clamp(24px, 2.25vw, 34px); }
     .view-tabs > .view-tab-control:first-child { margin-inline-start: auto; }
     .reader-wrap { padding-block-start: 36px; }
@@ -1143,6 +1211,11 @@
     .settings-pane-heading { flex-wrap: wrap; gap: 8px; }
     .settings-task { grid-template-columns: minmax(0, 1fr); gap: 8px; min-height: 0; padding: 12px 0; }
     .settings-task > button, .settings-task > .btn { justify-self: start; }
+    .meeting-apps { grid-template-columns: minmax(0, 1fr); }
+    .mcp-list { grid-template-columns: minmax(0, 1fr); }
+    .meeting-app { padding: 14px; }
+    .generation-notice { grid-template-columns: minmax(0, 1fr); padding: 9px 12px; gap: 8px; }
+    .generation-notice-actions { width: 100%; }
     .meeting-schedule-grid { grid-template-columns: minmax(0, 1fr); }
     .toast { bottom: max(80px, calc(env(safe-area-inset-bottom) + 72px)); max-width: calc(100vw - 24px); text-align: center; }
   }
@@ -1219,7 +1292,8 @@
       </div>
     </div>
 
-    <div class="item-list" id="itemList" aria-label="노트 목록"></div>
+    <p class="item-count" id="itemCount" role="status" hidden></p>
+    <div class="item-list" id="itemList" role="region" aria-label="노트 목록" tabindex="0"></div>
     <footer class="sidebar-footer">
       <button type="button" class="sidebar-settings" onclick="openSettings()" aria-haspopup="dialog">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4"/></svg>
@@ -1302,6 +1376,19 @@
       </div>
     </div>
 
+    <div class="generation-notice" id="generationNotice" role="region" aria-label="템플릿 생성 상태" hidden>
+      <span class="generation-notice-copy" id="generationNoticeCopy" role="status" aria-live="polite"></span>
+      <div class="generation-notice-actions">
+        <button type="button" class="btn btn-sm" id="generationExistingSummary" hidden>기존 요약 열기</button>
+        <button type="button" class="btn btn-primary btn-sm" id="generationRetry" hidden>다시 시도</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="generationDismiss" hidden>닫기</button>
+      </div>
+      <details class="generation-preview" id="generationPreview" open hidden>
+        <summary id="generationPreviewHeading">작성 중인 초안 · 저장 전</summary>
+        <pre id="generationPreviewText"></pre>
+      </details>
+    </div>
+
     <!-- Sticky Frosted Audio Bar -->
     <div class="audio-bar" id="audioBar">
       <audio id="audioPlayer" aria-label="스크립트 오디오 재생" controls preload="metadata"></audio>
@@ -1379,6 +1466,25 @@
   </form>
 </dialog>
 
+<dialog class="modal note-delete-dialog" id="noteTimingDialog" aria-labelledby="noteTimingTitle">
+  <form id="noteTimingForm">
+    <h2 id="noteTimingTitle">날짜와 길이 편집</h2>
+    <div class="note-timing-fields">
+      <div class="field"><label for="noteTimingDate">기록 날짜</label><input type="date" id="noteTimingDate" autofocus></div>
+      <div class="field"><label for="noteTimingTime">시각 (KST)</label><input type="time" id="noteTimingTime"></div>
+    </div>
+    <div class="field">
+      <label for="noteTimingDuration">길이</label>
+      <input type="text" id="noteTimingDuration" maxlength="35" placeholder="1시간 20분 또는 01:20:00">
+    </div>
+    <p class="note-delete-status" id="noteTimingStatus" role="status"></p>
+    <div class="note-delete-buttons">
+      <button type="button" id="noteTimingCancel" class="btn">취소</button>
+      <button type="submit" id="noteTimingSave" class="btn btn-primary">저장</button>
+    </div>
+  </form>
+</dialog>
+
 <aside class="chat-pane" id="chatPane" aria-labelledby="chatTitle" hidden>
   <header class="chat-head">
     <div class="chat-head-profile">
@@ -1412,14 +1518,7 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 6-6 6 6 6m-6-6h12"/></svg>
         <span>대화로</span>
       </button>
-      <div class="chat-history-new">
-        <button type="button" class="icon-btn" id="chatNewSearchBtn" onclick="startSearchConversation()" aria-label="새 검색" title="새 검색">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="9.5" r="4.5"/><path d="m13 13 4 4m2-11v6m-3-3h6"/></svg>
-        </button>
-        <button type="button" class="icon-btn" id="chatNewBtn" onclick="startTutorConversation()" aria-label="새 대화" title="새 대화">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18H8l-4 3v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2m0 3v8m-4-4h8"/></svg>
-        </button>
-      </div>
+      <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
     </div>
     <p class="chat-history-status" id="chatHistoryStatus" role="status"></p>
     <button type="button" class="btn btn-sm" id="chatHistoryRetry" onclick="loadChatHistory()" hidden>기록 다시 불러오기</button>
@@ -1468,10 +1567,10 @@
         <option value="">전체</option>
         <option value="lecture">강의</option>
         <option value="coaching_in">코칭</option>
-        <option value="tutoring_out">수업 일지</option>
+        <option value="tutoring_out">수업</option>
         <option value="sales">세일즈</option>
         <option value="meeting">회의</option>
-        <option value="memo">메모</option>
+        <option value="memo">기타</option>
         <option value="study">자료</option>
       </select>
     </div>
@@ -1485,7 +1584,9 @@
       </form>
     </div>
   </section>
-  <section class="chat-tabpanel" id="chatSearchPanel" role="tabpanel" aria-labelledby="chatSearchTab" hidden></section>
+  <section class="chat-tabpanel" id="chatSearchPanel" role="tabpanel" aria-labelledby="chatSearchTab" hidden>
+    <button type="button" class="btn btn-ghost btn-sm" id="chatNewSearchBtn" onclick="startSearchConversation()" hidden>새 검색</button>
+  </section>
 </aside>
 
 <button type="button" class="chat-fab" id="chatToggleBtn" onclick="toggleChat()" aria-label="AI 튜터 열기" title="AI 튜터 열기" aria-controls="chatPane" aria-expanded="false">
@@ -1511,6 +1612,14 @@
         <option value="deep">심화</option>
       </select>
     </div>
+    <div class="template-settings">
+      <label for="templateGenerationModel">작성 모델</label>
+      <select id="templateGenerationModel" class="btn btn-sm" name="generation_model" aria-describedby="templateGenerationModelStatus">
+        <option value="default">기본 · 템플릿 모델</option>
+        <option value="flash_lite" disabled>빠르게 · Flash-Lite</option>
+      </select>
+    </div>
+    <p class="form-note" id="templateGenerationModelStatus" hidden></p>
     <div class="template-settings">
       <label for="templateVisual">본문 시각자료</label>
       <select id="templateVisual" class="btn btn-sm" name="visual">
@@ -1711,8 +1820,8 @@ const mobileLayout = window.matchMedia("(max-width: 920px)");
 const sidebarPreferenceKey = "notes-desk.sidebar-collapsed";
 
 const CAT_NAMES = {
-  lecture: "강의", coaching_in: "코칭", tutoring_out: "수업 일지",
-  sales: "세일즈", meeting: "회의", memo: "메모", study: "교재"
+  lecture: "강의", coaching_in: "코칭", tutoring_out: "수업",
+  sales: "세일즈", meeting: "회의", memo: "기타", study: "교재"
 };
 const MATERIAL_TYPES = {
   document: "문서", slides: "슬라이드", pdf: "PDF", text: "텍스트", video: "영상",
@@ -1728,6 +1837,7 @@ const SPK_COLORS = ["#E05A2B", "#2554A3", "#1F8A70", "#8B5CF6", "#B7791F", "#0E7
 let state = {
   nav: "transcript",
   items: [],
+  listFilter: "",
   listStatus: "",
   listError: false,
   listRequest: 0,
@@ -1796,12 +1906,13 @@ async function reqJson(url, opts = {}) {
   return data;
 }
 
-async function pollJob(jobId, label, readJob = reqJson, verifyResult = null) {
+async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null) {
   toast(`${label} 진행 중...`, 60000);
   for (let i = 0; i < 180; i++) {
     await new Promise(r => setTimeout(r, 2000));
     const data = await readJob(`/api/jobs/${jobId}`);
     const j = data.job;
+    onProgress?.(j);
     if (j.status === "done") {
       if (j.result?.ok === false) throw new Error(j.result.error || `${label} 실패`);
       if (verifyResult) await verifyResult(j.result);
@@ -1904,6 +2015,7 @@ function setLibraryNav(nav) {
     else tab.removeAttribute("aria-current");
   });
   document.getElementById("searchBox").hidden = !showsItems;
+  if (!showsItems) document.getElementById("itemCount").hidden = true;
   document.getElementById("itemList").hidden = !showsItems;
 }
 
@@ -1951,7 +2063,9 @@ async function loadItems({ quiet = false } = {}) {
   const category = document.getElementById("itemCategory").value;
   const categoryParam = kind === "study" ? "source_category" : "category";
   const params = new URLSearchParams({ q, kind, [categoryParam]: category });
-  if (!quiet) {
+  const filter = params.toString();
+  const filterChanged = filter !== state.listFilter;
+  if (!quiet && (filterChanged || !state.items.length || state.listError)) {
     state.listStatus = "노트 목록 불러오는 중…";
     state.listError = false;
     renderItemList();
@@ -1960,8 +2074,10 @@ async function loadItems({ quiet = false } = {}) {
     const data = await reqJson(`/api/items?${params}`);
     if (request !== state.listRequest) return false;
     state.items = data.items.filter(item => !state.deletedItemIds.has(item.id));
+    state.listFilter = filter;
     state.listError = false;
     state.listStatus = state.items.length ? "" : (q || category ? "검색 조건에 맞는 노트가 없습니다." : kind === "study" ? "등록된 자료가 없습니다." : "등록된 전사가 없습니다.");
+    if (filterChanged) document.getElementById("itemList").scrollTop = 0;
   } catch (e) {
     if (quiet || request !== state.listRequest) return false;
     state.listError = true;
@@ -1983,6 +2099,8 @@ async function syncIndex() {
 function renderItemList() {
   closeNoteMenu();
   const box = document.getElementById("itemList");
+  const count = document.getElementById("itemCount");
+  count.hidden = Boolean(state.listStatus) || !(state.nav in libraryFilters);
   if (state.listStatus) {
     box.innerHTML = `<div class="list-status" role="status">
       <p>${escapeHtml(state.listStatus)}</p>
@@ -1990,6 +2108,14 @@ function renderItemList() {
     </div>`;
     return;
   }
+  const filter = new URLSearchParams(state.listFilter);
+  const sourceCategory = filter.get(state.nav === "study" ? "source_category" : "category");
+  const categoryLabel = sourceCategory
+    ? (state.nav === "study" ? MATERIAL_TYPES : CAT_NAMES)[sourceCategory]
+    : state.nav === "study" ? "자료 전체" : "전사 전체";
+  const label = `${categoryLabel || "전체"}${filter.get("q") ? " 검색 결과" : ""} ${state.items.length.toLocaleString("ko-KR")}개`;
+  if (count.textContent !== label) count.textContent = label;
+  const scrollTop = box.scrollTop;
   box.innerHTML = state.items.map(it => {
     const active = it.id === state.currentId ? "active" : "";
     const checked = state.selectedMulti.has(it.id) ? "checked" : "";
@@ -2016,6 +2142,7 @@ function renderItemList() {
         ${snip ? `<div class="snip">${snip}</div>` : ""}
       </div>`;
   }).join("");
+  box.scrollTop = scrollTop;
 }
 
 const noteList = document.getElementById("itemList");
@@ -2288,8 +2415,131 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
 const VIEW_LEVELS = { standard: "표준", beginner: "입문", deep: "심화" };
 const PROTECTED_VIEWS = { detailed: "상세 노트", brief: "요약", refined: "스크립트", raw: "원본" };
 const pendingViewChanges = new Set();
+const generationSessionKey = "notes-desk.generation-jobs.v1";
+const generationPollers = new Set();
+let generationStatuses = {};
+try {
+  const saved = JSON.parse(sessionStorage.getItem(generationSessionKey) || "{}");
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) generationStatuses = saved;
+} catch {}
 
 function viewChangeKey(itemId, viewKey) { return `${itemId}/${viewKey}`; }
+
+function persistGenerationStatuses() {
+  try {
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const entries = Object.entries(generationStatuses)
+      .filter(([, entry]) => Number(entry.updated_at || entry.started_at || 0) >= cutoff)
+      .sort((a, b) => Number(b[1].updated_at || b[1].started_at) - Number(a[1].updated_at || a[1].started_at))
+      .slice(0, 40);
+    generationStatuses = Object.fromEntries(entries);
+    sessionStorage.setItem(generationSessionKey, JSON.stringify(generationStatuses));
+  } catch {}
+}
+
+function setGenerationStatus(itemId, viewKey, entry) {
+  const key = viewChangeKey(itemId, viewKey);
+  if (entry) generationStatuses[key] = {...entry, item_id: itemId, view_key: viewKey, updated_at: Date.now()};
+  else delete generationStatuses[key];
+  persistGenerationStatuses();
+  renderGenerationNotice();
+}
+
+function currentGenerationStatus() {
+  return Object.values(generationStatuses).filter(entry => entry.item_id === state.currentId)
+    .sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0))[0];
+}
+
+function renderGenerationNotice() {
+  const notice = document.getElementById("generationNotice");
+  if (!notice) return;
+  const entry = currentGenerationStatus();
+  notice.hidden = !entry;
+  if (!entry) return;
+  const failed = entry.status === "failed";
+  const label = viewLabel(entry.view_key);
+  notice.dataset.state = failed ? "failed" : "running";
+  document.getElementById("generationNoticeCopy").setAttribute("role", failed ? "alert" : "status");
+  const summaryExists = Boolean(state.detail?.views?.brief && entry.view_key !== "brief");
+  const summaryIsProvider = state.detail?.meta?.source_type === "google_meet";
+  const preview = typeof entry.preview_text === "string" ? entry.preview_text.slice(0, 2000) : "";
+  document.getElementById("generationNoticeCopy").textContent = failed
+    ? `${label} 생성에 실패했습니다. ${entry.error || "다시 시도해 주세요."}`
+    : entry.status === "starting"
+      ? `${label} 생성 요청을 보내고 있습니다.`
+      : `${label} 생성 중입니다. 현재 노트 내용은 기존 탭이며, 새 결과는 완료된 뒤 추가됩니다.${summaryIsProvider && summaryExists ? " Google Meet 제공 요약을 먼저 볼 수 있습니다." : ""}`;
+  document.getElementById("generationRetry").hidden = !failed;
+  document.getElementById("generationDismiss").hidden = !failed;
+  document.getElementById("generationExistingSummary").hidden = !summaryExists;
+  const previewPanel = document.getElementById("generationPreview");
+  previewPanel.hidden = !preview;
+  document.getElementById("generationPreviewHeading").textContent = failed ? "저장되지 않은 초안 · 생성 실패" : "작성 중인 초안 · 저장 전";
+  document.getElementById("generationPreviewText").textContent = preview;
+}
+
+function updateGenerationPreview(itemId, viewKey, text) {
+  if (typeof text !== "string" || !text) return;
+  const key = viewChangeKey(itemId, viewKey);
+  const entry = generationStatuses[key];
+  if (!entry || entry.status !== "running" || entry.preview_text === text) return;
+  setGenerationStatus(itemId, viewKey, {...entry, preview_text: text.slice(0, 2000)});
+}
+
+document.getElementById("generationExistingSummary").addEventListener("click", () => selectView("brief"));
+document.getElementById("generationRetry").addEventListener("click", () => retryGenerationStatus());
+document.getElementById("generationDismiss").addEventListener("click", () => {
+  const entry = currentGenerationStatus();
+  if (entry?.status === "failed") setGenerationStatus(entry.item_id, entry.view_key, null);
+});
+
+function retryGenerationStatus() {
+  const entry = currentGenerationStatus();
+  if (entry?.status !== "failed" || !state.currentId || pendingViewChanges.has(viewChangeKey(entry.item_id, entry.view_key))) return;
+  const action = {itemId: entry.item_id, viewKey: entry.view_key, kind: "generate", payload: entry.payload, reveal: true};
+  runViewChange(action).catch(error => toast(error.message, 6000));
+}
+
+function resumeGenerationForItem(itemId) {
+  if (!itemId || state.currentId !== itemId) return;
+  for (const entry of Object.values(generationStatuses)) {
+    if (entry.item_id !== itemId) continue;
+    if (entry.status === "starting") {
+      if (pendingViewChanges.has(viewChangeKey(itemId, entry.view_key))) continue;
+      setGenerationStatus(itemId, entry.view_key, {...entry, status: "failed", error: "요청 응답을 받기 전에 화면이 닫혔습니다."});
+      continue;
+    }
+    if (entry.status !== "running") continue;
+    const key = viewChangeKey(itemId, entry.view_key);
+    if (pendingViewChanges.has(key) || generationPollers.has(key)) continue;
+    if (!entry.job_id) {
+      setGenerationStatus(itemId, entry.view_key, {...entry, status: "failed", error: "작업 응답을 확인하지 못했습니다."});
+      continue;
+    }
+    generationPollers.add(key);
+    pendingViewChanges.add(key);
+    const initialRequest = state.itemRequest;
+    const initialView = state.activeView;
+    pollJob(entry.job_id, `${viewLabel(entry.view_key)} 생성`, reqJson, null,
+      job => updateGenerationPreview(itemId, entry.view_key, job.preview_text)).then(async result => {
+      setGenerationStatus(itemId, entry.view_key, null);
+      if (state.currentId !== itemId || state.itemRequest !== initialRequest || state.editMode) return;
+      const detail = await reqJson(`/api/items/${encodeURIComponent(itemId)}`);
+      if (state.currentId !== itemId || state.itemRequest !== initialRequest || state.editMode) return;
+      state.detail = detail;
+      if (state.activeView === initialView && entry.reveal !== false) state.activeView = defaultViewKey(detail, result?.view_key || entry.view_key);
+      updateAudioView();
+      renderViewTabs();
+      renderMainContent();
+      renderSplitSource();
+    }).catch(error => {
+      setGenerationStatus(itemId, entry.view_key, {...entry, status: "failed", error: error.message || "다시 시도해 주세요."});
+    }).finally(() => {
+      generationPollers.delete(key);
+      pendingViewChanges.delete(key);
+      renderGenerationNotice();
+    });
+  }
+}
 
 function viewBaseKey(key) { return key.split("__")[0].toLowerCase(); }
 
@@ -2400,6 +2650,12 @@ function canOpenViewMenu(key) {
   return canDeleteView(key) || canRegenerateWatchNote(key) || canRefineScript(key) || isGeneratedCoreView(key);
 }
 
+function hasOpeningSummary(detail) {
+  if (detail.meta?.kind !== "transcript" || isGoogleMeet(detail)) return false;
+  const opening = (detail.views?.detailed || "").trimStart().split("\n").filter(line => line.trim()).slice(0, 4);
+  return opening.some(line => /^#{1,6}\s+[^\p{L}]*?(?:(?:한눈에\s*보는\s*)?핵심\s*(?:요약|정리)|한눈에\s*보기|요약)(?:$|[\s:（(·—–*-])/u.test(line.trim()));
+}
+
 function renderViewTabs() {
   closeViewTabMenu();
   const d = state.detail;
@@ -2409,7 +2665,8 @@ function renderViewTabs() {
   const generated = [...new Set([rec, ...Object.keys(views)])].filter(key => key && viewExists(d, key));
   const optionalTabs = generated.filter(key => canDeleteView(key));
   const protectedTabs = [...new Set([...Object.keys(PROTECTED_VIEWS), ...generated])]
-    .filter(key => viewExists(d, key) && !canDeleteView(key));
+    .filter(key => viewExists(d, key) && !canDeleteView(key))
+    .filter(key => key !== "brief" || state.activeView === "brief" || !hasOpeningSummary(d));
 
   const box = document.getElementById("viewTabs");
   const previousScroll = box.scrollLeft;
@@ -2433,6 +2690,8 @@ function renderViewTabs() {
   if (previousKey) focusViewTab(previousKey, Boolean(previousFocus.dataset.viewMore));
 
   document.getElementById("editNoteBtn").hidden = !state.activeView || isGoogleMeetSourceView(d, state.activeView);
+  renderGenerationNotice();
+  resumeGenerationForItem(state.currentId);
 }
 
 function selectView(k) {
@@ -2787,12 +3046,10 @@ function autoResizeTitle(el) {
 
 function renderDocHeaderHtml(meta) {
   const cats = [
-    ["lecture", "강의·세미나"], ["coaching_in", "코칭(받기)"], ["tutoring_out", "수업 일지"],
-    ["sales", CAT_NAMES.sales], ["meeting", CAT_NAMES.meeting], ["memo", "메모"], ["study", "학습·자료"]
+    ["lecture", "강의·세미나"], ["coaching_in", "코칭(받기)"], ["tutoring_out", "수업"],
+    ["sales", CAT_NAMES.sales], ["meeting", CAT_NAMES.meeting], ["memo", CAT_NAMES.memo], ["study", "학습·자료"]
   ];
   const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");
-  const rec = (meta.recorded_at || "").slice(0, 16);
-  const dur = meta.duration ? ` · ${escapeHtml(meta.duration)}` : "";
   const sourceName = meetingSourceName(meta.source_type);
   const sourceLink = meetingSourceLink(meta);
   const meetSource = sourceName
@@ -2808,12 +3065,13 @@ function renderDocHeaderHtml(meta) {
     : "";
   return `
     <header class="doc-header${meetSource ? " with-source" : ""}">
-      <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(meta.title || state.currentId || "")}</textarea>
+      <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta('title',this)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(meta.title || state.currentId || "")}</textarea>
       <div class="doc-byline">
-        ${rec ? `<span>${escapeHtml(rec)}${dur}</span><span>·</span>` : ""}
-        <select id="docCategory" class="doc-inline-select" onchange="saveItemMeta()">${catOpts}</select>
+        <button type="button" id="docTiming" class="doc-timing" onclick="openNoteTiming()" aria-label="기록 날짜와 길이 편집"
+                aria-haspopup="dialog">${escapeHtml(noteTimingLabel(meta))}</button><span>·</span>
+        <select id="docCategory" class="doc-inline-select" onchange="saveItemMeta('category',this)">${catOpts}</select>
         <span class="doc-series-separator" aria-hidden="true">·</span>
-        <input id="docSeries" class="doc-inline-input" value="${escapeHtml(meta.series || "")}" placeholder="+ 시리즈 태그" onchange="saveItemMeta()"/>
+        <input id="docSeries" class="doc-inline-input" value="${escapeHtml(meta.series || "")}" placeholder="+ 시리즈 태그" onchange="saveItemMeta('series',this)"/>
       </div>
       ${meetSource ? `<div class="doc-source">${meetSource}</div>` : ""}
     </header>`;
@@ -3569,6 +3827,7 @@ function updateChatScope(remember = false) {
   const searchCategory = document.getElementById("chatSearchCategory");
   searchCategory.hidden = !isSearch;
   searchCategory.value = thread.category || "";
+  document.getElementById("chatNewSearchBtn").hidden = !isSearch || !thread.turns.length;
   document.getElementById("chatSearchStatus").hidden = !isSearch;
   const input = document.getElementById("chatInput");
   input.placeholder = isSearch ? "검색어를 입력하세요" : "궁금한 내용을 입력하세요";
@@ -3616,21 +3875,61 @@ async function loadChatHistory() {
       const when = new Date(session.updated_at || session.created_at);
       context.textContent = [source, Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString("ko-KR")].filter(Boolean).join(" · ");
       button.append(title, context);
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "icon-btn chat-history-more";
+      more.textContent = "⋯";
+      more.setAttribute("aria-label", `${title.textContent} 더보기`);
+      more.setAttribute("aria-expanded", "false");
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.className = "icon-btn chat-history-delete";
-      remove.setAttribute("aria-label", `${title.textContent} 기록 삭제`);
-      remove.title = "기록 삭제";
-      remove.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v7m4-7v7"/></svg>';
-      remove.addEventListener("click", () => deleteChatHistoryEntry(session, remove));
+      remove.className = "btn btn-ghost chat-history-delete";
+      remove.id = "history-delete-" + session.id;
+      more.setAttribute("aria-controls", remove.id);
+      remove.textContent = "삭제";
+      remove.hidden = true;
+      more.addEventListener("click", () => {
+        const open = remove.hidden;
+        closeHistoryActions();
+        if (open) {
+          more.setAttribute("aria-expanded", "true");
+          remove.hidden = false;
+          remove.focus();
+        }
+      });
+      remove.addEventListener("click", () => {
+        closeHistoryActions(true);
+        deleteChatHistoryEntry(session, more);
+      });
       row.className = "chat-history-row";
-      row.append(button, remove);
+      row.append(button, more, remove);
       list.append(row);
     }
   } catch (error) {
     if (request === tutorHistoryRequest) chatHistoryMessage(`대화 기록을 불러오지 못했습니다. ${error.message}`, true, true);
   }
 }
+
+function closeHistoryActions(restoreFocus = false) {
+  const more = document.querySelector('.chat-history-more[aria-expanded="true"]');
+  if (!more) return;
+  more.setAttribute("aria-expanded", "false");
+  document.getElementById(more.getAttribute("aria-controls")).hidden = true;
+  if (restoreFocus) more.focus();
+}
+
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest(".chat-history-more, .chat-history-delete")) closeHistoryActions();
+});
+document.getElementById("chatSessionList").addEventListener("focusout", event => {
+  if (!event.target.closest(".chat-history-row")?.contains(event.relatedTarget)) closeHistoryActions();
+});
+document.getElementById("chatSessionList").addEventListener("keydown", event => {
+  if (event.key === "Escape" && event.currentTarget.querySelector('.chat-history-more[aria-expanded="true"]')) {
+    event.stopPropagation();
+    closeHistoryActions(true);
+  }
+});
 
 const deletedChatSessions = new Set();
 
@@ -3713,20 +4012,91 @@ function onReaderScroll() {
   document.getElementById("readProgress").style.width = pct + "%";
 }
 
-async function saveItemMeta() {
-  if (!state.currentId) return;
-  await reqJson(`/api/items/${encodeURIComponent(state.currentId)}/meta`, {
+async function saveItemMeta(fields, input = null) {
+  const id = state.currentId;
+  if (!id) return null;
+  const changes = input ? {[fields]: input.value} : fields;
+  const {meta} = await reqJson(`/api/items/${encodeURIComponent(id)}/meta`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      title: document.getElementById("docTitle").value,
-      category: document.getElementById("docCategory").value,
-      series: document.getElementById("docSeries").value,
-    }),
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(changes),
+  }).catch(error => {
+    if (!input) throw error;
+    toast(`노트 정보를 저장하지 못했습니다. ${error.message}`);
+    return {};
   });
-  toast("메타정보 저장됨");
-  loadItems();
+  if (!meta) return null;
+  if (id === state.currentId) {
+    for (const key of Object.keys(changes)) state.detail.meta[key] = meta[key];
+    if ("category" in changes) state.detail.meta.recommended_template = meta.recommended_template;
+  }
+  loadItems({quiet: true});
+  if (input) toast("노트 정보를 저장했습니다.");
+  return meta;
 }
+
+function noteTimingLabel(meta) {
+  const recordedAt = String(meta.recorded_at || "").slice(0, 16).replace("T", " ");
+  return [recordedAt, meta.duration].filter(Boolean).join(" · ") || "날짜·길이 추가";
+}
+
+const noteTimingDialog = document.getElementById("noteTimingDialog");
+const noteTimingDate = document.getElementById("noteTimingDate");
+const noteTimingTime = document.getElementById("noteTimingTime");
+const noteTimingDuration = document.getElementById("noteTimingDuration");
+const noteTimingStatus = document.getElementById("noteTimingStatus");
+const noteTimingSave = document.getElementById("noteTimingSave");
+const noteTimingCancel = document.getElementById("noteTimingCancel");
+let noteTimingDraft;
+
+function openNoteTiming() {
+  if (!state.detail || noteTimingDialog.open) return;
+  const meta = state.detail.meta;
+  const [, date = "", time = ""] = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?/.exec(meta.recorded_at || "") || [];
+  noteTimingDate.value = date;
+  noteTimingTime.value = time;
+  noteTimingDuration.value = meta.duration || "";
+  noteTimingDraft = {itemId: state.currentId, date: noteTimingDate.value, time: noteTimingTime.value, duration: noteTimingDuration.value};
+  noteTimingStatus.textContent = "";
+  noteTimingDialog.showModal();
+}
+
+noteTimingCancel.onclick = () => noteTimingDialog.close();
+noteTimingDialog.addEventListener("cancel", event => {
+  if (noteTimingSave.disabled) event.preventDefault();
+});
+document.getElementById("noteTimingForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (noteTimingSave.disabled || !noteTimingDraft || noteTimingDraft.itemId !== state.currentId) return;
+  const {value: date} = noteTimingDate;
+  const {value: time} = noteTimingTime;
+  const duration = noteTimingDuration.value.trim();
+  if (time && !date && !noteTimingDraft.date) {
+    noteTimingStatus.textContent = "시각을 기록하려면 날짜를 입력해 주세요.";
+    return noteTimingDate.focus();
+  }
+  const changes = {};
+  if (date !== noteTimingDraft.date || time !== noteTimingDraft.time) changes.recorded_at = date && time ? `${date}T${time}` : date;
+  if (duration !== noteTimingDraft.duration) changes.duration = duration;
+  if (!Object.keys(changes).length) return noteTimingDialog.close();
+  noteTimingSave.disabled = true;
+  noteTimingCancel.disabled = true;
+  noteTimingStatus.textContent = "저장 중…";
+  try {
+    const meta = await saveItemMeta(changes);
+    if (meta && noteTimingDraft.itemId === state.currentId) {
+      const trigger = document.getElementById("docTiming");
+      if (trigger) trigger.textContent = noteTimingLabel(meta);
+    }
+    noteTimingDialog.close();
+    toast("노트 정보를 저장했습니다.");
+  } catch (error) {
+    noteTimingStatus.textContent = error.message;
+  } finally {
+    noteTimingSave.disabled = false;
+    noteTimingCancel.disabled = false;
+  }
+});
 
 function hasUnsavedInlineEdit() {
   const editor = state.editMode && document.getElementById("inlineEditor");
@@ -3816,6 +4186,14 @@ function templateTargetKey(key, level = "standard") {
 }
 
 let templatePickerRequest = 0;
+const templateModelPreferenceKey = "notes-desk.template-generation-model";
+const templateGenerationModel = document.getElementById("templateGenerationModel");
+const templateGenerationModelStatus = document.getElementById("templateGenerationModelStatus");
+
+templateGenerationModel.addEventListener("change", () => {
+  try { localStorage.setItem(templateModelPreferenceKey, templateGenerationModel.value); } catch {}
+});
+
 async function openTemplatePicker() {
   const dialog = openGenerationPicker("templateDialog");
   if (!dialog || state.editMode) return;
@@ -3825,6 +4203,9 @@ async function openTemplatePicker() {
   const status = form.querySelector(".generation-status");
   const itemId = state.currentId;
   choices.innerHTML = "<legend>템플릿 선택</legend>";
+  templateGenerationModel.value = "default";
+  templateGenerationModel.options[1].disabled = true;
+  templateGenerationModelStatus.hidden = true;
   document.getElementById("templateLevel").value = templateForView(state.activeView)?.difficulty || "standard";
   document.getElementById("templateVisual").value = "auto";
   const customInput = document.getElementById("templateCustomInstruction");
@@ -3836,6 +4217,16 @@ async function openTemplatePicker() {
     const result = await reqJson("/api/templates");
     if (request !== templatePickerRequest || !dialog.open || state.currentId !== itemId) return;
     state.templates = result.templates;
+    const flashLite = result.generation_options?.flash_lite === true;
+    templateGenerationModel.options[1].disabled = !flashLite;
+    if (flashLite) {
+      try {
+        if (localStorage.getItem(templateModelPreferenceKey) === "flash_lite") templateGenerationModel.value = "flash_lite";
+      } catch {}
+    } else {
+      templateGenerationModelStatus.textContent = "Flash-Lite를 사용하려면 Gemini API 키를 연결하세요.";
+      templateGenerationModelStatus.hidden = false;
+    }
     renderViewTabs();
   } catch (error) {
     if (request !== templatePickerRequest || !dialog.open) return;
@@ -3925,7 +4316,8 @@ function submitTemplatePicker(form) {
   const difficulty = templateKey === "study_guide" ? data.get("difficulty") : "standard";
   const viewKey = templateTargetKey(templateKey, difficulty);
   const customInstruction = String(data.get("custom_instruction") || "").trim();
-  const payload = { template_key: templateKey, difficulty, visual: data.get("visual") };
+  const payload = { template_key: templateKey, difficulty, visual: data.get("visual"),
+    generation_model: data.get("generation_model") };
   if (customInstruction) payload.custom_instruction = customInstruction;
   const action = { itemId: dialog.dataset.itemId, viewKey, payload, kind: "generate" };
   if (Object.hasOwn(state.detail?.views || {}, viewKey)) return confirmViewChange(action, dialog);
@@ -4162,6 +4554,9 @@ async function runViewChange(action, accepted = () => {}) {
   const label = viewLabel(viewKey);
   const path = `/api/items/${encodeURIComponent(itemId)}`;
   pendingViewChanges.add(key);
+  if (kind === "generate") {
+    setGenerationStatus(itemId, viewKey, {status: "starting", label, kind, payload: payload || {}, reveal: action.reveal !== false, started_at: Date.now()});
+  }
   try {
     let preferred = "";
     if (kind === "delete") {
@@ -4181,11 +4576,17 @@ async function runViewChange(action, accepted = () => {}) {
       const request = await reqJson(`${path}/${endpoint}`, {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload || {}),
       });
+      if (kind === "generate") {
+        if (!request.job_id) throw new Error("생성 작업 번호를 받지 못했습니다. 다시 시도해 주세요.");
+        setGenerationStatus(itemId, viewKey, {status: "running", label, kind, payload: payload || {}, job_id: request.job_id, reveal: action.reveal !== false, started_at: Date.now()});
+      }
       accepted();
       const pollLabel = kind === "refine" ? "스크립트 정제"
         : kind === "regenerate-watch-note" ? "시청 노트 다시 생성"
         : `${label} 생성`;
-      const result = await pollJob(request.job_id, pollLabel);
+      const result = await pollJob(request.job_id, pollLabel, reqJson, null,
+        job => kind === "generate" && updateGenerationPreview(itemId, viewKey, job.preview_text));
+      if (kind === "generate") setGenerationStatus(itemId, viewKey, null);
       if (result?.visual_warning) toast(`텍스트를 저장했습니다. ${result.visual_warning}`, 6000);
       preferred = result?.view_key || viewKey;
     }
@@ -4217,6 +4618,15 @@ async function runViewChange(action, accepted = () => {}) {
     } catch {
       toast("탭은 갱신됐습니다. 최신 내용을 보려면 노트를 다시 열어 주세요.", 6000);
     }
+  } catch (error) {
+    if (kind === "generate") {
+      const previous = generationStatuses[key];
+      setGenerationStatus(itemId, viewKey, {
+        status: "failed", label, kind, payload: payload || {}, reveal: action.reveal !== false,
+        error: error.message || "다시 시도해 주세요.", preview_text: previous?.preview_text || "", started_at: Date.now(),
+      });
+    }
+    throw error;
   } finally {
     pendingViewChanges.delete(key);
   }
@@ -4775,6 +5185,20 @@ function selectedTutorEditTarget({body, range}) {
   const selection = range?.toString().trim();
   if (!selection || selection.length > 14000 || !body.contains(range.commonAncestorContainer)) return null;
   const source = currentMarkdownText();
+  const block = passageBlocks(body).find(element => element.contains(range.commonAncestorContainer));
+  if (window.marked && block && block.textContent.trim() === selection) {
+    const template = document.createElement("template");
+    const candidates = marked.lexer(source).filter(token => ["paragraph", "heading"].includes(token.type))
+      .map(token => token.raw.trim()).filter(candidate => {
+        if (candidate.length > 14000) return false;
+        template.innerHTML = formatEditorialMarkdown(candidate);
+        const rendered = template.content.firstElementChild;
+        return rendered?.tagName === block.tagName && rendered.textContent.trim() === selection;
+      });
+    if (candidates.length === 1 && countEditMatches(source, candidates[0]) === 1) {
+      return {selection: candidates[0], selection_occurrence: 0};
+    }
+  }
   const matches = countEditMatches(source, selection);
   if (matches && matches === countEditMatches(body.textContent || "", selection)) {
     const prefix = document.createRange();
@@ -4783,20 +5207,7 @@ function selectedTutorEditTarget({body, range}) {
     const occurrence = countEditMatches(prefix.toString(), selection);
     if (occurrence < matches) return {selection, selection_occurrence: occurrence};
   }
-
-  // A whole formatted paragraph can match its exact Markdown even when the rendered words omit markup.
-  const block = passageBlocks(body).find(element => element.contains(range.commonAncestorContainer));
-  if (!window.marked || !block || block.textContent.trim() !== selection) return null;
-  const template = document.createElement("template");
-  const candidates = marked.lexer(source).filter(token => ["paragraph", "heading"].includes(token.type))
-    .map(token => token.raw.trim()).filter(candidate => {
-      if (candidate.length > 14000) return false;
-      template.innerHTML = formatEditorialMarkdown(candidate);
-      const rendered = template.content.firstElementChild;
-      return rendered?.tagName === block.tagName && rendered.innerHTML === block.innerHTML;
-    });
-  if (candidates.length !== 1 || countEditMatches(source, candidates[0]) !== 1) return null;
-  return {selection: candidates[0], selection_occurrence: 0};
+  return null;
 }
 
 noteReader.addEventListener("contextmenu", event => openPassageContext(event));
@@ -5098,7 +5509,8 @@ function chatCitations(citations, expanded, turnIndex) {
     if (!citation.item_id || state.deletedItemIds.has(citation.item_id)) return "";
     const current = state.currentId === citation.item_id ? state.detail : null;
     const stamp = current ? citationAudioStamp(citation, current) : citation.has_audio === true && citationStamp(citation);
-    const hint = stamp && citation.section_hint === `[${stamp}]` ? "" : (citation.section_hint || "");
+    const locationHint = stamp && citation.section_hint === `[${stamp}]` ? "" : (citation.section_hint || "");
+    const hint = [locationHint, citation.evidence_label].filter(Boolean).join(" · ");
     const excerpt = (citation.citation_snippet || citation.snippet || citation.text || "").slice(0, 220);
     const view = typeof citation.view_key === "string" ? citation.view_key : (stamp ? "refined" : "");
     const href = new URLSearchParams({id: citation.item_id});
@@ -5605,8 +6017,9 @@ function renderMcpSettings(card, connections) {
 
   function drawList() {
     list.innerHTML = connections.length ? connections.map(({id, name, url, enabled, has_token: hasToken}) => `
-      <article class="mcp-entry" data-mcp-id="${escapeHtml(id)}" aria-labelledby="mcp-name-${escapeHtml(id)}">
-        <h4 id="mcp-name-${escapeHtml(id)}">${escapeHtml(name)}</h4>
+      <article class="mcp-entry" data-mcp-id="${escapeHtml(id)}" data-enabled="${Boolean(enabled)}" aria-labelledby="mcp-name-${escapeHtml(id)}">
+        <div class="mcp-entry-header"><div class="mcp-brand"><span class="mcp-mark" aria-hidden="true">${escapeHtml([...name.trim()].slice(0, 2).join(" ").toUpperCase() || "MCP")}</span>
+          <h4 id="mcp-name-${escapeHtml(id)}">${escapeHtml(name)}</h4></div><span class="mcp-entry-state">${enabled ? "사용 중" : "꺼짐"}</span></div>
         <p class="mcp-endpoint">${escapeHtml(url)} · ${hasToken ? "토큰 설정됨" : "토큰 없음"}</p>
         <div class="connection-actions">
           <button type="button" role="switch" class="btn btn-sm mcp-toggle" data-mcp-action="toggle"
@@ -5751,11 +6164,12 @@ function meetingAppMarkup(provider, {name, workspace}) {
   const readray = provider === "readray";
   return `<article class="meeting-app" data-meeting-provider="${provider}" aria-labelledby="meeting-${provider}">
     <div class="meeting-app-header">
-      <h4 id="meeting-${provider}">${name}</h4>
-      <button type="button" role="switch" class="btn btn-sm mcp-toggle" data-meeting-toggle aria-label="${name} 자동 동기화" aria-checked="false">꺼짐</button>
+      <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="${provider}" aria-hidden="true"></span><h4 id="meeting-${provider}">${name}</h4></div>
+      <span class="meeting-app-badge" data-meeting-badge>연결 안 됨</span>
     </div>
     <p class="settings-note meeting-app-status" data-meeting-last></p>
     <div class="connection-actions">
+      <button type="button" role="switch" class="btn btn-sm mcp-toggle" data-meeting-toggle aria-label="${name} 자동 동기화" aria-checked="false">자동 동기화 끔</button>
       <button type="button" class="btn btn-sm" data-meeting-sync>지금 동기화</button>
       ${readray ? '<button type="button" class="btn btn-sm" data-meeting-authorize>Readray 계정 연결</button>' : ""}
     </div>
@@ -5774,8 +6188,8 @@ function meetingAppMarkup(provider, {name, workspace}) {
         <div class="field"><label for="meeting-workspace-${provider}">${workspace}</label>
           <input id="meeting-workspace-${provider}" name="workspace" maxlength="120" autocomplete="off" spellcheck="false" ${provider === "callabo" ? "required" : ""} />
         </div>
-        <details class="connection-group" data-meeting-schedule>
-          <summary>자동 동기화 시간</summary>
+        <section class="meeting-schedule" data-meeting-schedule aria-labelledby="meeting-schedule-${provider}">
+          <h5 id="meeting-schedule-${provider}">자동 동기화 시간</h5>
           <div class="connection-fields meeting-schedule-grid">
             <div class="field"><label for="meeting-timezone-${provider}">시간대</label>
               <input id="meeting-timezone-${provider}" name="timezone" list="meetingTimezones" required />
@@ -5791,7 +6205,7 @@ function meetingAppMarkup(provider, {name, workspace}) {
             </div>
             <p class="settings-note" style="grid-column:1/-1">시작과 종료 시간이 같으면 하루 종일 수집합니다.</p>
           </div>
-        </details>
+        </section>
         <div class="connection-actions">
           <button type="submit" class="btn btn-primary btn-sm">저장</button>
           <button type="button" class="btn btn-sm" data-meeting-remove hidden>연결 해제</button>
@@ -5816,23 +6230,25 @@ function renderGoogleMeetCardMarkup(connData) {
   const syncGroup = connectionGroups.find(g => g.key === "sync");
   const meetFields = (syncGroup?.fields || []).filter(([key]) => key !== "NOTES_DESK_JEV");
   const composioGroup = connectionGroups.find(g => g.key === "composio");
+  const provider = connData.values?.NOTES_DESK_GOOGLE_MEET_PROVIDER || "auto";
+  const routeNames = {auto: "자동 · Google Workspace 우선", google: "Google Workspace 직접 연결", composio: "Composio"};
   return `<article class="meeting-app" data-google-meet-card aria-labelledby="meeting-google-meet">
     <div class="meeting-app-header">
-      <h4 id="meeting-google-meet">Google Meet</h4>
-      <span class="settings-note">Google Workspace · Composio</span>
+      <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="google-meet" aria-hidden="true"></span><h4 id="meeting-google-meet">Google Meet</h4></div>
+      <span class="meeting-app-badge">회의록 수집</span>
     </div>
-    <p class="settings-note meeting-app-status">Google Meet 회의록과 스크립트를 전사 탭으로 가져옵니다.</p>
+    <p class="settings-note meeting-app-status">${routeNames[provider] || routeNames.auto}</p>
     <details class="meeting-app-editor">
       <summary>동기화 설정</summary>
       <form id="googleMeetSettingsForm" autocomplete="off">
         <div class="settings-editor-grid">${meetFields.map(field => connectionFieldMarkup(field, connData)).join("")}</div>
-        ${composioGroup ? `<details class="connection-group">
-          <summary>${composioGroup.title}</summary>
+        ${composioGroup ? `<section class="meeting-composio-fields" ${provider === "composio" ? "" : "hidden"} aria-labelledby="googleMeetComposioHeading">
+          <h5 id="googleMeetComposioHeading">${composioGroup.title}</h5>
           ${composioGroup.hint ? `<p class="form-note">${composioGroup.hint}</p>` : ""}
           <div class="settings-editor-grid connection-fields">
             ${composioGroup.fields.map(field => connectionFieldMarkup(field, connData)).join("")}
           </div>
-        </details>` : ""}
+        </section>` : ""}
         <p class="connection-test-status" id="googleMeetStatus" role="status" aria-live="polite"></p>
         <div class="connection-actions">
           <button type="submit" class="btn btn-primary btn-sm">저장</button>
@@ -5840,6 +6256,100 @@ function renderGoogleMeetCardMarkup(connData) {
       </form>
     </details>
   </article>`;
+}
+
+function plaudSettingsMarkup() {
+  return `<article class="meeting-app" id="plaudCard" aria-labelledby="plaudName">
+    <div class="meeting-app-header">
+      <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="plaud" aria-hidden="true"></span><h4 id="plaudName">PLAUD</h4></div>
+      <span class="meeting-app-badge" data-plaud-badge>확인 중</span>
+    </div>
+    <p class="settings-note meeting-app-status" data-plaud-state></p>
+    <div class="connection-actions"><button type="button" class="btn btn-sm" data-plaud-sync disabled>지금 동기화</button></div>
+    <details class="meeting-app-editor"><summary>수집 설정</summary>
+      <form>
+        <label><input type="checkbox" name="enabled" disabled> Notes Desk에서 자동 수집</label>
+        <div class="field"><label for="plaudInterval">수집 간격 (분)</label>
+          <input type="number" id="plaudInterval" name="interval_minutes" min="1" max="1440" required disabled></div>
+        <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm" disabled>저장</button></div>
+      </form>
+    </details>
+    <p class="connection-test-status" data-plaud-feedback role="status" aria-live="polite"></p>
+  </article>`;
+}
+
+async function bindPlaudSettings(panel) {
+  const row = panel.querySelector("#plaudCard");
+  const form = row.querySelector("form");
+  const save = form.querySelector('[type="submit"]');
+  const sync = row.querySelector("[data-plaud-sync]");
+  const status = row.querySelector("[data-plaud-state]");
+  const badge = row.querySelector("[data-plaud-badge]");
+  const feedback = row.querySelector("[data-plaud-feedback]");
+  const url = "/api/settings/plaud";
+  let state;
+  function paint(busy = false) {
+    const managed = state.scheduler === "notes_desk";
+    const enabled = managed && state.enabled;
+    badge.textContent = state.configured ? enabled ? "자동 수집" : "연결됨" : "연결 안 됨";
+    row.dataset.connectionState = enabled ? "enabled" : state.configured ? "connected" : "disconnected";
+    const last = state.last_run;
+    const info = enabled ? `${state.interval_minutes}분마다 새 녹음 확인` : managed ? "자동 수집 꺼짐" : "외부 예약 사용";
+    const lastTime = last?.finished_at && new Date(last.finished_at);
+    const when = lastTime && Number.isFinite(lastTime.getTime()) ? lastTime.toLocaleString("ko-KR") + " · " : "";
+    const result = last?.status === "running" ? "수집 중" : last?.status
+      ? when + (last.status === "error" || last.failed ? "수집 오류" : `새 녹음 ${last.imported || 0}건`) : "";
+    status.textContent = state.configured ? [info, result].filter(Boolean).join(" · ")
+      : "서버에서 공식 PLAUD MCP에 로그인하면 새 녹음을 가져올 수 있습니다.";
+    form.elements.enabled.checked = enabled;
+    form.elements.interval_minutes.value = state.interval_minutes;
+    for (const control of form.elements) control.disabled = busy || !state.configured;
+    sync.disabled = busy || !state.configured || last?.status === "running";
+  }
+  try {
+    state = await settingsJson(url);
+    if (!row.isConnected) return;
+    paint();
+  } catch (error) {
+    badge.textContent = "확인 필요";
+    settingsMessage(error.message, true, feedback);
+    return;
+  }
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const payload = {scheduler: "notes_desk", enabled: form.elements.enabled.checked,
+      interval_minutes: Number(form.elements.interval_minutes.value)};
+    paint(true);
+    try {
+      state = await settingsJson(url, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+      settingsMessage("수집 설정을 저장했습니다.", false, feedback);
+    } catch (error) { settingsMessage(error.message, true, feedback); }
+    finally { if (row.isConnected) paint(); }
+  };
+  sync.onclick = async () => {
+    paint(true);
+    try {
+      const job = await settingsJson(url + "/sync", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      settingsMessage("새 녹음을 확인하는 중입니다. 설정을 닫아도 수집은 계속됩니다.", false, feedback);
+      while (row.isConnected && document.getElementById("settingsModal").open) {
+        const {job: task} = await settingsJson(`/api/jobs/${encodeURIComponent(job.job_id)}`);
+        if (task.status === "error" || task.result?.ok === false) throw new Error(task.error || task.result?.error || "PLAUD 수집 실패");
+        if (task.status === "done") {
+          const running = task.result?.status === "busy";
+          settingsMessage(running ? "이미 다른 수집 작업이 실행 중입니다." : "새 녹음 확인을 마쳤습니다.", false, feedback);
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      if (document.getElementById("itemList")) loadItems({quiet: true});
+    } catch (error) { if (row.isConnected) settingsMessage(error.message, true, feedback); }
+    finally {
+      if (row.isConnected) {
+        try { state = await settingsJson(url); } catch (error) { settingsMessage(error.message, true, feedback); }
+        paint();
+      }
+    }
+  };
 }
 
 function renderMeetingSettings(card, data, connData = null) {
@@ -5851,9 +6361,18 @@ function renderMeetingSettings(card, data, connData = null) {
     <div class="meeting-apps">
       ${Object.entries(meetingProviders).map(([provider, info]) => meetingAppMarkup(provider, info)).join("")}
       ${connData ? renderGoogleMeetCardMarkup(connData) : ""}
+      ${plaudSettingsMarkup()}
     </div>
   </section>`;
   const panel = card.querySelector("[data-meeting-settings]");
+  bindPlaudSettings(panel);
+  for (const editor of panel.querySelectorAll(".meeting-app-editor")) {
+    const summary = editor.querySelector("summary");
+    const closedLabel = summary.textContent;
+    editor.addEventListener("toggle", () => {
+      summary.textContent = editor.open ? "연동 목록으로" : closedLabel;
+    });
+  }
   const modal = document.getElementById("settingsModal");
   const revision = settingsLoad;
   const running = new Map();
@@ -5869,6 +6388,7 @@ function renderMeetingSettings(card, data, connData = null) {
     const controls = row.querySelector("form");
     const editor = controls.parentElement;
     const toggle = row.querySelector("[data-meeting-toggle]");
+    const badge = row.querySelector("[data-meeting-badge]");
     const sync = row.querySelector("[data-meeting-sync]");
     const remove = row.querySelector("[data-meeting-remove]");
     const authorize = row.querySelector("[data-meeting-authorize]");
@@ -5896,8 +6416,11 @@ function renderMeetingSettings(card, data, connData = null) {
       status.textContent = entry.enabled ? `${startEnd} · ${schedule.interval_minutes}분마다 / ${lastResult}` : lastResult;
       toggle.disabled = busy || (!entry.enabled && !canEnable);
       toggle.setAttribute("aria-checked", String(entry.enabled));
-      toggle.textContent = entry.enabled ? "켜짐" : "꺼짐";
-      sync.disabled = busy || isSyncing || !entry.enabled;
+      toggle.textContent = entry.enabled ? "자동 동기화 켬" : "자동 동기화 끔";
+      badge.textContent = entry.enabled ? "자동 동기화" : entry.has_token ? "연결됨" : "연결 안 됨";
+      row.dataset.connectionState = entry.enabled ? "enabled" : entry.has_token ? "connected" : "disconnected";
+      toggle.title = canEnable || entry.enabled ? "자동 동기화 설정" : `${meetingProviders[provider].name} 연결을 먼저 설정하세요.`;
+      sync.disabled = busy || isSyncing || !entry.enabled || !canEnable;
       sync.textContent = isSyncing ? "동기화 중" : "지금 동기화";
       remove.hidden = !entry.has_token;
       row.querySelector("[data-meeting-auth-state]").textContent = entry.has_token
@@ -6005,10 +6528,7 @@ function renderMeetingSettings(card, data, connData = null) {
       } else if (token?.value.trim()) payload.token = token.value.trim();
       save(payload, "연결 설정을 저장했습니다.");
     };
-    controls.addEventListener("invalid", event => {
-      const schedule = event.target.closest("[data-meeting-schedule]");
-      if (schedule) schedule.open = true;
-    }, true);
+    controls.addEventListener("invalid", () => { editor.open = true; }, true);
     if (authorize) authorize.onclick = async () => {
       pending.add(provider);
       paint();
@@ -6034,6 +6554,11 @@ function renderMeetingSettings(card, data, connData = null) {
   const gmeetForm = panel.querySelector("#googleMeetSettingsForm");
   if (gmeetForm && connData) {
     const gmeetStatus = panel.querySelector("#googleMeetStatus");
+    const route = gmeetForm.elements.NOTES_DESK_GOOGLE_MEET_PROVIDER;
+    const composioFields = gmeetForm.querySelector(".meeting-composio-fields");
+    route.addEventListener("change", () => {
+      if (composioFields) composioFields.hidden = route.value !== "composio";
+    });
     for (const clear of gmeetForm.querySelectorAll("[data-connection-clear]")) {
       clear.addEventListener("change", () => {
         const input = gmeetForm.elements[clear.dataset.connectionClear];
@@ -6047,9 +6572,9 @@ function renderMeetingSettings(card, data, connData = null) {
       event.preventDefault();
       if (gmeetForm.dataset.saving) return;
       const values = {};
-      const clear = [...gmeetForm.querySelectorAll("[data-connection-clear]:checked")].map(input => input.dataset.connectionClear);
+      const clear = [...gmeetForm.querySelectorAll("[data-connection-clear]:checked")].filter(input => !input.closest("[hidden]")).map(input => input.dataset.connectionClear);
       for (const input of gmeetForm.querySelectorAll("[name]")) {
-        if (input.matches(":disabled")) continue;
+        if (input.matches(":disabled") || input.closest("[hidden]")) continue;
         const val = input.value.trim();
         if (input.hasAttribute("data-connection-secret")) {
           if (val) values[input.name] = val;
@@ -6130,7 +6655,7 @@ const connectionGroups = [
   ]},
   {key: "sync", title: "검색·동기화", fields: [
     ["NOTES_DESK_JEV", "JEV 추천·검색 보정", "choice", [["0", "사용 안 함"], ["1", "사용"]]],
-    ["NOTES_DESK_GOOGLE_MEET_PROVIDER", "Google Meet 연결", "choice", [["auto", "자동"], ["google", "Google Workspace"], ["composio", "Composio"]]],
+    ["NOTES_DESK_GOOGLE_MEET_PROVIDER", "Google Meet 연결", "choice", [["auto", "자동 · Google Workspace 우선"], ["google", "Google Workspace API 직접 연결"], ["composio", "Composio"]]],
     ["NOTES_DESK_GOOGLE_MEET_SOURCE", "Google Meet 수집 경로", "choice", [["auto", "자동"], ["meet", "Meet API"], ["drive", "Drive"]]],
     ["NOTES_DESK_GOOGLE_MEET_DAYS", "조회 기간 (일)", "number", [1, 3650]],
     ["NOTES_DESK_GOOGLE_MEET_LIMIT", "실행당 가져올 문서 수", "number", [1, 2000]],
@@ -6208,13 +6733,13 @@ function connectionFieldMarkup([key, label, type = "text", options = ""], data) 
            aria-describedby="${id}-status" data-connection-secret placeholder="${configured ? "새 키를 입력해 교체" : "API 키 입력"}" />
     <p class="connection-key-status" id="${id}-status">${configured ? "설정됨 · 비워 두면 현재 키를 유지합니다." : "미설정"}
       ${configured && pairedEndpoint ? "주소를 바꿀 때는 현재 키도 교체하거나 제거하세요." : ""}</p>
-    ${configured && !pairedEndpoint ? connectionClearMarkup(key, label) : ""}
+    ${configured && !pairedEndpoint ? connectionClearMarkup(key, label, true) : ""}
   </div>`;
 }
 
-function connectionClearMarkup(key, label) {
+function connectionClearMarkup(key, label, inField = false) {
   return `<div class="connection-clear"><label class="connection-clear-label">
-    <input type="checkbox" data-connection-clear="${key}" />저장 시 ${label} 제거
+    <input type="checkbox" data-connection-clear="${key}" aria-label="저장 시 ${label} 삭제" /><span>${inField ? "저장 시 키 삭제" : `${label} 삭제`}</span>
   </label></div>`;
 }
 
@@ -6248,8 +6773,8 @@ function connectionAdvancedMarkup(data) {
     <summary>고급 설정</summary>
     <div class="connection-fields">
       ${keys.length ? `<div class="connection-key-controls">${keys.map(([key, label]) => connectionClearMarkup(key, label)).join("")}</div>` : ""}
-      ${groups.map(({key, title, hint, fields}) => `<details class="connection-group" data-connection-advanced-group="${key}">
-        <summary>${title}</summary>
+      ${groups.map(({key, title, hint, fields}) => `<section class="connection-group" data-connection-advanced-group="${key}">
+        <h4>${title}</h4>
         ${hint ? `<p class="form-note">${hint}</p>` : ""}
         <div class="settings-editor-grid connection-fields">
           ${fields.map(field => connectionFieldMarkup(field, data)).join("")}
@@ -6260,7 +6785,7 @@ function connectionAdvancedMarkup(data) {
             </select>
           </div>` : ""}
         </div>
-      </details>`).join("")}
+      </section>`).join("")}
     </div>
   </details>`;
 }
@@ -6546,13 +7071,9 @@ async function saveConnectionSettings(form, data) {
     });
     if (revision !== settingsLoad || !form.isConnected) return;
     const advancedOpen = form.querySelector("#connectionAdvanced").open;
-    const opened = [...form.querySelectorAll("[data-connection-advanced-group][open]")].map(group => group.dataset.connectionAdvancedGroup);
     const card = form.parentElement;
     renderConnectionSettings(card, saved);
     card.querySelector("#connectionAdvanced").open = advancedOpen;
-    for (const group of card.querySelectorAll("[data-connection-advanced-group]")) {
-      if (opened.includes(group.dataset.connectionAdvancedGroup)) group.open = true;
-    }
     settingsMessage("연결 설정을 저장했습니다.");
     card.querySelector('button[type="submit"]').focus({preventScroll: true});
     if (state.chatOpen) refreshTutorIdentity();
