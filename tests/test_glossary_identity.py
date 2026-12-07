@@ -229,3 +229,29 @@ class GlossaryIdentityTest(unittest.TestCase):
         self.assertEqual(self.people()["2026-12-06"]["role"], "Date snapshot")
         self.assertEqual(engine.LEARNED_GLOSSARY_PATH.read_text(encoding="utf-8"), original)
         json.dumps(engine.load_glossary())
+
+    def test_purge_and_purge_deleted_permanently_remove_entries(self):
+        self.add_people(("Temporary Name", "Short-lived"), ("Keep Name", "Permanent"))
+        custom = self.edit("", "save", name="Manual Temporary", role="Custom")
+        self.edit("temporary name", "delete")
+        self.edit(custom["key"], "purge")
+        self.assertNotIn(custom["key"], self.people())
+        local_data = engine._local_glossary()
+        self.assertNotIn(custom["key"], local_data.get("settings_entries", {}).get("people", {}))
+
+        res = self.edit("", "purge_deleted")
+        self.assertEqual(res["purged"], 1)
+        self.assertEqual(set(self.people()), {"keep name"})
+        self.assertEqual([p["name"] for p in engine.load_learned_glossary()["people"]], ["Keep Name"])
+
+        (engine.APP_DIR / "glossary.example.yaml").write_text("terms:\n  - LoRA\n  - RAG\n", encoding="utf-8")
+        engine.edit_glossary_entry("terms", "lora", {}, "purge")
+        terms = {row["key"]: row for row in engine.load_glossary()["settings"]["terms"]}
+        self.assertEqual(set(terms), {"rag"})
+        self.assertNotIn("LoRA", engine.load_glossary()["terms"])
+        readded = engine.edit_glossary_entry("terms", "", {"term": "LoRA", "domain": "ML"}, "save")
+        terms_after = {row["key"]: row for row in engine.load_glossary()["settings"]["terms"]}
+        self.assertIn(readded["key"], terms_after)
+        self.assertIn("LoRA", engine.load_glossary()["terms"])
+        engine.edit_glossary_entry("terms", readded["key"], {}, "purge")
+        self.assertEqual({row["key"] for row in engine.load_glossary()["settings"]["terms"]}, {"rag"})

@@ -335,6 +335,9 @@ def _glossary_rows(base, local, base_corr, local_corr, learned, edits) -> dict[s
         for key, edit in section_edits.items():
             if not isinstance(edit, dict):
                 continue
+            if edit.get("purged") is True:
+                entries.pop(key, None)
+                continue
             fallback = edit.get("fallback")
             snapshot = fallback if isinstance(fallback, dict) else {}
             entry = entries.get(key, {**snapshot, "key": key, "source": "custom"})
@@ -528,9 +531,25 @@ def _merge_glossary_fields(section: str, target: dict, source: dict, names: list
     return fields
 
 
+def _base_glossary_keys(section: str) -> set[str]:
+    if section not in ("terms", "corrections"):
+        return set()
+    path = APP_DIR / "glossary.example.yaml"
+    if not path.is_file():
+        return set()
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return set()
+    if section == "terms":
+        return {_glossary_key("terms", str(t).strip()) for t in (data.get("terms") or []) if str(t).strip()}
+    corr = data.get("corrections") or {}
+    return {_glossary_key("corrections", str(k).strip()) for k in corr if str(k).strip()} if isinstance(corr, dict) else set()
+
+
 def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> dict[str, Any]:
     fields = GLOSSARY_FIELDS.get(section)
-    if not fields or action not in ("save", "hide", "restore", "reset", "delete"):
+    if not fields or action not in ("save", "hide", "restore", "reset", "delete", "purge", "purge_deleted"):
         raise ValueError("사전 편집 항목을 확인하세요.")
     if not isinstance(values, dict) or values.keys() - set(fields):
         raise ValueError("사전 입력 필드를 확인하세요.")
@@ -553,12 +572,55 @@ def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> di
         existing = {row["key"]: row for row in load_glossary()["settings"][section]}
         if key and key not in existing:
             raise ValueError("항목이 바뀌었습니다. 설정을 다시 불러오세요.")
-        if not key:
+        if not key and action != "purge_deleted":
             if action != "save":
                 raise ValueError("편집할 항목을 선택하세요.")
             if not cleaned.get(key_field):
                 raise ValueError("필수 항목을 입력하세요.")
             key = "custom:" + uuid.uuid4().hex
+        if action in ("purge", "purge_deleted"):
+            targets = [row for row in existing.values() if row.get("hidden")] if action == "purge_deleted" else [existing[key]]
+            if not targets:
+                return {"key": "", "merged": False, "purged": 0, "glossary": load_glossary()}
+            learned = load_learned_glossary()
+            learned_dirty = False
+            base_keys = _base_glossary_keys(section)
+            for row in targets:
+                tkey = row["key"]
+                cand_keys = {k for k in (
+                    tkey,
+                    _glossary_key(section, str(row.get(key_field) or "")),
+                    _glossary_key(section, str(((entries.get(tkey) or {}).get("fallback") or {}).get(key_field) or "")),
+                ) if k}
+                if section == "corrections":
+                    for k in [k for k in learned["corrections"] if k == tkey or _glossary_key("corrections", k) in cand_keys]:
+                        del learned["corrections"][k]
+                        learned_dirty = True
+                else:
+                    before = learned[section]
+                    filtered = [item for item in before if _glossary_key(section, str(item.get(key_field) or "")) not in cand_keys]
+                    if len(filtered) != len(before):
+                        learned[section] = filtered
+                        learned_dirty = True
+                if section == "terms" and isinstance(data.get("terms"), list):
+                    data["terms"] = [t for t in data["terms"] if _glossary_key("terms", str(t)) not in cand_keys]
+                elif section == "corrections" and isinstance(data.get("corrections"), dict):
+                    for k in [k for k in data["corrections"] if k == tkey or _glossary_key("corrections", k) in cand_keys]:
+                        del data["corrections"][k]
+                if tkey in base_keys:
+                    entries[tkey] = {"hidden": True, "purged": True}
+                else:
+                    entries.pop(tkey, None)
+                for ek, ev in list(entries.items()):
+                    if isinstance(ev, dict) and ev.get("merged_into") == tkey:
+                        if ek in base_keys:
+                            entries[ek] = {"hidden": True, "purged": True}
+                        else:
+                            entries.pop(ek, None)
+            if learned_dirty:
+                save_learned_glossary(learned)
+            _write_local_glossary(data)
+            return {"key": "" if action == "purge_deleted" else key, "merged": False, "purged": len(targets), "glossary": load_glossary()}
         current = existing.get(key, {})
         changes = entries.get(key, {}).copy()
         if current and not isinstance(changes.get("fallback"), dict):

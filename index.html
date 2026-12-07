@@ -220,9 +220,10 @@
     background: var(--accent-tint); border-color: var(--accent); color: var(--ink-strong); font-weight: 700;
   }
   .settings-group-card {
-    margin-bottom: 16px; padding: 14px 16px; border: 1px solid var(--rule);
-    border-radius: 10px; background: var(--canvas);
+    margin-bottom: 20px; padding: 0 0 18px; border: 0; border-bottom: 1px solid var(--rule);
+    border-radius: 0; background: transparent;
   }
+  .settings-group-card:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
   .settings-group-card h4 { margin: 0 0 10px; font-size: var(--text-base); color: var(--ink-strong); }
   .settings-toggle-row { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; font-size: var(--text-sm); }
   .settings-toggle-row input { width: auto; margin-top: 3px; accent-color: var(--accent); }
@@ -874,13 +875,15 @@
   .connection-clear .connection-clear-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-sm); }
   .connection-clear input[type="checkbox"] { flex: none; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); }
   .connection-clear-label span { word-break: keep-all; overflow-wrap: normal; }
-  .connection-advanced-sub { padding: 12px 14px; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); margin-top: 10px; }
+  .connection-advanced-sub { padding: 14px 0 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent; margin-top: 14px; }
   .connection-advanced-sub h4 { margin: 0 0 8px; font-size: var(--text-sm); color: var(--ink-strong); }
   .connection-advanced-sub .connection-fields { padding: 8px 0 0; }
-  .connection-primary { margin: 0; padding: 14px; border: 0; min-width: 0; }
-  .settings-fields-inset { display: grid; gap: 12px; padding: 14px; }
+  .connection-primary { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .settings-fields-inset { display: grid; gap: 12px; padding: 0; }
   .settings-fields-inset .field { margin-bottom: 0; }
   .settings-fields-inset textarea { min-height: 76px; resize: vertical; }
+  .ai-subpanel[hidden] { display: none; }
+  .settings-row-actions { display: flex; align-items: stretch; flex: 0 0 auto; }
   #connectionSettingsForm.settings-editor { max-width: none; }
   .connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .connection-primary .connection-actions:first-child, .meeting-app > .connection-actions { margin-top: 0; }
@@ -1067,6 +1070,10 @@
   .settings-task h4 { margin: 0 0 4px; font-size: 14px; }
   .settings-task p { margin: 0; }
   .settings-task .settings-status { margin-top: 6px; }
+  .settings-task-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .settings-task-head h4 { margin: 0; }
+  .settings-task-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+  .settings-task-expand { grid-column: 1 / -1; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--rule); }
   #settingsSearchStatus .btn { margin-top: 6px; }
   .generation-dialog {
     width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px);
@@ -1295,6 +1302,7 @@
     .settings-subcard-row { flex-wrap: wrap; }
     .settings-task { grid-template-columns: minmax(0, 1fr); gap: 8px; min-height: 0; padding: 12px 0; }
     .settings-task > button, .settings-task > .btn { justify-self: start; }
+    .settings-task-actions { justify-content: flex-start; }
     .meeting-apps { grid-template-columns: minmax(0, 1fr); }
     .mcp-list { grid-template-columns: minmax(0, 1fr); }
     .meeting-app { padding: 14px; }
@@ -5966,6 +5974,7 @@ const glossaryQuickFields = {
 let activeSettings = "general";
 let activeGlossarySection = "terms";
 let activeIntegrationTab = "meetings";
+let activeAiTab = "tutor";
 let selectedGlossaryKey = null;
 let settingsLoad = 0;
 
@@ -5974,7 +5983,10 @@ function resolveSettingsTarget(section) {
     activeGlossarySection = section;
     return "glossary";
   }
-  if (section === "tutor") return "connections";
+  if (section === "tutor") {
+    activeAiTab = "tutor";
+    return "connections";
+  }
   if (section === "search") return "general";
   if (section === "meetings" || section === "mcp") {
     activeIntegrationTab = section;
@@ -6051,7 +6063,10 @@ async function showSettingsSection(section) {
       settingsJson("/api/settings/obsidian").then(data => {
         if (vault.isConnected) renderVaultFolders(vault, data);
       }).catch(error => {
-        if (vault.isConnected) settingsMessage(error.message, true, vault);
+        if (vault.isConnected) {
+          vault.hidden = false;
+          settingsMessage(error.message, true, vault);
+        }
       });
       return;
     }
@@ -7005,11 +7020,11 @@ function connectionPrimaryMarkup({key, title, fields}, active, data) {
   const pill = active ? '<span class="settings-pill is-active">사용 중</span>'
     : isConfigured ? '<span class="settings-pill">설정됨</span>'
     : '<span class="settings-pill">미설정</span>';
-  return `<details class="connection-group settings-disclosure" data-provider-panel="${key}" ${active ? "open" : ""}>
-    <summary>
-      <span class="disclosure-title"><span>${title}</span>${modelVal ? `<small>${escapeHtml(modelVal)}</small>` : ""}</span>
-      <span class="disclosure-meta">${pill}</span>
-    </summary>
+  return `<section class="ai-subpanel" data-ai-panel="${key}" data-provider-panel="${key}" hidden>
+    <div class="settings-card-head">
+      <h4>${title}${modelVal ? ` · <span style="font-weight:500;color:var(--muted);">${escapeHtml(modelVal)}</span>` : ""}</h4>
+      ${pill}
+    </div>
     <fieldset class="connection-primary" data-connection-group="${key}" aria-label="${title}">
       <div class="settings-editor-grid">
         ${fields.filter(([field]) => primaryConnectionFields[key].includes(field)).map(field =>
@@ -7024,7 +7039,7 @@ function connectionPrimaryMarkup({key, title, fields}, active, data) {
       <p class="form-note connection-test-status" id="connectionModelStatus-${key}" role="status" aria-live="polite"></p>
       <p class="form-note connection-test-status" id="connectionTestStatus-${key}" role="status" aria-live="polite"></p>
     </fieldset>
-  </details>`;
+  </section>`;
 }
 
 const connectionSettingGroups = new Set(["model", "hermes", "embedding", "transcription"]);
@@ -7038,12 +7053,12 @@ function connectionAdvancedMarkup(data) {
   const testModels = connectionGroups.find(({key}) => key === "model").fields.filter(([key]) => connectionTestModelFields.has(key));
   const keys = [["LLM_API_KEY", "모델 API 키"], ["NOTES_DESK_HERMES_API_KEY", "Hermes API 키"]]
     .filter(([key]) => data.configured?.[key]);
-  return `<details class="connection-advanced connection-group settings-disclosure" id="connectionAdvanced">
-    <summary>
-      <span class="disclosure-title"><span>고급 설정</span><small>용도별 모델 · 임베딩 · 전사</small></span>
-      <span class="disclosure-meta"></span>
-    </summary>
-    <div class="connection-fields">
+  return `<section class="ai-subpanel" data-ai-panel="advanced" id="connectionAdvanced" hidden>
+    <div class="settings-card-head">
+      <h4>고급 설정</h4>
+      <span class="settings-note">용도별 모델 · 임베딩 · 전사</span>
+    </div>
+    <div class="settings-fields-inset">
       <div class="field">
         <label for="connectionTutorBackend">작업공간 기본 제공자</label>
         <select id="connectionTutorBackend" name="NOTES_DESK_TUTOR_BACKEND">
@@ -7067,7 +7082,7 @@ function connectionAdvancedMarkup(data) {
         </div>
       </section>`).join("")}
     </div>
-  </details>`;
+  </section>`;
 }
 
 function connectionDraftControls(form, button, provider) {
@@ -7215,12 +7230,9 @@ function bindConnectionTest(form, button) {
   controls.clearKey?.addEventListener("change", invalidate);
   const advanced = form.querySelector("#connectionAdvanced");
   const tier = form.querySelector("#connectionTestModel");
-  if (provider === "model") {
+  if (provider === "model" && advanced) {
     advanced.addEventListener("input", event => {
       if (event.target === tier || connectionTestModelFields.has(event.target.name)) invalidate();
-    });
-    advanced.addEventListener("toggle", () => {
-      if (tier.value !== "NOTES_DESK_FAST_MODEL") invalidate();
     });
   }
   connectionRequestResets.set(button, invalidate);
@@ -7228,7 +7240,7 @@ function bindConnectionTest(form, button) {
   button.addEventListener("click", async () => {
     if (pending || form.dataset.saving) return;
     const modelField = provider === "hermes" ? "NOTES_DESK_HERMES_MODEL"
-      : advanced.open ? tier.value : "NOTES_DESK_FAST_MODEL";
+      : (advanced && !advanced.hidden) ? tier.value : "NOTES_DESK_FAST_MODEL";
     const model = form.elements[modelField];
     if (!address.reportValidity() || !model.reportValidity()) return;
     const body = connectionDraft(provider, controls);
@@ -7267,14 +7279,27 @@ function bindConnectionTest(form, button) {
   });
 }
 
+const aiConnectionTabs = [
+  ["tutor", "튜터"],
+  ["model", "일반 모델"],
+  ["hermes", "Hermes"],
+  ["jev", "JEV"],
+  ["advanced", "고급"],
+];
+
 function renderAiConnectionSettings(card, profile, {connections, error}) {
+  if (!connections) activeAiTab = "tutor";
+  const subtabs = connections ? `<div class="settings-subtabs" role="tablist" aria-label="AI 연결 항목">${aiConnectionTabs.map(([key, label]) =>
+    `<button type="button" role="tab" data-ai-tab="${key}" aria-selected="${key === activeAiTab ? "true" : "false"}">${label}</button>`
+  ).join("")}</div>` : "";
   card.innerHTML = `
-    <div class="settings-pane-heading"><h3>AI 연결</h3></div>
-    <section class="settings-group-card" aria-labelledby="tutorAccountHeading">
-      <div class="settings-card-head">
-        <h4 id="tutorAccountHeading">내 AI 튜터</h4>
-        <span class="settings-pill is-active" id="tutorCurrentProvider"></span>
-      </div>
+    <div class="settings-pane-heading">
+      <h3>AI 연결</h3>
+      <span class="settings-pill is-active" id="tutorCurrentProvider"></span>
+    </div>
+    ${subtabs}
+    <div class="ai-subpanel" data-ai-panel="tutor">
+      <div class="settings-card-head"><h4 id="tutorAccountHeading">내 AI 튜터</h4></div>
       <div class="settings-editor-grid">
         <div class="field">
           <label for="tutorBackend">답변 서비스</label>
@@ -7293,15 +7318,36 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
         </div>
       </div>
       <p class="settings-status" id="tutorSettingsStatus" role="status" aria-live="polite"></p>
-      ${connections ? '<div id="tutorPersonaSettings" style="margin-top:10px;"></div>' : ""}
-    </section>
-    ${connections ? '<section class="settings-group-card" id="connectionAdmin" style="margin-bottom:0;"></section>' : ""}
+      ${connections ? '<div id="tutorPersonaSettings" style="margin-top:20px; padding-top:18px; border-top:1px solid var(--rule);"></div>' : ""}
+    </div>
+    ${connections ? '<div id="connectionAdmin"></div>' : ""}
     ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ""}`;
   const backend = card.querySelector("#tutorBackend");
   const mode = card.querySelector("#tutorDefaultMode");
   const status = card.querySelector("#tutorSettingsStatus");
   const persona = card.querySelector("#tutorPersonaSettings");
   const admin = card.querySelector("#connectionAdmin");
+  const syncAiTabs = () => {
+    const selected = connections ? activeAiTab : "tutor";
+    for (const tab of card.querySelectorAll("[data-ai-tab]")) {
+      tab.setAttribute("aria-selected", String(tab.dataset.aiTab === selected));
+    }
+    const tutorPanel = card.querySelector('[data-ai-panel="tutor"]');
+    if (tutorPanel) tutorPanel.hidden = selected !== "tutor";
+    if (admin) {
+      admin.hidden = selected === "tutor";
+      for (const panel of admin.querySelectorAll("[data-ai-panel]")) {
+        panel.hidden = panel.dataset.aiPanel !== selected;
+      }
+    }
+  };
+  for (const tab of card.querySelectorAll("[data-ai-tab]")) {
+    tab.onclick = () => {
+      if (tab.dataset.aiTab === activeAiTab) return;
+      activeAiTab = tab.dataset.aiTab;
+      syncAiTabs();
+    };
+  }
   let saving = false;
   const update = current => {
     profile = current;
@@ -7347,7 +7393,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
   backend.onchange = () => save({backend: backend.value});
   mode.onchange = () => save({default_mode: mode.value});
   if (admin) {
-    renderConnectionSettings(admin, connections, profile.backend);
+    renderConnectionSettings(admin, connections, profile.backend, syncAiTabs);
     admin.addEventListener("tutor-settings-updated", refresh);
     settingsJson("/api/settings/tutor/persona").then(data => {
       if (persona.isConnected) renderTutorPersona(persona, data, () => profile, refresh);
@@ -7355,6 +7401,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
       if (persona.isConnected) settingsMessage(error.message, true, persona);
     });
   }
+  syncAiTabs();
 }
 
 function tutorPersonaHint(profile) {
@@ -7363,7 +7410,7 @@ function tutorPersonaHint(profile) {
     : "일반 모델을 쓰는 계정의 튜터 이름과 답변 말투를 지정합니다.";
 }
 
-function renderTutorPersona(container, data, profile, onSaved, keepOpen = false) {
+function renderTutorPersona(container, data, profile, onSaved) {
   const shortFields = [
     ["tutor_name", "표시 이름", 60],
     ["learner_role", "학습자 역할", 160],
@@ -7372,12 +7419,8 @@ function renderTutorPersona(container, data, profile, onSaved, keepOpen = false)
     ["work_context", "학습·업무 맥락", 1500],
     ["tone_rules", "답변 말투와 규칙", 3000],
   ];
-  const tutorTitle = data.values?.tutor_name ? escapeHtml(data.values.tutor_name) : "";
-  container.innerHTML = `<details class="connection-group settings-disclosure" ${keepOpen ? "open" : ""}>
-    <summary>
-      <span class="disclosure-title"><span>일반 모델 페르소나</span>${tutorTitle ? `<small>${tutorTitle}</small>` : ""}</span>
-      <span class="disclosure-meta"></span>
-    </summary>
+  container.innerHTML = `
+    <div class="settings-card-head"><h4>일반 모델 페르소나</h4></div>
     <form class="settings-fields-inset">
       <p class="form-note" id="tutorPersonaHint"></p>
       <div class="settings-editor-grid">
@@ -7395,8 +7438,7 @@ function renderTutorPersona(container, data, profile, onSaved, keepOpen = false)
         ${data.customized ? '<button type="button" class="btn btn-sm" data-persona-reset>기본값으로 복원</button>' : ""}
       </div>
       <p class="settings-status" data-persona-status role="status" aria-live="polite"></p>
-    </form>
-  </details>`;
+    </form>`;
   container.querySelector("#tutorPersonaHint").textContent = tutorPersonaHint(profile());
   const form = container.querySelector("form");
   const status = form.querySelector("[data-persona-status]");
@@ -7409,7 +7451,7 @@ function renderTutorPersona(container, data, profile, onSaved, keepOpen = false)
         body: JSON.stringify({revision: data.revision, ...updates}),
       });
       if (!form.isConnected) return;
-      renderTutorPersona(container, saved, profile, onSaved, true);
+      renderTutorPersona(container, saved, profile, onSaved);
       settingsMessage(updates.reset ? "기본값으로 복원했습니다." : "저장했습니다.", false,
         container.querySelector("[data-persona-status]"));
       onSaved();
@@ -7431,24 +7473,20 @@ function renderTutorPersona(container, data, profile, onSaved, keepOpen = false)
   };
 }
 
-function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model") {
+function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model", syncAiTabs = () => {}) {
   resetConnectionRequests(card);
   const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
   const jevOn = data.values?.NOTES_DESK_JEV === "1";
   card.innerHTML = `
-    <div class="settings-card-head">
-      <h4>작업공간 연결</h4>
-      <span class="settings-note">노트 생성·검색·전사 모델</span>
-    </div>
     <form class="settings-editor settings-stack" id="connectionSettingsForm" autocomplete="off">
       ${connectionGroups.filter(({key}) => primaryConnectionFields[key]).map(group =>
         connectionPrimaryMarkup(group, group.key === activeBackend, data)).join("")}
-      <details class="connection-group settings-disclosure" id="jevConnection">
-        <summary>
-          <span class="disclosure-title"><span>JEV · 추천과 검색</span></span>
-          <span class="disclosure-meta"><span class="settings-pill ${jevOn ? "is-active" : ""}">${jevOn ? "켜짐" : "꺼짐"}</span></span>
-        </summary>
-        <div class="connection-fields">
+      <section class="ai-subpanel" data-ai-panel="jev" id="jevConnection" hidden>
+        <div class="settings-card-head">
+          <h4>JEV · 추천과 검색</h4>
+          <span class="settings-pill ${jevOn ? "is-active" : ""}">${jevOn ? "켜짐" : "꺼짐"}</span>
+        </div>
+        <div class="settings-fields-inset">
           <div class="settings-editor-grid">
             ${connectionFieldMarkup(["JEV_API_KEY", "JEV API 키", "secret"], data)}
             ${connectionFieldMarkup(["NOTES_DESK_JEV", "JEV 보정", "choice", [["0", "끄기"], ["1", "켜기"]]], data)}
@@ -7458,13 +7496,14 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
           <div class="connection-actions"><button type="button" class="btn btn-sm" id="jevProbe">연결 테스트</button></div>
           <p class="settings-status" id="jevProbeStatus" role="status" aria-live="polite"></p>
         </div>
-      </details>
+      </section>
       ${connectionAdvancedMarkup(data)}
       <div class="settings-footer">
         ${settingsStatusMarkup}
         <button type="submit" class="btn btn-primary btn-sm">연결 설정 저장</button>
       </div>
     </form>`;
+  syncAiTabs();
   const form = card.querySelector("#connectionSettingsForm");
   const jevPanel = form.querySelector("#jevConnection");
   const jevButton = jevPanel.querySelector("#jevProbe");
@@ -7505,17 +7544,19 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
   for (const button of form.querySelectorAll("[data-connection-test]")) bindConnectionTest(form, button);
   for (const button of form.querySelectorAll("[data-model-list-load]")) bindConnectionModels(form, button);
   form.addEventListener("invalid", event => {
-    for (let group = event.target.closest("details"); group; group = group.parentElement.closest("details")) {
-      group.open = true;
+    const tab = event.target.closest("[data-ai-panel]")?.dataset.aiPanel;
+    if (tab) {
+      activeAiTab = tab;
+      syncAiTabs();
     }
   }, true);
   form.addEventListener("submit", event => {
     event.preventDefault();
-    saveConnectionSettings(form, data);
+    saveConnectionSettings(form, data, syncAiTabs);
   });
 }
 
-async function saveConnectionSettings(form, data) {
+async function saveConnectionSettings(form, data, syncAiTabs = () => {}) {
   if (form.dataset.saving) return;
   const revision = settingsLoad;
   const status = form.querySelector("#settingsStatus");
@@ -7547,15 +7588,8 @@ async function saveConnectionSettings(form, data) {
       method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({values, clear}),
     });
     if (revision !== settingsLoad || !form.isConnected) return;
-    const jevOpen = form.querySelector("#jevConnection").open;
-    const advancedOpen = form.querySelector("#connectionAdvanced").open;
-    const panels = new Map([...form.querySelectorAll("[data-provider-panel]")]
-      .map(panel => [panel.dataset.providerPanel, panel.open]));
     const card = form.parentElement;
-    renderConnectionSettings(card, saved);
-    for (const panel of card.querySelectorAll("[data-provider-panel]")) panel.open = panels.get(panel.dataset.providerPanel);
-    card.querySelector("#connectionAdvanced").open = advancedOpen;
-    card.querySelector("#jevConnection").open = jevOpen;
+    renderConnectionSettings(card, saved, saved.values?.NOTES_DESK_TUTOR_BACKEND || "model", syncAiTabs);
     settingsMessage("연결 설정을 저장했습니다.");
     card.querySelector('button[type="submit"]').focus({preventScroll: true});
     card.dispatchEvent(new Event("tutor-settings-updated", {bubbles: true}));
@@ -7631,6 +7665,7 @@ function renderGlossarySettings() {
         <h3>사전</h3>
         <div class="settings-pane-actions">
           ${(deletedCount || showDeletedGlossary) ? `<button type="button" class="btn btn-ghost btn-sm" id="glossaryDeletedToggle" aria-pressed="${showDeletedGlossary ? "true" : "false"}">${showDeletedGlossary ? "활성 항목 보기" : `삭제됨 (${deletedCount})`}</button>` : ""}
+          ${(showDeletedGlossary && deletedCount) ? '<button type="button" class="btn btn-sm settings-danger" id="glossaryPurgeAll">삭제됨 비우기</button>' : ""}
           <button type="button" class="btn btn-sm" id="glossaryNew" ${showDeletedGlossary ? "hidden" : ""}>+ 상세 추가</button>
         </div>
       </div>
@@ -7686,6 +7721,14 @@ function renderGlossarySettings() {
       renderGlossarySettings();
     };
   }
+  const purgeAll = card.querySelector("#glossaryPurgeAll");
+  if (purgeAll) {
+    purgeAll.onclick = async () => {
+      if (await confirmDeletion("삭제됨 비우기", `삭제된 ${label} ${deletedCount}건을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`, "영구 삭제")) {
+        if (purgeAll.isConnected) await saveGlossaryEntry(purgeAll, "purge_deleted", {}, "");
+      }
+    };
+  }
   card.querySelector("#glossaryList").onclick = event => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -7716,15 +7759,19 @@ function renderGlossaryList() {
     const source = row.hidden ? "삭제됨" : (row.customized || row.source === "local" ? "개인" : row.source === "learned" ? "학습" : "기본");
     const title = escapeHtml(glossaryEntryName(row));
     const key = escapeHtml(row.key);
-    const verb = row.hidden ? "복원" : "삭제";
     const description = {terms: row.domain, people: [row.role, row.org].filter(Boolean).join(" · "), organizations: row.category, active_contexts: row.who}[activeGlossarySection];
+    const rowActions = row.hidden
+      ? `<div class="settings-row-actions">
+          <button type="button" class="settings-row-action" data-glossary-target="${key}" data-glossary-action="restore" aria-label="${title} 복원">복원</button>
+          <button type="button" class="settings-row-action settings-danger" data-glossary-target="${key}" data-glossary-action="purge" aria-label="${title} 영구 삭제">영구 삭제</button>
+        </div>`
+      : `<button type="button" class="settings-row-action settings-danger" data-glossary-target="${key}" data-glossary-action="delete" aria-label="${title} 삭제">삭제</button>`;
     return `<div class="settings-list-row">
       <button type="button" class="settings-row-open" data-glossary-key="${key}">
         <span><strong>${title}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</span>
         <span class="settings-pill">${source}</span>${settingsNextIcon}
       </button>
-      <button type="button" class="settings-row-action${row.hidden ? "" : " settings-danger"}" data-glossary-target="${key}"
-        data-glossary-action="${row.hidden ? "restore" : "delete"}" aria-label="${title} ${verb}">${verb}</button>
+      ${rowActions}
     </div>`;
   }).join("") + moreHtml : `<p class="settings-empty">${filter ? "검색 결과가 없습니다." : showDeletedGlossary ? "삭제한 항목이 없습니다." : "아직 등록된 항목이 없습니다."}</p>`;
 }
@@ -7756,7 +7803,7 @@ function renderGlossaryEntry() {
   }
 
   const visibility = row?.hidden
-    ? '<button type="button" class="btn btn-primary btn-sm" data-entry-action="restore">복원</button>'
+    ? '<button type="button" class="btn btn-primary btn-sm" data-entry-action="restore">복원</button><button type="button" class="btn btn-sm settings-danger" data-entry-action="purge">영구 삭제</button>'
     : row ? '<button type="button" class="btn btn-sm settings-danger" data-entry-action="delete">삭제</button>' : "";
   const reset = row?.customized && !row.hidden && row.source !== "custom"
     ? '<button type="button" class="btn btn-sm" data-entry-action="reset">편집 초기화</button>' : "";
@@ -7815,6 +7862,7 @@ async function changeGlossaryVisibility(button, action, key) {
   const row = glossaryRows().find(entry => entry.key === key);
   if (!row) return;
   if (action === "delete" && !await confirmSettingsDeletion(glossaryEntryName(row))) return;
+  if (action === "purge" && !await confirmDeletion("항목 영구 삭제", `“${glossaryEntryName(row)}” 항목을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`, "영구 삭제")) return;
   if (button.isConnected) await saveGlossaryEntry(button.closest("form") || button, action, {}, key);
 }
 
@@ -7823,8 +7871,14 @@ async function saveGlossaryEntry(source, action, changes, key) {
   const request = settingsLoad;
   const isEditor = source instanceof HTMLFormElement;
   const controls = (isEditor ? [...source.elements] : [source]).map(control => [control, control.disabled]);
-  const progress = {delete: "삭제 중…", restore: "복원 중…"};
-  const done = {delete: "항목을 삭제했습니다.", restore: "항목을 복원했습니다.", reset: "편집을 초기화했습니다."};
+  const progress = {delete: "삭제 중…", restore: "복원 중…", purge: "영구 삭제 중…", purge_deleted: "삭제됨 비우는 중…"};
+  const done = {
+    delete: "항목을 삭제했습니다.",
+    restore: "항목을 복원했습니다.",
+    reset: "편집을 초기화했습니다.",
+    purge: "항목을 영구 삭제했습니다.",
+    purge_deleted: "삭제된 항목을 모두 비웠습니다.",
+  };
   controls.forEach(([control]) => { control.disabled = true; });
   settingsMessage(progress[action] || "저장 중…");
   try {
@@ -7834,14 +7888,23 @@ async function saveGlossaryEntry(source, action, changes, key) {
     });
     if (request !== settingsLoad) return;
     state.glossary = data.glossary;
-    if (action === "restore") showDeletedGlossary = false;
+    if (action === "restore" || action === "purge_deleted" || (action === "purge" && !glossaryRows().some(row => row.hidden))) {
+      showDeletedGlossary = false;
+    }
     if (isEditor && source.id === "glossaryQuickAdd") {
       glossaryScroll = 0;
       renderGlossarySettings();
       document.querySelector("#glossaryQuickAdd input")?.focus({preventScroll: true});
     } else if (isEditor && source.isConnected) {
-      selectedGlossaryKey = data.key;
-      returnToGlossaryList();
+      if (action === "purge") {
+        selectedGlossaryKey = null;
+        glossaryScroll = 0;
+        renderGlossarySettings();
+        document.getElementById("glossaryFilter").focus({preventScroll: true});
+      } else {
+        selectedGlossaryKey = data.key;
+        returnToGlossaryList();
+      }
     } else if (selectedGlossaryKey === null) {
       glossaryScroll = document.getElementById("settingsContent").scrollTop;
       renderGlossarySettings();
@@ -8027,17 +8090,32 @@ function renderVaultFolders(container, data) {
   const folders = Object.entries(data.folders);
   const folderStatus = path => path.readable ? "읽기 가능" : "확인 필요";
   const allReadable = folders.every(([, folder]) => folder.readable);
+  const pill = document.getElementById("obsidianVaultPill");
+  const toggle = document.getElementById("obsidianVaultToggle");
+  if (pill) {
+    pill.textContent = allReadable ? "연결됨" : "확인 필요";
+    pill.classList.toggle("is-active", allReadable);
+    pill.hidden = false;
+  }
   container.removeAttribute("role");
   container.removeAttribute("aria-live");
-  container.innerHTML = data.editable ? `
-    <details class="connection-group settings-disclosure vault-disclosure" ${container.dataset.open ? "open" : ""}>
-      <summary>
-        <span class="disclosure-title"><span>가져올 폴더</span></span>
-        <span class="disclosure-meta"><span class="settings-pill ${allReadable ? "is-active" : ""}">${allReadable ? "연결됨" : "확인 필요"}</span></span>
-      </summary>
-      <form class="settings-fields-inset">
-        <p class="form-note">각 폴더 바로 아래의 Markdown 파일을 가져옵니다. 비워 두면 서버 기본 경로를 사용합니다.</p>
-        ${folders.map(([key, folder]) => `<div class="field">
+  if (data.editable) {
+    const isOpen = container.dataset.open === "true";
+    container.hidden = !isOpen;
+    if (toggle) {
+      toggle.hidden = false;
+      toggle.setAttribute("aria-expanded", String(isOpen));
+      toggle.onclick = () => {
+        const nextOpen = container.hidden;
+        container.hidden = !nextOpen;
+        container.dataset.open = nextOpen ? "true" : "";
+        toggle.setAttribute("aria-expanded", String(nextOpen));
+      };
+    }
+    container.innerHTML = `<form class="settings-fields-inset">
+      <p class="form-note">각 폴더 바로 아래의 Markdown 파일을 가져옵니다. 비워 두면 서버 기본 경로를 사용합니다.</p>
+      <div class="settings-editor-grid">
+        ${folders.map(([key, folder]) => `<div class="field wide">
           <div class="settings-card-head" style="margin-bottom:6px;">
             <label for="vault-folder-${key}" style="margin:0;">${labels[key]}</label>
             <span class="settings-pill ${folder.readable ? "is-active" : ""}">${folderStatus(folder)}</span>
@@ -8046,14 +8124,18 @@ function renderVaultFolders(container, data) {
             value="${escapeHtml(folder.path)}" placeholder="${escapeHtml(folder.default_path)}" />
           ${folder.root ? `<p class="form-note" style="margin-top:4px;">볼트 · <code>${escapeHtml(folder.root)}</code></p>` : ""}
         </div>`).join("")}
-        <div class="connection-actions">
-          <button type="submit" class="btn btn-sm btn-primary">폴더 저장</button>
-        </div>
-        <p class="settings-status" data-vault-status role="status" aria-live="polite"></p>
-      </form>
-    </details>` : `
-    <div class="settings-note">${folders.map(([key, folder]) =>
+      </div>
+      <div class="connection-actions">
+        <button type="submit" class="btn btn-sm btn-primary">폴더 저장</button>
+      </div>
+      <p class="settings-status" data-vault-status role="status" aria-live="polite"></p>
+    </form>`;
+  } else {
+    if (toggle) toggle.hidden = true;
+    container.hidden = false;
+    container.innerHTML = `<div class="settings-note">${folders.map(([key, folder]) =>
       `<div>${labels[key]} · ${escapeHtml(folder.label || "확인 필요")} · ${folderStatus(folder)}</div>`).join("")}</div>`;
+  }
   const form = container.querySelector("form");
   if (!form) return;
   form.onsubmit = async event => {
@@ -8104,37 +8186,41 @@ function renderGeneralSettings(card, prefs) {
       </div>
     </section>
 
-    <section class="settings-group-card" aria-labelledby="genSyncHeading" style="margin-bottom:0;">
+    <section class="settings-group-card" aria-labelledby="genSyncHeading">
       <div class="settings-card-head"><h4 id="genSyncHeading">검색·동기화</h4></div>
-      <div class="settings-stack">
-        <div class="settings-subcard">
-          <div class="settings-subcard-row">
-            <div class="settings-subcard-info">
-              <h4>검색 색인</h4>
-              <div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
-              <p class="settings-status" role="status" aria-live="polite"></p>
-            </div>
+      <div class="settings-task-list">
+        <div class="settings-task">
+          <div>
+            <h4>검색 색인</h4>
+            <div class="settings-note" id="settingsSearchStatus" aria-live="polite"></div>
+            <p class="settings-status" role="status" aria-live="polite"></p>
+          </div>
+          <div class="settings-task-actions">
             <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerRagReindex)">검색 데이터 갱신</button>
           </div>
         </div>
-        <div class="settings-subcard">
-          <div class="settings-subcard-row">
-            <div class="settings-subcard-info">
+        <div class="settings-task" id="obsidianVaultTask">
+          <div>
+            <div class="settings-task-head">
               <h4>Obsidian 볼트</h4>
-              <p class="settings-note">볼트의 문서와 전사본을 가져옵니다.</p>
-              <p class="settings-status" role="status" aria-live="polite"></p>
+              <span class="settings-pill" id="obsidianVaultPill" hidden></span>
             </div>
+            <p class="settings-note">볼트의 문서와 전사본을 가져옵니다.</p>
+            <p class="settings-status" role="status" aria-live="polite"></p>
+          </div>
+          <div class="settings-task-actions">
+            <button type="button" class="btn btn-sm" id="obsidianVaultToggle" aria-expanded="false" hidden>폴더 설정</button>
             <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, syncIndex)" aria-label="Obsidian 볼트 동기화">동기화</button>
           </div>
-          <div id="obsidianVaultFolders" style="margin-top:10px;" role="status" aria-live="polite"></div>
+          <div id="obsidianVaultFolders" class="settings-task-expand" hidden role="status" aria-live="polite"></div>
         </div>
-        <div class="settings-subcard">
-          <div class="settings-subcard-row">
-            <div class="settings-subcard-info">
-              <h4>사전 학습</h4>
-              <p class="settings-note">서로 다른 노트 3건에서 원문 근거가 확인된 주요 용어와 이름만 등록합니다.</p>
-              <p class="settings-status" role="status" aria-live="polite"></p>
-            </div>
+        <div class="settings-task">
+          <div>
+            <h4>사전 학습</h4>
+            <p class="settings-note">서로 다른 노트 3건에서 원문 근거가 확인된 주요 용어와 이름만 등록합니다.</p>
+            <p class="settings-status" role="status" aria-live="polite"></p>
+          </div>
+          <div class="settings-task-actions">
             <button type="button" class="btn btn-sm" onclick="runSettingsTask(this, triggerGlossaryLearn)" aria-label="누적 노트에서 자동 학습">학습 시작</button>
           </div>
         </div>
