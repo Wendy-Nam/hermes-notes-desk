@@ -72,9 +72,11 @@ APP_DIR="${NOTES_DESK_HOST_APP_DIR:-$DATA_DIR/$APP_RELATIVE}"
 [[ $APP_DIR == "$DATA_DIR/$APP_RELATIVE" || $APP_DIR -ef $DATA_DIR/$APP_RELATIVE ]] ||
   fail "The host app directory must match the container app mount at $DATA_DIR/$APP_RELATIVE."
 STATE_DIR="${NOTES_DESK_STATE_DIR:-$DATA_DIR/state/notes-desk}"
-INBOX_DIR="${NOTES_DESK_INBOX_DIR:-$DATA_DIR/vaults/work-wiki/02_work/plaud-inbox}"
-AUDIO_DIR="${NOTES_DESK_AUDIO_DIR:-$DATA_DIR/vaults/work-wiki/04_assets/plaud-audio}"
-STUDY_DIR="${NOTES_DESK_STUDY_DIR:-$DATA_DIR/vaults/work-wiki/02_work/study-library}"
+# A reorganized vault names its folders in 99_System/vault-routes.json.
+vault_route() { python3 "$RELEASE_DIR/vault_routes.py" "$DATA_DIR/vaults/work-wiki" "$1" "$2" 2>/dev/null || printf '%s\n' "$DATA_DIR/vaults/work-wiki/$2"; }
+INBOX_DIR="${NOTES_DESK_INBOX_DIR:-$(vault_route notes_desk.plaud_inbox 02_work/plaud-inbox)}"
+AUDIO_DIR="${NOTES_DESK_AUDIO_DIR:-$(vault_route notes_desk.plaud_audio 04_assets/plaud-audio)}"
+STUDY_DIR="${NOTES_DESK_STUDY_DIR:-$(vault_route notes_desk.study_library 02_work/study-library)}"
 VAULT_ROOT="${NOTES_DESK_VAULT_ROOT:-}"
 
 RELEASE_FILES=(
@@ -82,7 +84,7 @@ RELEASE_FILES=(
   mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
   assets/meeting-apps.png assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
   persona.example.yaml requirements.txt install-transcription-worker.sh scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py server.py
-  skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py
+  skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py vault_routes.py
 )
 if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then
   for file in "${RELEASE_FILES[@]}"; do

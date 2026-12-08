@@ -46,6 +46,11 @@ DATA_DIR = os.environ.get("NOTES_DESK_DATA_DIR", "/opt/data")
 APP_DIR = os.environ.get("NOTES_DESK_APP_DIR", os.path.join(DATA_DIR, "apps", "notes-desk"))
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
+_SOURCE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _SOURCE_DIR not in sys.path:
+    sys.path.append(_SOURCE_DIR)
+
+import vault_routes  # noqa: E402  (needs the app directory on sys.path)
 
 def _capture_paths(
     environment: dict[str, str], data: Path, user_home: Path,
@@ -74,8 +79,9 @@ STATE_PATH = os.path.join(STATE_DIR, "plaud-seen.json")
 LOCK_PATH = os.path.join(STATE_DIR, "plaud-sync.lock")
 LOG_PATH = os.path.join(STATE_DIR, "plaud-sync.log")
 TOKEN_ERROR_PATH = os.path.join(STATE_DIR, "plaud-token-error.json")
-INBOX_DIR = os.environ.get("NOTES_DESK_INBOX_DIR", os.path.join(DATA_DIR, "vaults", "work-wiki", "02_work", "plaud-inbox"))
-AUDIO_DIR = os.environ.get("NOTES_DESK_AUDIO_DIR", os.path.join(DATA_DIR, "vaults", "work-wiki", "04_assets", "plaud-audio"))
+_WORK_VAULT = os.path.join(DATA_DIR, "vaults", "work-wiki")
+INBOX_DIR = os.environ.get("NOTES_DESK_INBOX_DIR") or str(vault_routes.route(_WORK_VAULT, *vault_routes.PLAUD_INBOX))
+AUDIO_DIR = os.environ.get("NOTES_DESK_AUDIO_DIR") or str(vault_routes.route(_WORK_VAULT, *vault_routes.PLAUD_AUDIO))
 ENV_PATH = os.environ.get("NOTES_DESK_ENV_PATH", os.path.join(DATA_DIR, ".env"))
 
 API_BASE = "https://platform.plaud.ai/developer/api/open/third-party"

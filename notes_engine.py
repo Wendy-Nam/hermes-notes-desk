@@ -42,6 +42,7 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 import yaml
 
 import poster_design
+import vault_routes
 from notes_jev import choose_category, choose_note_scale, choose_recommended_template
 
 try:
@@ -57,10 +58,12 @@ STATE_DIR = Path(os.environ.get("NOTES_DESK_STATE_DIR") or (DATA_DIR / "state/no
 ITEMS_DIR = STATE_DIR / "items"
 DB_PATH = STATE_DIR / "index.db"
 
-INBOX_DIR = Path(os.environ.get("NOTES_DESK_INBOX_DIR") or (DATA_DIR / "vaults/work-wiki/02_work/plaud-inbox"))
-STUDY_DIR = Path(os.environ.get("NOTES_DESK_STUDY_DIR") or (DATA_DIR / "vaults/work-wiki/02_work/study-library"))
-DEFAULT_AUDIO_DIR = DATA_DIR / "vaults/work-wiki/04_assets/plaud-audio"
-AUDIO_DIR = Path(os.environ.get("NOTES_DESK_AUDIO_DIR") or DEFAULT_AUDIO_DIR)
+WORK_VAULT = DATA_DIR / "vaults/work-wiki"
+INBOX_DIR = Path(os.environ.get("NOTES_DESK_INBOX_DIR") or vault_routes.route(WORK_VAULT, *vault_routes.PLAUD_INBOX))
+STUDY_DIR = Path(os.environ.get("NOTES_DESK_STUDY_DIR") or vault_routes.route(WORK_VAULT, *vault_routes.STUDY_LIBRARY))
+# The classic folder stays readable for recordings saved before a vault reorganization.
+DEFAULT_AUDIO_DIR = WORK_VAULT / vault_routes.PLAUD_AUDIO[1]
+AUDIO_DIR = Path(os.environ.get("NOTES_DESK_AUDIO_DIR") or vault_routes.route(WORK_VAULT, *vault_routes.PLAUD_AUDIO))
 AUDIO_EXTENSIONS = (".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".webm", ".opus", ".mp4")
 ENV_PATH = Path(os.environ.get("NOTES_DESK_ENV_PATH") or (DATA_DIR / ".env"))
 
@@ -2202,6 +2205,49 @@ def reclassify_sales(*, apply: bool = False) -> dict[str, int | bool]:
                 index_item(item_id, conn=conn)
                 changed += 1
     return {"ok": True, "candidates": candidates, "changed": changed}
+
+
+_RELOCATABLE_PATHS = ("md_path", "audio_path")
+
+
+def relocate_paths(old_prefixes: list[str], new_prefix: str, *, apply: bool = False) -> dict[str, Any]:
+    """Point saved note and audio paths at a moved vault folder.
+
+    Each saved path that starts with one of old_prefixes is rewritten under new_prefix,
+    only when the file already exists there (run after the move). Dry run by default.
+    """
+    olds = [prefix.rstrip("/") + "/" for prefix in old_prefixes if prefix.strip("/")]
+    new = new_prefix.rstrip("/") + "/"
+    if not olds or new == "/":
+        raise ValueError("relocate-paths needs --from and --to folders")
+    changed, missing = 0, []
+    with closing(get_db()) as conn, conn:
+        if apply:
+            conn.execute("BEGIN IMMEDIATE")
+        for row in conn.execute("SELECT id FROM items").fetchall():
+            item_id = row["id"]
+            meta = load_meta(item_id)
+            updates = {}
+            for key in _RELOCATABLE_PATHS:
+                value = meta.get(key)
+                old = next((prefix for prefix in olds if isinstance(value, str) and value.startswith(prefix)), None)
+                if old is None:
+                    continue
+                target = new + value[len(old):]
+                if Path(target).is_file():
+                    updates[key] = target
+                else:
+                    missing.append(f"{item_id}:{key}")
+            if not updates:
+                continue
+            changed += 1
+            if apply:
+                # Keep updated_at: only the location changed, not the note.
+                meta.update(updates)
+                _write_note_file(item_dir(item_id) / "meta.json",
+                                 json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))
+                index_item(item_id, conn=conn)
+    return {"ok": True, "apply": apply, "items": changed, "missing": len(missing), "missing_examples": missing[:5]}
 
 
 _TUTORING_TITLE_CUE = re.compile(r"^\s*\[(?:수업|과외)\]|과외|수강생|튜터링")
@@ -7196,7 +7242,7 @@ def save_action(item_id: str, view_key: str, text: str, saved: bool) -> bool:
 def main(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
-        print("Usage: notes_engine.py <sync-index|process|reprocess-file|rollup|diagram|image|pdf|search|learn-glossary|build-rag|retry-rag|mark-rag-dirty|rag-search|rag-ask|backfill-notes|backfill-briefs|reclassify-sales> [...]")
+        print("Usage: notes_engine.py <sync-index|process|reprocess-file|rollup|diagram|image|pdf|search|learn-glossary|build-rag|retry-rag|mark-rag-dirty|rag-search|rag-ask|backfill-notes|backfill-briefs|reclassify-sales|relocate-paths> [...]")
         return 0
     cmd = args[0]
     if cmd == "sync-index":
@@ -7264,6 +7310,10 @@ def main(argv: list[str] | None = None) -> int:
     elif cmd == "rag-ask":
         q = " ".join(args[1:])
         print(json.dumps(rag_ask(q), ensure_ascii=False, indent=2))
+    elif cmd == "relocate-paths":
+        olds = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == "--from"]
+        target = args[args.index("--to") + 1] if "--to" in args[:-1] else ""
+        print(json.dumps(relocate_paths(olds, target, apply="--apply" in args), ensure_ascii=False))
     elif cmd == "reclassify-sales":
         print(json.dumps(reclassify_sales(apply="--apply" in args), ensure_ascii=False))
     elif cmd == "backfill-briefs":

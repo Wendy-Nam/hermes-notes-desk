@@ -36,10 +36,14 @@ if [[ -f $root/config/plaud/tokens-mcp.json ]] &&
    ! grep -q '^NOTES_DESK_PLAUD_TOKEN_FILE=' "${NOTES_DESK_TRANSCRIPTION_ENV_FILE:-/dev/null}"; then
   args+=(-e "NOTES_DESK_PLAUD_TOKEN_FILE=$target/config/plaud/tokens-mcp.json")
 fi
-for path in apps/notes-desk state/notes-desk vaults/work-wiki/02_work/plaud-inbox \
-            vaults/work-wiki/04_assets/plaud-audio vaults/work-wiki/02_work/study-library; do
-  if [[ ! -d $root/$path ]]; then
-    install -d -m 0750 -o "$uid" -g "$gid" -- "$root/$path"
+vault_dirs=()
+for entry in notes_desk.plaud_inbox:02_work/plaud-inbox notes_desk.plaud_audio:04_assets/plaud-audio \
+             notes_desk.study_library:02_work/study-library; do
+  vault_dirs+=("$(python3 "$repo/vault_routes.py" "$root/vaults/work-wiki" "${entry%%:*}" "${entry#*:}")")
+done
+for dir in "$root/apps/notes-desk" "$root/state/notes-desk" "${vault_dirs[@]}"; do
+  if [[ ! -d $dir ]]; then
+    install -d -m 0750 -o "$uid" -g "$gid" -- "$dir"
   fi
 done
 # Bind the whole vault, not its subfolders: a reorganization that copies folders and
