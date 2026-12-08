@@ -8,8 +8,6 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="__NOTES_BASE_PATH__/assets/mermaid-10.9.8.min.js"></script>
-<script src="__NOTES_BASE_PATH__/assets/render-mermaid.js"></script>
 <style>
   :root {
     --canvas: #F7F7F5;
@@ -2018,22 +2016,40 @@ let state = {
   glossary: { terms: [], corrections: {} },
 };
 
-if (window.mermaid) {
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: "strict",
-    suppressErrorRendering: true,
-    theme: "base",
-    themeVariables: {
-      primaryColor: "#F2F2EF",
-      primaryTextColor: "#14161D",
-      primaryBorderColor: "#5A6275",
-      lineColor: "#5A6275",
-      secondaryColor: "#FFF5F0",
-      tertiaryColor: "#EEF3FA",
-      fontFamily: "Pretendard Variable, sans-serif",
-    },
+// Mermaid is ~3 MB; fetch it only when a note actually has a diagram.
+let mermaidLoading = null;
+function loadMermaid() {
+  const script = src => new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = src;
+    el.onload = resolve;
+    el.onerror = reject;
+    document.head.append(el);
   });
+  mermaidLoading ||= (async () => {
+    if (!window.mermaid) await script("__NOTES_BASE_PATH__/assets/mermaid-10.9.8.min.js");
+    if (!window.notesDeskMermaid) await script("__NOTES_BASE_PATH__/assets/render-mermaid.js");
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      suppressErrorRendering: true,
+      theme: "base",
+      themeVariables: {
+        primaryColor: "#F2F2EF",
+        primaryTextColor: "#14161D",
+        primaryBorderColor: "#5A6275",
+        lineColor: "#5A6275",
+        secondaryColor: "#FFF5F0",
+        tertiaryColor: "#EEF3FA",
+        fontFamily: "Pretendard Variable, sans-serif",
+      },
+    });
+    return window.notesDeskMermaid;
+  })().catch(() => {
+    mermaidLoading = null;  // Allow a retry on the next diagram.
+    return null;
+  });
+  return mermaidLoading;
 }
 
 function toast(msg, ms = 3200, action = null) {
@@ -3386,11 +3402,13 @@ async function renderReaderContent() {
 }
 
 async function renderMermaidBlocks(container) {
-  if (window.mermaid && window.notesDeskMermaid) {
-    for (const code of container.querySelectorAll("pre code.language-mermaid")) {
+  const blocks = container.querySelectorAll("pre code.language-mermaid");
+  const renderer = blocks.length ? await loadMermaid() : null;
+  if (renderer) {
+    for (const code of blocks) {
       try {
         const uid = "mmd_" + (++mermaidRenderCount);
-        const { svg } = await window.notesDeskMermaid.render(uid, code.textContent || "");
+        const { svg } = await renderer.render(uid, code.textContent || "");
         if (!code.isConnected) continue;
         const div = document.createElement("div");
         div.className = "mermaid";
@@ -5365,16 +5383,16 @@ function passageVisualFigure(visual) {
     const fallback = document.createElement("pre");
     fallback.textContent = visual.mermaid_source;
     figure.append(fallback, caption);
-    if (window.notesDeskMermaid) {
-      const drawing = document.createElement("div");
-      drawing.className = "mermaid";
-      window.notesDeskMermaid.render(`passage-${visual.filename.replace(/[^\w-]/g, "-")}`, visual.mermaid_source)
-        .then(({svg, bindFunctions}) => {
-          drawing.innerHTML = svg;
-          fallback.replaceWith(drawing);
-          bindFunctions?.(drawing);
-        }).catch(() => {});
-    }
+    loadMermaid()
+      .then(renderer => renderer?.render(`passage-${visual.filename.replace(/[^\w-]/g, "-")}`, visual.mermaid_source))
+      .then(result => {
+        if (!result) return;
+        const drawing = document.createElement("div");
+        drawing.className = "mermaid";
+        drawing.innerHTML = result.svg;
+        fallback.replaceWith(drawing);
+        result.bindFunctions?.(drawing);
+      }).catch(() => {});
     attachControls();
     return figure;
   }
