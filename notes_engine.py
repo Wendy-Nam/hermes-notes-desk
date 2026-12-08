@@ -3434,6 +3434,8 @@ def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] |
 
 
 _LECTURE_SECTION_CHARS = 7500
+# Lower bounds of the detailed-note length guidance above, by source scale.
+_DETAILED_MIN_CHARS = {"long": 3500, "very_long": 5500}
 
 
 def _lecture_glossary_hint(glossary: dict, evidence: str, title: str) -> str:
@@ -3524,7 +3526,7 @@ def _write_lecture_sections(source: str, draft_section, *, section_chars: int = 
             return "\n\n".join(content for content, _ in written), written[0][1]
         content = _ground_lecture_times(content, times).strip()
         if not content:
-            raise ValueError(f"강의 해설 {index + 1}/{len(sections)} 구간 응답이 비어 있습니다. 다시 생성해 주세요.")
+            raise ValueError(f"노트 {index + 1}/{len(sections)} 구간 응답이 비어 있습니다. 다시 생성해 주세요.")
         if times:
             label = f"[{times[0]}–{times[-1]}]" if len(times) > 1 else f"[{times[0]}]"
             # Keep the first heading available for the outline and the timestamp playable.
@@ -3697,10 +3699,12 @@ def generate_view(
             **({"on_preview": _on_preview} if preview and _on_preview is not None else {}),
         )
 
+    section_label = "강의 해설" if lecture else "상세 노트"
+
     def draft_section(evidence: str, index: int, count: int, times: list[str], *, preview: bool):
         instruction = (
-            f"\n[강의 해설의 연속 구간 {index + 1}/{count}]\n"
-            "이 구간의 해설만 쓴다. 전체 강의 소개나 결론을 반복하지 않는다. 첫 줄은 이 구간의 주제를 담은 ## 제목으로 쓴다. "
+            f"\n[{section_label}의 연속 구간 {index + 1}/{count}]\n"
+            "이 구간의 내용만 쓴다. 전체 강의 소개나 결론을 반복하지 않는다. 첫 줄은 이 구간의 주제를 담은 ## 제목으로 쓴다. "
             "전반·중반·후반의 의미 있는 설명을 모두 다루며, 주제가 바뀔 때 실제 전개 순서대로 소제목을 붙인다. "
             "이 구간에 실제로 존재하는 개념, 사례, 절차, 조건, 오류와 답변을 설명하고 구간 밖 내용을 추측하지 않는다. "
             "분량은 이 구간의 근거 양과 난도에 맞추며, 내용이 풍부할 때는 약 1,500~3,200자를 기준으로 충분히 설명한다.\n"
@@ -3726,7 +3730,12 @@ def generate_view(
 
     if not content.strip():
         raise ValueError("템플릿 응답이 비어 있습니다. 다시 생성해 주세요.")
-    if template_key in ("detailed", "study_guide") and len(source_text) >= 14000 and len(content.strip()) < 4500:
+    # A long recording squeezed into a short detailed note loses its later half. Rewrite it
+    # section by section in source order instead of appending supplements at the end.
+    if (template_key == "detailed" and not summary_only and len(source_text) > _LECTURE_SECTION_CHARS
+            and len(content.strip()) < 0.6 * _DETAILED_MIN_CHARS.get(note_scale, 0)):
+        content, used_model = _write_lecture_sections(source_text, draft_section)
+    elif template_key in ("detailed", "study_guide") and len(source_text) >= 14000 and len(content.strip()) < 4500:
         content = _complete_detailed_recording(content, source_text, prepared, model=model, tier=tier,
                                                **({"chat": chat} if generation_model != "default" else {}))
     content = _apply_markdown_corrections(content, view_glossary.get("corrections") or {})

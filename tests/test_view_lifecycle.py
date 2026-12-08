@@ -149,6 +149,30 @@ class ViewLifecycleTest(unittest.TestCase):
         for i in range(len(topics)):
             self.assertIn(f"> 원문 시점 [{i * 12:02d}:00]", view)
 
+    def test_short_detailed_note_of_long_recording_is_rewritten_by_section(self):
+        topics = ("첫원리", "실습입력", "오류수정", "후반질문")
+        raw = "\n\n".join(f"**강사** [{i * 12:02d}:00]\n{topic} " + "원문 설명 " * 1050 for i, topic in enumerate(topics))
+        (self.folder / "refined.md").write_text(raw, encoding="utf-8")
+        sections = []
+
+        def chat(messages, **kwargs):
+            prompt = messages[1]["content"]
+            if "상세 노트의 연속 구간" not in prompt:
+                return "## 개요\n\n" + topics[0] + "만 짧게 다룬 초안", "fixture"
+            source = prompt.split("<source>\n", 1)[1].split("\n</source>", 1)[0]
+            topic, = [topic for topic in topics if topic in source]
+            sections.append(topic)
+            return f"## {topic}\n\n{topic}의 절차와 근거", "fixture"
+
+        with patch.object(engine, "llm_chat", side_effect=chat):
+            result = engine.generate_view(self.id, "detailed", visual="none", _sync_primary=False, _defer_embeddings=True)
+        self.assertTrue(result["ok"])
+        self.assertEqual(sorted(sections), sorted(topics))
+        view = (self.folder / "views" / "detailed.md").read_text()
+        self.assertNotIn("짧게 다룬 초안", view)
+        offsets = [view.index(f"## {topic}") for topic in topics]
+        self.assertEqual(offsets, sorted(offsets))
+
     def test_lecture_small_context_retries_losslessly_and_empty_section_keeps_previous_view(self):
         raw = "### 00:06:20\n앞부분 " + "내용 " * 1000 + "\n\n[10:00] 뒷부분 " + "내용 " * 1000
         (self.folder / "refined.md").write_text(raw, encoding="utf-8")
