@@ -7282,7 +7282,7 @@ function connectionPrimaryMarkup({key, title, fields}, active, data) {
   </section>`;
 }
 
-const connectionSettingGroups = new Set(["model", "hermes", "embedding", "transcription"]);
+const connectionSettingGroups = new Set(["model", "hermes", "embedding", "youtube", "transcription"]);
 
 function connectionAdvancedMarkup(data) {
   const groups = connectionGroups.filter(({key}) => connectionSettingGroups.has(key)).map(group => primaryConnectionFields[group.key] ? {
@@ -7296,7 +7296,7 @@ function connectionAdvancedMarkup(data) {
   return `<section class="ai-subpanel" data-ai-panel="advanced" id="connectionAdvanced" hidden>
     <div class="settings-card-head">
       <h4>고급 설정</h4>
-      <span class="settings-note">용도별 모델 · 임베딩 · 전사</span>
+      <span class="settings-note">용도별 모델 · 임베딩 · YouTube 자막 · 전사</span>
     </div>
     <div class="settings-fields-inset">
       <div class="field">
@@ -8587,7 +8587,7 @@ function renderGeneralSettings(card, prefs) {
       <div class="settings-defaults-box">
         <label class="settings-toggle-row">
           <input type="checkbox" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
-          <span><strong>새 녹음에 추천 템플릿 추가</strong><br/><span class="settings-note">녹음 분류에 맞는 보조 탭 하나를 자동으로 만듭니다.</span></span>
+          <span><strong>새 녹음에 분류별 노트 자동 생성</strong><br/><span class="settings-note">회의는 회의 노트, 수업은 수업 일지, 강의는 강의 해설처럼 분류에 맞는 탭을 하나 더 만듭니다.</span></span>
         </label>
         <div class="template-defaults-grid">
           <div>
