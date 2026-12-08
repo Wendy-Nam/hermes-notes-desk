@@ -69,3 +69,14 @@ class RelocatePathsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApifyTokenNameTest(unittest.TestCase):
+    def test_apify_token_env_name_is_accepted(self):
+        import connection_settings as cs
+        with tempfile.TemporaryDirectory() as tmp:
+            config = cs.effective_settings(Path(tmp), cs.installation_settings({"APIFY_TOKEN": "fixture-apify"}, {}))
+            self.assertEqual(config["APIFY_API_TOKEN"], "fixture-apify")
+            config = cs.effective_settings(Path(tmp), cs.installation_settings(
+                {"APIFY_TOKEN": "fixture-apify", "APIFY_API_TOKEN": "explicit"}, {}))
+            self.assertEqual(config["APIFY_API_TOKEN"], "explicit")

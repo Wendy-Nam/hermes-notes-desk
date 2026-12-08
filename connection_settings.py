@@ -54,7 +54,7 @@ DEFAULTS = {
 }
 SECRETS = ("LLM_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "NOTES_DESK_HERMES_API_KEY", "COMPOSIO_API_KEY", "JEV_API_KEY",
            "APIFY_API_TOKEN")
-_LEGACY_KEYS = ("OMNIROUTE_API_KEY", "OPENAI_API_KEY", "API_SERVER_KEY")
+_LEGACY_KEYS = ("OMNIROUTE_API_KEY", "OPENAI_API_KEY", "API_SERVER_KEY", "APIFY_TOKEN")
 ENDPOINTS = {"LLM_BASE_URL": "LLM_API_KEY", "NOTES_DESK_HERMES_BASE_URL": "NOTES_DESK_HERMES_API_KEY"}
 _CLEARABLE = {*SECRETS, *COMPOSIO_ACCOUNTS, "OPENAI_EMBEDDING_MODEL", "NOTES_DESK_HERMES_DISPLAY_NAME", "PLAUD_LANG"}
 _EDITABLE = set(DEFAULTS) | set(SECRETS)
@@ -139,6 +139,9 @@ def _resolve(baseline: Mapping[str, str], overrides: Mapping[str, str]) -> dict[
     if "LLM_API_KEY" not in overrides:
         config["LLM_API_KEY"] = next((config[name] for name in ("LLM_API_KEY", "OMNIROUTE_API_KEY", "OPENAI_API_KEY")
                                       if config.get(name)), "")
+    if "APIFY_API_TOKEN" not in overrides:
+        # APIFY_TOKEN is the name Apify's own tools use.
+        config["APIFY_API_TOKEN"] = config.get("APIFY_API_TOKEN") or config.get("APIFY_TOKEN", "")
     if "NOTES_DESK_HERMES_API_KEY" not in overrides:
         if not config.get("NOTES_DESK_HERMES_API_KEY") and config["NOTES_DESK_HERMES_BASE_URL"].rstrip("/") == DEFAULT_HERMES_URL:
             config["NOTES_DESK_HERMES_API_KEY"] = config.get("API_SERVER_KEY", "")
