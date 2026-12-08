@@ -17,7 +17,7 @@ description: 1:1 AI 과외·학습 튜터 및 PDF/강의/자료 상세 정리 �
   # 또는 URL:
   python3 /opt/data/apps/notes-desk/doc_ingest.py url "<URL>" "<제목>" standard
   ```
-- **Plaud 녹음 전사본**(`vaults/work-wiki/02_work/plaud-inbox/`)을 물으면 `/opt/data/apps/notes-desk/notes_engine.py` 또는 실제 전사 전문/정제본을 직접 읽고 타임스탬프(`[MM:SS]`) 근거를 확인한 뒤 답한다.
+- **Plaud 녹음 전사본**(볼트 `99_System/vault-routes.json`의 `notes_desk.plaud_inbox` 폴더, 항목이 없으면 `vaults/work-wiki/02_work/plaud-inbox/`)을 물으면 `/opt/data/apps/notes-desk/notes_engine.py` 또는 실제 전사 전문/정제본을 직접 읽고 타임스탬프(`[MM:SS]`) 근거를 확인한 뒤 답한다.
 
 ## 2. "쉽게" ≠ "짧게 대충"
 - 사용자가 *"쉽게 설명해줘"*라고 할 때 **절대 3~5줄짜리 얕은 요약으로 쳐내지 않는다.**
