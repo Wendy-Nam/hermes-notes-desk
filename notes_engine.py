@@ -4198,7 +4198,10 @@ def reprocess_existing_file(md_path: str | Path, *, force_model: str | None = No
 
 
 def _one_line(text: str, limit: int = 140) -> str:
-    plain = re.sub(r"[#>*_`|\[\]]+", " ", text or "")
+    # Drop headings and callout header lines ("> [!summary] 요약") before taking the first sentence.
+    body = "\n".join(ln for ln in (text or "").splitlines()
+                     if not re.match(r"\s*(#|>\s*\[!|---)", ln))
+    plain = re.sub(r"[#>*_`|\[\]]+", " ", body)
     plain = re.sub(r"\s+", " ", plain).strip()
     sentence = re.split(r"(?<=[.!?])\s", plain, maxsplit=1)[0]
     return sentence[:limit].rstrip() + ("…" if len(sentence) > limit else "")

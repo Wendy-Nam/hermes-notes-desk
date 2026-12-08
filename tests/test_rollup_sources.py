@@ -22,6 +22,7 @@ class RollupSourcesTests(unittest.TestCase):
 
     def test_one_line_takes_first_sentence(self):
         self.assertEqual(ne._one_line("**결론은 A다.** 그리고 B."), "결론은 A다.")
+        self.assertEqual(ne._one_line("> [!summary] 요약\n> 고객은 연동을 원함. 다음."), "고객은 연동을 원함.")
 
     def test_web_search_parses_organic_results(self):
         pages = [{"organicResults": [
