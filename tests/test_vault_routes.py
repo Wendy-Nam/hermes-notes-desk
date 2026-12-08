@@ -22,6 +22,23 @@ class VaultRoutesTest(unittest.TestCase):
             self.assertEqual(vault_routes.route(vault, *vault_routes.STUDY_LIBRARY), vault / "02_work/study-library")
 
 
+class AudioPathTest(unittest.TestCase):
+    def test_audio_link_into_the_vault_is_allowed_but_not_outside(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vault, audio, outside = root / "vault", root / "vault/04_assets/plaud-audio", root / "outside"
+            (vault / "90_Sources").mkdir(parents=True)
+            audio.mkdir(parents=True)
+            outside.mkdir()
+            (vault / "90_Sources/a.mp3").write_bytes(b"a")
+            (outside / "b.mp3").write_bytes(b"b")
+            (audio / "a.mp3").symlink_to(vault / "90_Sources/a.mp3")
+            (audio / "b.mp3").symlink_to(outside / "b.mp3")
+            with patch.multiple(engine, WORK_VAULT=vault, AUDIO_DIR=audio, DEFAULT_AUDIO_DIR=audio, INBOX_DIR=vault / "inbox"):
+                self.assertTrue(engine.is_allowed_audio_path(audio / "a.mp3"))
+                self.assertFalse(engine.is_allowed_audio_path(audio / "b.mp3"))
+
+
 class RelocatePathsTest(unittest.TestCase):
     def test_rewrites_only_paths_whose_file_exists_at_the_new_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

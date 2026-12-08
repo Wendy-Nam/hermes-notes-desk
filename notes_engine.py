@@ -2315,7 +2315,9 @@ def is_allowed_audio_path(path: Path) -> bool:
     try:
         actual = path.resolve()
         return actual.suffix.lower() in AUDIO_EXTENSIONS and any(
-            actual.is_relative_to(directory.resolve()) for directory in (AUDIO_DIR, DEFAULT_AUDIO_DIR, INBOX_DIR)
+            # A reorganized vault keeps audio as links into its own source folders: allow the
+            # whole work vault, never a link that escapes it.
+            actual.is_relative_to(directory.resolve()) for directory in (AUDIO_DIR, DEFAULT_AUDIO_DIR, INBOX_DIR, WORK_VAULT)
         )
     except (OSError, RuntimeError, ValueError):
         return False
