@@ -7347,7 +7347,18 @@ function connectionPrimaryMarkup({key, title, fields}, active, data) {
   </section>`;
 }
 
-const connectionSettingGroups = new Set(["model", "hermes", "embedding", "youtube", "transcription"]);
+const connectionSettingGroups = new Set(["model", "hermes", "embedding", "transcription"]);
+
+function connectionYoutubeMarkup(data) {
+  const {title, hint, fields} = connectionGroups.find(({key}) => key === "youtube");
+  return `<section class="ai-subpanel" data-ai-panel="youtube" hidden>
+    <div class="settings-card-head"><h4>${title}</h4></div>
+    <div class="settings-fields-inset">
+      <p class="form-note">${hint}</p>
+      <div class="settings-editor-grid connection-fields">${fields.map(field => connectionFieldMarkup(field, data)).join("")}</div>
+    </div>
+  </section>`;
+}
 
 function connectionAdvancedMarkup(data) {
   const groups = connectionGroups.filter(({key}) => connectionSettingGroups.has(key)).map(group => primaryConnectionFields[group.key] ? {
@@ -7361,7 +7372,7 @@ function connectionAdvancedMarkup(data) {
   return `<section class="ai-subpanel" data-ai-panel="advanced" id="connectionAdvanced" hidden>
     <div class="settings-card-head">
       <h4>고급 설정</h4>
-      <span class="settings-note">용도별 모델 · 임베딩 · YouTube 자막 · 전사</span>
+      <span class="settings-note">용도별 모델 · 임베딩 · 전사</span>
     </div>
     <div class="settings-fields-inset">
       <div class="field">
@@ -7591,6 +7602,7 @@ const aiConnectionTabs = [
   ["model", "일반 모델"],
   ["hermes", "Hermes"],
   ["jev", "JEV"],
+  ["youtube", "YouTube 자막"],
   ["advanced", "고급"],
 ];
 
@@ -7791,6 +7803,7 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
     <form class="settings-editor settings-stack" id="connectionSettingsForm" autocomplete="off">
       ${connectionGroups.filter(({key}) => primaryConnectionFields[key]).map(group =>
         connectionPrimaryMarkup(group, group.key === activeBackend, data)).join("")}
+      ${connectionYoutubeMarkup(data)}
       <section class="ai-subpanel" data-ai-panel="jev" id="jevConnection" hidden>
         <div class="settings-card-head">
           <h4>JEV · 추천과 검색</h4>
