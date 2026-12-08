@@ -135,12 +135,18 @@ if [[ -n $TRANSCRIPTION_CONTAINER ]]; then
   worker_writable=()
   for path in "$APP_DIR" "${writable_mounts[@]}"; do
     host_path=$(realpath -m -- "$path")
-    [[ $host_path == "$DATA_ROOT/"* ]] || fail "Worker paths must be inside the shared host data directory."
-    expected_dest="$CONTAINER_DATA_DIR/${host_path#"$DATA_ROOT"/}"
+    # The worker gets the logical path (symlinks kept); its mount must point at the real folder.
+    logical_path=$(realpath -ms -- "$path")
+    [[ $host_path == "$DATA_ROOT/"* && $logical_path == "$DATA_ROOT/"* ]] ||
+      fail "Worker paths must be inside the shared host data directory."
+    expected_dest="$CONTAINER_DATA_DIR/${logical_path#"$DATA_ROOT"/}"
     matched_dest=
     mapped_source=
     matched_mode=
-    while IFS=' ' read -r dest source mode; do
+    while IFS=' ' read -r dest rest; do
+      # Source paths may contain spaces (e.g. "90. 원문"); RW is the last field.
+      mode=${rest##* }
+      source=${rest% *}
       if [[ -n $dest && ( $expected_dest == "$dest" || $expected_dest == "$dest/"* ) && ${#dest} -gt ${#matched_dest} ]]; then
         matched_dest=$dest
         mapped_source="$source${expected_dest#"$dest"}"

@@ -41,7 +41,8 @@ for path in apps/notes-desk state/notes-desk vaults/work-wiki/02_work/plaud-inbo
   if [[ ! -d $root/$path ]]; then
     install -d -m 0750 -o "$uid" -g "$gid" -- "$root/$path"
   fi
-  args+=(--mount "type=bind,source=$root/$path,target=$target/$path")
+  # Bind the real folder: a vault reorganization can turn a parent into a symlink.
+  args+=(--mount "type=bind,source=$(realpath -e -- "$root/$path"),target=$target/$path")
 done
 for path in config/plaud home/.plaud data/state; do
   if [[ -d $root/$path ]]; then
