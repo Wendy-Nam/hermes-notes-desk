@@ -1398,6 +1398,22 @@ class NotesHandler(BaseHTTPRequestHandler):
             jid = start_job("rollup", lambda: _call_engine(ne.generate_series_rollup, title, ids))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
+        rollup_add = re.fullmatch(r"/api/items/([^/]+)/rollup-sources", path)
+        if rollup_add:
+            ids = [str(i) for i in (body.get("item_ids") or []) if isinstance(i, (str, int))][:50]
+            if not ids:
+                return self.send_json(400, {"ok": False, "error": "추가할 자료를 골라 주세요."})
+            rid = unquote(rollup_add[1])
+            jid = start_job("rollup", lambda: _call_engine(ne.add_rollup_sources, rid, ids))
+            return self.send_json(202, {"ok": True, "job_id": jid})
+
+        if path == "/api/research/search":
+            query = str(body.get("query") or "").strip()
+            if not query:
+                return self.send_json(400, {"ok": False, "error": "검색어를 입력해 주세요."})
+            jid = start_job("web_search", lambda: {"results": _call_engine(ne.web_search, query)})
+            return self.send_json(202, {"ok": True, "job_id": jid})
+
         if path == "/api/ingest/url":
             url = str(body.get("url") or "").strip()
             if not url:

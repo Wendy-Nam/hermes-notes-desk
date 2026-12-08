@@ -4197,8 +4197,32 @@ def reprocess_existing_file(md_path: str | Path, *, force_model: str | None = No
     )
 
 
-def generate_series_rollup(series_name: str, item_ids: list[str] | None = None) -> dict[str, Any]:
+def _one_line(text: str, limit: int = 140) -> str:
+    plain = re.sub(r"[#>*_`|\[\]]+", " ", text or "")
+    plain = re.sub(r"\s+", " ", plain).strip()
+    sentence = re.split(r"(?<=[.!?])\s", plain, maxsplit=1)[0]
+    return sentence[:limit].rstrip() + ("…" if len(sentence) > limit else "")
+
+
+def _rollup_source_text(item_id: str, category: str) -> tuple[str, str]:
+    """(full text for synthesis, one-line summary) of one source note."""
+    d = item_dir(item_id)
+    view = _existing_view(d, (category, "detailed", "study_guide", "video_summary", "brief"))
+    text = view.read_text(encoding="utf-8", errors="ignore") if view else ""
+    for name in ("refined.md", "raw.txt"):
+        if not text and (d / name).is_file():
+            text = (d / name).read_text(encoding="utf-8", errors="ignore")[:8000]
+    brief = d / "views" / "brief.md"
+    summary = _one_line(brief.read_text(encoding="utf-8", errors="ignore") if brief.is_file() else text)
+    return text, summary
+
+
+def generate_series_rollup(series_name: str, item_ids: list[str] | None = None, *,
+                           rollup_id: str | None = None) -> dict[str, Any]:
+    """Synthesize one note from several source notes (NotebookLM-style), citing each as [S1], [S2]..."""
     ensure_dirs()
+    if rollup_id and item_ids is None:
+        item_ids = [s["id"] for s in load_meta(rollup_id).get("sources", []) if isinstance(s, dict) and s.get("id")]
     conn = get_db()
     try:
         if item_ids:
@@ -4208,42 +4232,42 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None) 
             rows = conn.execute("SELECT * FROM items WHERE series = ? ORDER BY recorded_at ASC", (series_name,)).fetchall()
     finally:
         conn.close()
+    rows = [r for r in rows if r["id"] != rollup_id]
     if not rows:
         raise ValueError(f"No items found for series: {series_name}")
 
     chunks: list[str] = []
+    sources: list[dict[str, str]] = []
     for i, r in enumerate(rows, 1):
-        d = item_dir(r["id"])
-        txt = ""
-        summary = _existing_view(d, (r["category"], "detailed", "study_guide", "brief"))
-        if summary:
-            txt = summary.read_text(encoding="utf-8", errors="ignore")
-        if not txt and (d / "refined.md").is_file():
-            txt = (d / "refined.md").read_text(encoding="utf-8", errors="ignore")[:8000]
-        chunks.append(f"## [파트 {i}: {r['title']} ({r['recorded_at']})]\n{txt}")
+        txt, summary = _rollup_source_text(r["id"], r["category"])
+        sources.append({"id": r["id"], "title": r["title"], "summary": summary})
+        chunks.append(f"## [S{i}] {r['title']} ({r['recorded_at']})\n{txt}")
 
     combined = "\n\n---\n\n".join(chunks)
     if len(combined) > 36000:
-        combined = _map_reduce_prepare(combined, f"{series_name} 전체 회차 통합 마스터 노트")
+        combined = _map_reduce_prepare(combined, f"{series_name} 여러 자료 통합 노트")
 
     sys_msg = (
-        "여러 회차의 내용을 읽는 사람이 바로 복습할 수 있는 한국어 학습 노트로 정리한다. "
-        "인사, 편집자 소개, 작업 예고 없이 첫 줄을 '## 시리즈 핵심 요약'으로 시작한다. "
-        "첫 문단에서 각 회차가 다룬 주제와 서로 이어지는 지점을 구체적인 평서문으로 설명한다. "
-        "이어서 전체 흐름도, 회차별 실습과 연결점, 용어 비교, 복습 질문을 자료에 맞게 구성한다. "
-        "흐름도는 유효한 Mermaid flowchart 하나로 작성한다. 수치나 실습 결과를 만들어 내지 않는다."
+        "여러 자료([S1], [S2] …)를 읽고 하나의 한국어 통합 노트로 정리한다. "
+        "인사, 편집자 소개, 작업 예고 없이 첫 줄을 '## 핵심 요약'으로 시작한다. "
+        "첫 문단에서 자료 전체가 공통으로 말하는 결론과, 자료마다 다른 관점이나 새로 더하는 내용을 구체적인 평서문으로 설명한다. "
+        "이어서 주제별 종합(자료를 넘나들며 묶기), 자료 간 일치·충돌하는 지점, 핵심 용어, 남은 질문을 자료에 맞게 구성한다. "
+        "연속 강의나 회차 자료면 회차 흐름과 연결점도 정리한다. 흐름이 있으면 유효한 Mermaid flowchart 하나를 넣는다. "
+        "모든 주장 끝에 근거 자료를 [S1]처럼 표시한다. 자료에 없는 수치나 사실을 만들어 내지 않는다."
     )
     out, used_model = llm_chat(
-        [{"role": "system", "content": sys_msg}, {"role": "user", "content": f"시리즈: {series_name}\n\n{combined}"}],
+        [{"role": "system", "content": sys_msg}, {"role": "user", "content": f"통합 노트 제목: {series_name}\n\n{combined}"}],
         tier="detail",
-        max_tokens=6000,
+        max_tokens=7000,
     )
     slug = re.sub(r"[^a-zA-Z0-9가-힣_-]+", "-", series_name).strip("-")[:60] or "series"
-    rollup_id = "series_" + hashlib.sha1(series_name.encode()).hexdigest()[:10]
+    rollup_id = rollup_id or "series_" + hashlib.sha1(series_name.encode()).hexdigest()[:10]
+    source_list = "\n".join(f"- [S{i}] {s['title']}" for i, s in enumerate(sources, 1))
     md_path = STUDY_DIR / f"{datetime.now(KST):%Y-%m-%d}_통합_{slug}.md"
     full_md = (
         f"---\nitem_id: {rollup_id}\ntitle: {series_name} 통합 노트\nkind: study\ncategory: study\n"
-        f"series: {series_name}\ncreated: {datetime.now(KST):%Y-%m-%d %H:%M KST}\n---\n\n# {series_name} 통합 노트\n\n{out.strip()}\n"
+        f"series: {series_name}\ncreated: {datetime.now(KST):%Y-%m-%d %H:%M KST}\n---\n\n# {series_name} 통합 노트\n\n"
+        f"{out.strip()}\n\n## 자료\n\n{source_list}\n"
     )
     md_path.write_text(full_md, encoding="utf-8")
 
@@ -4259,10 +4283,46 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None) 
         "chars": len(out),
         "md_path": str(md_path),
         "source_type": "series_rollup",
+        "sources": sources,
     }
     save_meta(rollup_id, meta)
     index_item(rollup_id)
     return {"ok": True, "item_id": rollup_id, "md_path": str(md_path), "model": used_model}
+
+
+def add_rollup_sources(rollup_id: str, add_ids: list[str]) -> dict[str, Any]:
+    meta = load_meta(rollup_id)
+    if meta.get("source_type") != "series_rollup":
+        raise ValueError("통합 노트에만 자료를 추가할 수 있습니다.")
+    ids = [s["id"] for s in meta.get("sources", []) if isinstance(s, dict) and s.get("id")]
+    ids += [i for i in add_ids if i not in ids and i != rollup_id]
+    return generate_series_rollup(meta.get("series") or meta.get("title", ""), ids, rollup_id=rollup_id)
+
+
+def web_search(query: str, limit: int = 8) -> list[dict[str, str]]:
+    """Google results through Apify (the same token as SNS links): title, url, one-line snippet."""
+    token = runtime_config().get("APIFY_API_TOKEN", "").strip()
+    if not token:
+        raise ValueError("웹 검색을 쓰려면 설정 → AI 연결 → Apify에 토큰을 넣어 주세요.")
+    payload = {"queries": query[:200], "maxPagesPerQuery": 1, "resultsPerPage": 10,
+               "countryCode": "kr", "languageCode": "ko"}
+    request = urllib.request.Request(
+        "https://api.apify.com/v2/acts/apify~google-search-scraper/run-sync-get-dataset-items?timeout=120",
+        data=json.dumps(payload).encode(), method="POST",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=150) as response:
+            pages = json.loads(response.read(8 * 1024 * 1024))
+    except (OSError, ValueError):
+        raise ValueError("웹 검색 결과를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
+    results: list[dict[str, str]] = []
+    for page in pages if isinstance(pages, list) else []:
+        for r in (page.get("organicResults") or []) if isinstance(page, dict) else []:
+            url = str(r.get("url") or "")
+            if url.startswith(("https://", "http://")) and len(results) < limit:
+                results.append({"title": str(r.get("title") or url)[:160], "url": url,
+                                "summary": _one_line(str(r.get("description") or ""), 200)})
+    return results
 
 
 # ---------------------------------------------------------------------------

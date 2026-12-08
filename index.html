@@ -353,6 +353,20 @@
   .audio-bar.show { display: flex; }
   /* Lives inside .reader-wrap so it lines up with the note card; sticks to the top while open. */
   .video-bar { box-sizing: border-box; width: min(100%, 840px); margin: 0 auto 14px; }
+  .sources-bar { box-sizing: border-box; width: min(100%, 840px); margin: 0 auto 14px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--surface, #fff); }
+  .sources-bar[hidden] { display: none; }
+  .sources-bar > summary { cursor: pointer; font-weight: 600; }
+  .sources-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+  .sources-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: baseline; }
+  .sources-list .src-tag { font-size: 12px; color: var(--muted); }
+  .sources-list .src-sum { grid-column: 2 / 4; margin: 0; font-size: 13px; color: var(--muted); }
+  .sources-add { margin-top: 14px; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .sources-add .row { display: flex; gap: 8px; }
+  .sources-add .row input { flex: 1; }
+  .sources-add textarea { min-height: 64px; resize: vertical; }
+  .search-results { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .search-results label { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; cursor: pointer; }
+  .search-results small { grid-column: 2; color: var(--muted); }
   .video-bar[hidden] { display: none; }
   .video-bar.open { position: sticky; top: -28px; z-index: 5; background: var(--canvas); padding-block: 8px 12px; }
   .video-bar-head { display: flex; align-items: center; gap: 10px; }
@@ -459,6 +473,7 @@
   @container reader (min-width: 1048px) {
     .reader-grid { width: 1048px; grid-template-columns: 840px 184px; gap: 24px; }
     .video-bar { width: 1048px; padding-right: 208px; }
+    .sources-bar { width: 840px; margin-left: calc(50% - 524px); }
     .toc-rail { display: block; }
   }
   @container reader (max-width: 620px) {
@@ -1573,6 +1588,7 @@
               allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
         </div>
+        <details class="sources-bar" id="sourcesBar" hidden></details>
         <div class="reader-grid">
           <article class="reader-card" id="readerCard">
             <p class="reader-status" role="status">워크스페이스 불러오는 중…</p>
@@ -2538,7 +2554,7 @@ async function reconcileDeletedNote(id) {
 function toggleMulti(id, on) {
   if (on) state.selectedMulti.add(id); else state.selectedMulti.delete(id);
   const bar = document.getElementById("multiBar");
-  bar.classList.toggle("show", state.selectedMulti.size >= 2);
+  bar.classList.toggle("show", state.selectedMulti.size >= 1);
   document.getElementById("multiCount").textContent = `${state.selectedMulti.size}개 선택`;
 }
 function clearMulti() {
@@ -2549,8 +2565,8 @@ function clearMulti() {
 
 async function runMultiRollup() {
   const ids = Array.from(state.selectedMulti);
-  if (ids.length < 2) return;
-  const title = prompt("통합 시리즈 노트 제목:", "연속 학습 통합 정리");
+  if (!ids.length) return;
+  const title = prompt("통합 노트 제목 (자료는 노트를 연 뒤 웹 검색·링크·파일로 더 추가할 수 있습니다):", "통합 노트");
   if (!title) return;
   const r = await reqJson("/api/series/rollup", {
     method: "POST",
@@ -3568,6 +3584,112 @@ function updateVideoView() {
     setVideoOpen(false);
   }
   bar.hidden = !id;
+  updateSourcesView();
+}
+
+function updateSourcesView() {
+  const bar = document.getElementById("sourcesBar");
+  const meta = state.detail?.meta;
+  const rollup = meta?.source_type === "series_rollup";
+  bar.hidden = !rollup;
+  if (!rollup) { bar.dataset.itemId = ""; bar.replaceChildren(); return; }
+  if (bar.dataset.itemId === state.currentId && bar.dataset.count === String((meta.sources || []).length)) return;
+  bar.dataset.itemId = state.currentId;
+  const sources = Array.isArray(meta.sources) ? meta.sources : [];
+  bar.dataset.count = String(sources.length);
+  bar.open = sources.length > 0 && sources.length <= 6;
+  bar.innerHTML = `<summary>자료 ${sources.length}개 · 자료별 노트 보기와 자료 추가</summary>
+    <ul class="sources-list">${sources.map((src, i) => `<li>
+      <span class="src-tag">[S${i + 1}]</span>
+      <strong>${escapeHtml(src.title || "")}</strong>
+      <button type="button" class="btn btn-ghost btn-sm" data-open-source="${escapeHtml(src.id)}">노트 보기</button>
+      ${src.summary ? `<p class="src-sum">${escapeHtml(src.summary)}</p>` : ""}
+    </li>`).join("")}</ul>
+    <div class="sources-add">
+      <div class="row">
+        <input type="search" id="srcQuery" placeholder="웹에서 자료 찾기 (예: 주제 키워드)" aria-label="웹 검색어" />
+        <button type="button" class="btn btn-sm" id="srcSearchBtn">검색</button>
+      </div>
+      <ul class="search-results" id="srcResults"></ul>
+      <textarea id="srcLinks" placeholder="링크를 한 줄에 하나씩 (YouTube·Instagram·X·웹 문서 등)" aria-label="추가할 링크"></textarea>
+      <label class="form-note">문서 파일 여러 개 (PDF·DOCX·PPTX·TXT·MD) <input type="file" id="srcFiles" multiple accept=".pdf,.docx,.pptx,.txt,.md,.markdown,.csv" /></label>
+      <div class="row"><button type="button" class="btn btn-primary btn-sm" id="srcAddBtn">고른 자료 추가하고 다시 통합</button>
+        <span class="form-note" id="srcStatus" role="status" aria-live="polite"></span></div>
+    </div>`;
+  for (const button of bar.querySelectorAll("[data-open-source]")) {
+    button.onclick = () => openItem(button.dataset.openSource);
+  }
+  bar.querySelector("#srcSearchBtn").onclick = () => searchRollupSources(bar);
+  bar.querySelector("#srcQuery").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); searchRollupSources(bar); } };
+  bar.querySelector("#srcAddBtn").onclick = () => addRollupSources(bar, state.currentId);
+}
+
+async function searchRollupSources(bar) {
+  const query = bar.querySelector("#srcQuery").value.trim();
+  const list = bar.querySelector("#srcResults");
+  const status = bar.querySelector("#srcStatus");
+  if (!query) return;
+  status.textContent = "웹 검색 중…";
+  try {
+    const r = await reqJson("/api/research/search", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({query})});
+    const res = await pollJob(r.job_id, "웹 검색");
+    const results = res?.results || [];
+    list.innerHTML = results.map(item => `<li><label>
+      <input type="checkbox" value="${escapeHtml(item.url)}" />
+      <span><strong>${escapeHtml(item.title)}</strong> <small>${escapeHtml(new URL(item.url).hostname)}</small></span>
+      <small>${escapeHtml(item.summary)}</small>
+    </label></li>`).join("") || '<li class="form-note">결과가 없습니다.</li>';
+    status.textContent = results.length ? "추가할 자료를 고른 뒤 아래 버튼을 누르세요." : "";
+  } catch (e) {
+    status.textContent = `검색 실패. ${e.message}`;
+  }
+}
+
+async function addRollupSources(bar, rollupId) {
+  const status = bar.querySelector("#srcStatus");
+  const urls = [...bar.querySelectorAll("#srcResults input:checked")].map(input => input.value)
+    .concat(bar.querySelector("#srcLinks").value.split(/\s+/).filter(line => /^https?:\/\//.test(line)));
+  const files = [...bar.querySelector("#srcFiles").files].filter(file => file.size <= 28 * 1024 * 1024);
+  if (!urls.length && !files.length) { status.textContent = "추가할 검색 결과, 링크 또는 파일을 골라 주세요."; return; }
+  const button = bar.querySelector("#srcAddBtn");
+  button.disabled = true;
+  const ids = [];
+  let failed = 0;
+  const jobs = urls.map(url => async () => {
+    const r = await reqJson("/api/ingest/url", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url})});
+    return pollJob(r.job_id, "자료 가져오기", reqJson, null, null, 11 * 60 * 1000);
+  }).concat(files.map(file => async () => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.byteLength; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    const r = await reqJson("/api/ingest/upload", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({filename: file.name, content_b64: btoa(bin)})});
+    return pollJob(r.job_id, "파일 가져오기");
+  }));
+  // ponytail: three at a time keeps the worker and the LLM quota calm; raise if it feels slow.
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      status.textContent = `자료 가져오는 중… (${Math.min(next, jobs.length)}/${jobs.length})`;
+      try { const res = await job(); if (res?.item_id) ids.push(res.item_id); else failed++; } catch { failed++; }
+    }
+  };
+  try {
+    await Promise.all([worker(), worker(), worker()]);
+    if (!ids.length) throw new Error("가져온 자료가 없습니다.");
+    status.textContent = "자료를 합쳐 통합 노트를 다시 쓰는 중…";
+    const r = await reqJson(`/api/items/${encodeURIComponent(rollupId)}/rollup-sources`, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({item_ids: ids})});
+    await pollJob(r.job_id, "통합 노트 다시 쓰기", reqJson, null, null, 11 * 60 * 1000);
+    toast(`자료 ${ids.length}개를 추가했습니다.${failed ? ` ${failed}개는 가져오지 못했습니다.` : ""}`, 6000);
+    await loadItems();
+    await openItem(rollupId);
+  } catch (e) {
+    status.textContent = `추가 실패. ${e.message}`;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // Returns false when the open item has no video, so callers fall back to the transcript.
