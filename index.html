@@ -255,7 +255,15 @@
     font-size: var(--text-sm); color: var(--soft); font-variant-numeric: tabular-nums;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .item-meta .cat-txt { color: var(--muted); font-weight: 600; }
+  .item-meta .cat-txt {
+    display: inline-block; padding: 0 6px; border-radius: 5px; line-height: 18px;
+    background: rgba(20, 22, 29, 0.055); color: var(--muted); font-weight: 600;
+  }
+  .list-group-head {
+    padding: 14px 12px 4px; font-size: 11.5px; font-weight: 700; color: var(--soft); letter-spacing: 0.02em;
+  }
+  .list-group-head:first-child { padding-top: 4px; }
+  .vtab.vtab-suggest { color: var(--accent); font-weight: 600; }
   .snip {
     margin-top: 5px; padding-left: 22px; font-size: var(--text-sm); color: var(--muted); line-height: 1.45;
   }
@@ -2257,9 +2265,36 @@ function renderItemList() {
   const moreBtn = visible.length < state.items.length
     ? `<div class="list-load-more" id="itemLoadMore"><button type="button" class="btn btn-ghost btn-sm" onclick="loadMoreItems()">더 보기 (${visible.length} / ${state.items.length})</button></div>`
     : "";
-  box.innerHTML = visible.map(renderItemCardHtml).join("") + moreBtn;
+  let lastGroup = null;
+  box.innerHTML = visible.map(it => {
+    // Results sorted by relevance have no date order to group by.
+    const group = filter.get("q") ? null : listDateGroup(it.recorded_at);
+    const header = group && group !== lastGroup ? `<div class="list-group-head">${group}</div>` : "";
+    lastGroup = group || lastGroup;
+    return header + renderItemCardHtml(it);
+  }).join("") + moreBtn;
   box.scrollTop = scrollTop;
   observeLoadMore();
+}
+
+function listDateGroup(recordedAt) {
+  const day = String(recordedAt || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "날짜 없음";
+  const now = new Date();
+  const local = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const ago = days => local(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));
+  if (day === local(now)) return "오늘";
+  if (day === ago(1)) return "어제";
+  if (day > ago(7)) return "최근 7일";
+  const [year, month] = day.split("-");
+  return `${year === String(now.getFullYear()) ? "" : `${year}년 `}${Number(month)}월`;
+}
+
+// The meta line already shows the date; a leading "2026-12-07 " in the title only repeats it.
+function listTitle(it) {
+  const day = String(it.recorded_at || "").slice(0, 10);
+  const title = String(it.title || "");
+  return day && title.startsWith(day) ? title.slice(day.length).replace(/^[\s_·-]+/, "") || title : title;
 }
 
 const LIST_PAGE_SIZE = 30;
@@ -2282,7 +2317,7 @@ function renderItemCardHtml(it) {
       <div class="item-card ${active}" data-note-id="${escapeHtml(it.id)}">
         <div class="item-card-top">
           <input type="checkbox" aria-label="${escapeHtml(it.title)} 선택" ${checked}/>
-          <button type="button" class="item-card-title">${escapeHtml(it.title)}</button>
+          <button type="button" class="item-card-title" title="${escapeHtml(it.title)}">${escapeHtml(listTitle(it))}</button>
           <button type="button" class="icon-btn item-more" aria-label="${escapeHtml(it.title)} 더보기" aria-haspopup="menu" aria-controls="noteContextMenu" aria-expanded="false">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
           </button>
@@ -2883,6 +2918,11 @@ function renderViewTabs() {
       </button>` : ""}
     </span>`;
   }).join("");
+  // Offer the note that fits this recording's category when it was never made.
+  if (meta.kind === "transcript" && !isGoogleMeet(d) && rec && rec !== "timeline" && state.templates?.transcript?.[rec]
+      && !viewExists(d, rec) && !pendingViewChanges.has(viewChangeKey(state.currentId, rec))) {
+    box.insertAdjacentHTML("afterbegin", `<span class="view-tab-control"><button type="button" class="vtab vtab-suggest" data-suggest-view="${escapeHtml(rec)}">+ ${escapeHtml(viewLabel(rec))} 만들기</button></span>`);
+  }
   box.scrollLeft = previousScroll;
   if (previousKey) focusViewTab(previousKey, Boolean(previousFocus.dataset.viewMore));
 
@@ -2920,6 +2960,13 @@ function focusViewTab(key, preferMore = false) {
 }
 
 noteViewTabs.addEventListener("click", event => {
+  const suggested = event.target.closest("[data-suggest-view]")?.dataset.suggestView;
+  if (suggested) {
+    runViewChange({itemId: state.currentId, viewKey: suggested, kind: "generate", reveal: true,
+      payload: {template_key: suggested, difficulty: "standard", visual: "auto"}})
+      .catch(error => toast(error.message));
+    return;
+  }
   const more = event.target.closest("[data-view-more]");
   if (more) {
     if (viewMenuTarget?.trigger === more) closeViewTabMenu(true);
