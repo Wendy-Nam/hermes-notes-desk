@@ -345,12 +345,13 @@
     padding: 6px 24px; display: none; align-items: center; gap: 12px; flex-shrink: 0;
   }
   .audio-bar.show { display: flex; }
-  .video-bar { background: var(--glass); border-bottom: 1px solid var(--rule); padding: 6px 24px; flex-shrink: 0; }
+  /* Lives inside .reader-wrap so it lines up with the note card; sticks to the top while open. */
+  .video-bar { width: min(100%, 840px); margin: 0 auto 14px; }
   .video-bar[hidden] { display: none; }
-  .video-bar-head, .video-frame { width: min(100%, 840px); margin-inline: auto; }
+  .video-bar.open { position: sticky; top: -28px; z-index: 5; background: var(--canvas); padding: 8px 0 12px; }
   .video-bar-head { display: flex; align-items: center; gap: 10px; }
-  .video-bar.open { padding-bottom: 12px; }
-  .video-frame { display: none; aspect-ratio: 16 / 9; max-height: 44vh; margin-top: 8px; }
+  /* ponytail: width capped by viewport height so the frame stays 16:9 (no letterbox) on short screens */
+  .video-frame { display: none; width: min(100%, calc(44vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 8px auto 0; }
   .video-bar.open .video-frame { display: block; }
   .video-frame iframe { width: 100%; height: 100%; border: 0; border-radius: 10px; background: #000; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
   .audio-bar audio { flex: 1 0 160px; height: 30px; min-width: 0; }
@@ -451,6 +452,7 @@
   .toc-rail.empty { display: none; }
   @container reader (min-width: 1048px) {
     .reader-grid { width: 1048px; grid-template-columns: 840px 184px; gap: 24px; }
+    .video-bar { width: 1048px; padding-right: 208px; }
     .toc-rail { display: block; }
   }
   @container reader (max-width: 620px) {
@@ -1542,17 +1544,6 @@
       </div>
     </div>
 
-    <div class="video-bar" id="videoBar" hidden>
-      <div class="video-bar-head">
-        <button type="button" class="btn btn-sm" id="videoToggle" aria-expanded="false" aria-controls="videoFrame">영상 보기</button>
-        <span class="form-note">타임스탬프를 누르면 이 화면에서 그 시점부터 재생합니다.</span>
-      </div>
-      <div class="video-frame" id="videoFrame">
-        <iframe id="videoPlayer" title="YouTube 영상" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-          allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-      </div>
-    </div>
-
     <!-- Main Body -->
     <div class="workspace-body" id="workspaceBody">
       <section class="split-source" id="splitSource">
@@ -1566,6 +1557,16 @@
       </section>
 
       <div class="reader-wrap" id="readerWrap" onscroll="onReaderScroll()">
+        <div class="video-bar" id="videoBar" hidden>
+          <div class="video-bar-head">
+            <button type="button" class="btn btn-sm" id="videoToggle" aria-expanded="false" aria-controls="videoFrame">영상 보기</button>
+            <span class="form-note">타임스탬프를 누르면 이 화면에서 그 시점부터 재생합니다.</span>
+          </div>
+          <div class="video-frame" id="videoFrame">
+            <iframe id="videoPlayer" title="YouTube 영상" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+          </div>
+        </div>
         <div class="reader-grid">
           <article class="reader-card" id="readerCard">
             <p class="reader-status" role="status">워크스페이스 불러오는 중…</p>
