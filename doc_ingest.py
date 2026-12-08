@@ -443,6 +443,135 @@ def _apify_transcript(watch_url: str, token: str) -> str:
     return "\n".join(cues)
 
 
+def _x_video(item: dict) -> str:
+    best = (-1, "")
+    for media in ((item.get("extendedEntities") or {}).get("media") or []):
+        for variant in ((media or {}).get("video_info") or {}).get("variants") or []:
+            if (variant or {}).get("content_type") == "video/mp4":
+                best = max(best, (int(variant.get("bitrate") or 0), str(variant.get("url") or "")))
+    return best[1]
+
+
+def _deep_value(value: Any, keys: tuple[str, ...]) -> str:
+    """First non-empty string under any of keys, searched breadth-first (Facebook nests video URLs)."""
+    queue = [value]
+    while queue:
+        node = queue.pop(0)
+        if isinstance(node, dict):
+            for key in keys:
+                if isinstance(node.get(key), str) and node[key].startswith("https://"):
+                    return node[key]
+            queue.extend(node.values())
+        elif isinstance(node, list):
+            queue.extend(node)
+    return ""
+
+
+# Apify actors per platform: (actor, input builder, item -> (author, text, video_url)).
+# Each was checked against a live run on 2026-12-08; swap the actor here if one stops working.
+_APIFY_SOCIAL = {
+    "instagram": ("apify~instagram-scraper",
+                  lambda u: {"directUrls": [u], "resultsType": "posts", "resultsLimit": 1},
+                  lambda i: (i.get("ownerFullName") or i.get("ownerUsername") or "", i.get("caption") or "",
+                             i.get("videoUrl") or "")),
+    "tiktok": ("clockworks~tiktok-scraper",
+               lambda u: {"postURLs": [u], "resultsPerPage": 1, "shouldDownloadVideos": True},
+               lambda i: ((i.get("authorMeta") or {}).get("nickName") or "", i.get("text") or "",
+                          next(iter(i.get("mediaUrls") or []), ""))),
+    "x": ("apidojo~tweet-scraper",
+          lambda u: {"startUrls": [u], "maxItems": 1},
+          lambda i: ((i.get("author") or {}).get("name") or "", i.get("fullText") or i.get("text") or "",
+                     _x_video(i))),
+    "threads": ("futurizerush~meta-threads-scraper",
+                lambda u: {"mode": "post_link", "post_links": [u], "max_posts": 10},
+                lambda i: (i.get("username") or i.get("author_username") or "", i.get("text_content") or "",
+                           i.get("media_url") if i.get("media_type") == "video" else "")),
+    "facebook": ("apify~facebook-posts-scraper",
+                 lambda u: {"startUrls": [{"url": u}], "resultsLimit": 1},
+                 lambda i: ((i.get("user") or {}).get("name") or i.get("pageName") or "",
+                            "\n\n".join(t for t in (i.get("text"), i.get("previewTitle"), i.get("previewDescription")) if t),
+                            _deep_value(i.get("media"), ("videoUrl", "playable_url", "playable_url_quality_hd")))),
+}
+_SOCIAL_HOSTS = {
+    "instagram.com": "instagram", "www.instagram.com": "instagram",
+    "tiktok.com": "tiktok", "www.tiktok.com": "tiktok", "vm.tiktok.com": "tiktok", "vt.tiktok.com": "tiktok",
+    "x.com": "x", "www.x.com": "x", "twitter.com": "x", "www.twitter.com": "x", "mobile.twitter.com": "x",
+    "threads.com": "threads", "www.threads.com": "threads", "threads.net": "threads", "www.threads.net": "threads",
+    "facebook.com": "facebook", "www.facebook.com": "facebook", "m.facebook.com": "facebook", "fb.watch": "facebook",
+}
+SOCIAL_VIDEO_MAX_BYTES = 256 * 1024 * 1024
+_SOCIAL_LABELS = {"instagram": "Instagram", "tiktok": "TikTok", "x": "X", "threads": "Threads", "facebook": "Facebook"}
+
+
+def _apify_run(actor: str, payload: dict, token: str) -> list:
+    request = Request(f"https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items?timeout=170",
+                      data=json.dumps(payload).encode(), method="POST", headers={
+                          "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                          "Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=200) as response:
+            items = json.loads(response.read(16 * 1024 * 1024))
+    except HTTPError as failure:
+        failure.close()
+        if failure.code in (401, 402, 403):
+            raise ValueError("Apify 토큰이나 크레딧을 확인해 주세요. 설정 → AI 연결 → Apify에서 바꿀 수 있습니다.") from None
+        raise ValueError("Apify에서 게시물을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
+    except (OSError, ValueError):
+        raise ValueError("Apify에서 게시물을 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
+    return [i for i in items if isinstance(i, dict) and not i.get("error")] if isinstance(items, list) else []
+
+
+def _download_video(url: str, target: Path) -> None:
+    _parse_public_url(url)  # https + public address only, even though the URL came from Apify
+    size = 0
+    try:
+        with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=120) as response, target.open("wb") as out:
+            for block in iter(lambda: response.read(1024 * 1024), b""):
+                size += len(block)
+                if size > SOCIAL_VIDEO_MAX_BYTES:
+                    raise ValueError("영상이 256MB를 넘어 분석할 수 없습니다.")
+                out.write(block)
+    except (OSError, HTTPError):
+        raise ValueError("게시물 영상을 내려받지 못했습니다.") from None
+
+
+def extract_social(url: str, platform: str) -> tuple[str, str, dict[str, Any]]:
+    config = ne.runtime_config()
+    token = config.get("APIFY_API_TOKEN", "").strip()
+    label = _SOCIAL_LABELS[platform]
+    if not token:
+        raise ValueError(f"{label} 게시물을 가져오려면 설정 → AI 연결 → Apify에 토큰을 넣어 주세요.")
+    actor, build, pick = _APIFY_SOCIAL[platform]
+    _step(f"Apify로 {label} 게시물 가져오는 중")
+    items = _apify_run(actor, build(url), token)
+    if not items:
+        raise ValueError(f"{label} 게시물을 찾지 못했습니다. 공개 게시물 링크인지 확인해 주세요.")
+    author, text, video_url = (str(v or "").strip() for v in pick(items[0]))
+    extra: dict[str, Any] = {"source_type": platform, "method": f"apify:{actor}"}
+    notes, detected = "", ""
+    key = config.get("GEMINI_API_KEY", "").strip()
+    if video_url and key:
+        with tempfile.TemporaryDirectory(prefix="social-video-") as tmp:
+            path = Path(tmp) / "video.mp4"
+            _step("게시물 영상 내려받는 중")
+            _download_video(video_url, path)
+            info = _gemini_upload_video(path, "video/mp4", key)
+            try:
+                _step("Gemini가 영상을 보는 중 (보통 1~3분)")
+                detected, notes, model = _gemini_youtube("", key, file_uri=info["uri"], mime_type="video/mp4")
+            finally:
+                _gemini_delete_file(info["name"], key)
+        extra.update({"video": True, "model": model})
+    if not text and not notes:
+        raise ValueError(f"{label} 게시물에서 글이나 영상을 찾지 못했습니다.")
+    head = f"출처: {label}" + (f" · {author}" if author else "") + f"\n원문: {url}"
+    body = "\n\n".join(part for part in (head, f"## 게시물 본문\n\n{text}" if text else "",
+                                          f"## 영상 내용\n\n{notes}" if notes else "") if part)
+    first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+    title = detected or (f"{author}: {first_line}" if author and first_line else first_line or f"{label} 게시물")
+    return title[:80], body, extra
+
+
 def _youtube_oembed_title(watch_url: str) -> str:
     """oEmbed still answers when YouTube asks the server to sign in."""
     try:
@@ -1164,13 +1293,13 @@ def ingest_url(
             pass
     item_id = ((_existing_youtube_item(source_ref) if is_youtube else None)
                or f"study_{hashlib.sha1(source_ref.encode()).hexdigest()[:8]}")
-    if templates is None:
+    def default_templates(video: bool) -> tuple[str, ...]:
         prefs = ne.get_workspace_preferences()
-        pref_key = "default_youtube_templates" if is_youtube else "default_study_templates"
-        fallback = ("video_summary",) if is_youtube else ("study_guide", "executive")
-        selected_templates = tuple(prefs[pref_key]) if isinstance(prefs.get(pref_key), list) else fallback
-    else:
-        selected_templates = templates
+        pref_key = "default_youtube_templates" if video else "default_study_templates"
+        fallback = ("video_summary",) if video else ("study_guide", "executive")
+        return tuple(prefs[pref_key]) if isinstance(prefs.get(pref_key), list) else fallback
+
+    selected_templates = default_templates(is_youtube) if templates is None else templates
 
     if is_youtube:
         if analyze_video is True:
@@ -1182,6 +1311,10 @@ def ingest_url(
         else:
             use_video_analysis = bool(selected_templates) if analyze_video is None else analyze_video
             detected_title, raw_text, extra = extract_youtube(u, transcribe_audio=use_video_analysis)
+    elif host in _SOCIAL_HOSTS:
+        detected_title, raw_text, extra = extract_social(u, _SOCIAL_HOSTS[host])
+        if templates is None and extra.get("video"):
+            selected_templates = default_templates(True)
     elif host in _GITHUB_HOMES and _github_repo(parsed):
         _step("저장소 내용 가져오는 중")
         detected_title, raw_text, extra = extract_github(u)

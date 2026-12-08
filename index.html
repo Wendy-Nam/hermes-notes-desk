@@ -1942,7 +1942,7 @@
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
       <input type="url" id="ingestUrl" placeholder="https://" disabled aria-describedby="ingestLinkHint"/>
-      <small id="ingestLinkHint">YouTube, GitHub 저장소, 웹 문서</small>
+      <small id="ingestLinkHint">YouTube, Instagram·TikTok·X·Threads·Facebook 게시물, GitHub 저장소, 웹 문서</small>
     </div>
     <div class="field" id="ingestAudioTitleField" hidden>
       <label for="ingestAudioTitle">녹음 제목 <small>선택</small></label>
@@ -7238,7 +7238,7 @@ const connectionGroups = [
     ["NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID", "Docs 연결 계정 ID"],
     ["NOTES_DESK_COMPOSIO_USER_ID", "Composio 사용자 ID"],
   ]},
-  {key: "youtube", title: "YouTube 자막", hint: "서버에서 YouTube 자막을 직접 받지 못할 때 Apify로 자막을 가져옵니다. 영상 1건당 약 $0.01이 Apify 계정에 청구됩니다. 비워 두면 Gemini 영상 분석으로 넘어갑니다.", fields: [
+  {key: "youtube", title: "Apify", hint: "Instagram·TikTok·X·Threads·Facebook 게시물 링크를 가져오고, 서버에서 YouTube 자막을 직접 받지 못할 때 자막을 가져옵니다. 게시물 1건당 약 $0.01 안팎이 Apify 계정에 청구됩니다. 영상이 있으면 Gemini가 영상을 분석합니다.", fields: [
     ["APIFY_API_TOKEN", "Apify API 토큰", "secret"],
   ]},
   {key: "transcription", title: "음성 전사", fields: [
@@ -7602,7 +7602,7 @@ const aiConnectionTabs = [
   ["model", "일반 모델"],
   ["hermes", "Hermes"],
   ["jev", "JEV"],
-  ["youtube", "YouTube 자막"],
+  ["youtube", "Apify"],
   ["advanced", "고급"],
 ];
 
