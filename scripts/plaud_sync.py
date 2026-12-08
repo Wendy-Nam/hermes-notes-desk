@@ -823,6 +823,21 @@ def sync_settings(login: str, local_admin: bool, *, operation: str, payload: dic
     return 200, {"ok": True, **settings, "configured": configured, "auth": auth, "last_run": _last_sync_run()}
 
 
+def _require_live_vault_dirs() -> None:
+    """Refuse to import into a folder that was deleted under a container bind mount.
+
+    A vault reorganization that copies folders and deletes the originals leaves the
+    worker's bind pointing at an unlinked directory: writes there vanish silently.
+    """
+    for path in (INBOX_DIR, AUDIO_DIR):
+        try:
+            unlinked = os.stat(path).st_nlink == 0
+        except FileNotFoundError:
+            continue  # created on first import
+        if unlinked:
+            raise RuntimeError(f"vault folder was moved or deleted ({path}); reinstall the transcription worker")
+
+
 def run_notes_desk_sync(*, scheduled: bool = False) -> dict:
     if token_status()["state"] == "missing":
         return _sync_result("skipped")
@@ -870,6 +885,8 @@ def _sync_entry(args: list[str], *, origin: str) -> dict:
     config = _sync_preferences() if origin == "scheduled" else None
     if config and (config["scheduler"] != "notes_desk" or not config["enabled"]):
         return _sync_result("skipped")
+    if not read_only:
+        _require_live_vault_dirs()
 
     # All entry points share the provider's token and done index. Keep a
     # process-owned guard even if a long transcription exceeds the old lock TTL.

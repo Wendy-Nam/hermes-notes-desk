@@ -230,3 +230,20 @@ class AudioIngestTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VaultFolderGuardTest(unittest.TestCase):
+    def test_refuses_unlinked_inbox(self):
+        real_stat = os.stat
+        def fake_stat(path, *a, **k):
+            result = real_stat(tempfile.gettempdir())
+            return os.stat_result((result.st_mode, 0, 0, 0, 0, 0, 0, 0, 0, 0)) if path == plaud_sync.INBOX_DIR else result
+        with patch.object(plaud_sync.os, "stat", fake_stat):
+            with self.assertRaises(RuntimeError):
+                plaud_sync._require_live_vault_dirs()
+
+    def test_allows_live_and_missing_folders(self):
+        with tempfile.TemporaryDirectory() as live, \
+                patch.object(plaud_sync, "INBOX_DIR", live), \
+                patch.object(plaud_sync, "AUDIO_DIR", os.path.join(live, "missing")):
+            plaud_sync._require_live_vault_dirs()

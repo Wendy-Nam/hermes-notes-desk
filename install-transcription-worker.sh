@@ -41,7 +41,10 @@ for path in apps/notes-desk state/notes-desk vaults/work-wiki/02_work/plaud-inbo
   if [[ ! -d $root/$path ]]; then
     install -d -m 0750 -o "$uid" -g "$gid" -- "$root/$path"
   fi
-  # Bind the real folder: a vault reorganization can turn a parent into a symlink.
+done
+# Bind the whole vault, not its subfolders: a reorganization that copies folders and
+# leaves relative symlinks behind would strand a subfolder bind on a deleted directory.
+for path in apps/notes-desk state/notes-desk vaults/work-wiki; do
   args+=(--mount "type=bind,source=$(realpath -e -- "$root/$path"),target=$target/$path")
 done
 for path in config/plaud home/.plaud data/state; do
