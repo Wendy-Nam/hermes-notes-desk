@@ -4321,7 +4321,7 @@ def _notebook_dir() -> Path:
 
 def _notebook_path(notebook_id: str) -> Path:
     if not NOTEBOOK_RE.fullmatch(notebook_id or ""):
-        raise ValueError("노트북을 찾을 수 없습니다.")
+        raise ValueError("통합 노트를 찾을 수 없습니다.")
     return _notebook_dir() / f"{notebook_id}.json"
 
 
@@ -4337,7 +4337,7 @@ def _notebook_lock(notebook_id: str):
 def _notebook_read(notebook_id: str) -> dict[str, Any]:
     path = _notebook_path(notebook_id)
     if not path.is_file():
-        raise ValueError("노트북을 찾을 수 없습니다.")
+        raise ValueError("통합 노트를 찾을 수 없습니다.")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -4362,7 +4362,7 @@ def notebook_list() -> list[dict[str, Any]]:
 
 
 def notebook_create(title: str = "", source_ids: list[str] | None = None) -> dict[str, Any]:
-    nb = {"id": "nb_" + os.urandom(5).hex(), "title": (title or "제목 없는 노트북").strip()[:120],
+    nb = {"id": "nb_" + os.urandom(5).hex(), "title": (title or "제목 없는 통합").strip()[:120],
           "created_at": datetime.now(KST).isoformat(timespec="seconds"), "sources": [], "outputs": [], "chat": []}
     _notebook_write(nb)
     if source_ids:
@@ -4444,7 +4444,7 @@ def notebook_ask(notebook_id: str, question: str, source_ids: list[str] | None =
     numbered, context = _notebook_context(nb, source_ids)
     history = [m for m in nb.get("chat", [])[-8:] if m.get("role") in ("user", "assistant")]
     sys_msg = (
-        "너는 사용자가 노트북에 넣은 자료만 근거로 답하는 리서치 도우미다. 자료는 [S1], [S2] …로 번호가 붙어 있다.\n"
+        "너는 사용자가 통합에 넣은 자료만 근거로 답하는 리서치 도우미다. 자료는 [S1], [S2] …로 번호가 붙어 있다.\n"
         "1. 첫 문장부터 답한다. 질문에 맞는 길이와 형식(짧은 답, 불릿, 표)을 고른다.\n"
         "2. 주장마다 끝에 근거 자료 번호를 [S1]처럼 붙인다. 여러 개면 [S1][S3].\n"
         "3. 자료에 없는 내용은 '자료에서 확인되지 않음'이라고 말하고 추측하지 않는다.\n"
@@ -4485,7 +4485,7 @@ def notebook_studio(notebook_id: str, kind: str, source_ids: list[str] | None = 
     )
     out, model = llm_chat(
         [{"role": "system", "content": sys_msg},
-         {"role": "user", "content": f"노트북: {nb.get('title', '')}\n\n{context}"}],
+         {"role": "user", "content": f"통합: {nb.get('title', '')}\n\n{context}"}],
         tier="detail", max_tokens=7000,
     )
     output = {"id": os.urandom(4).hex(), "kind": kind, "title": label, "markdown": out.strip(),

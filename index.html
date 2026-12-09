@@ -96,7 +96,7 @@
   .brand-link { border: 0; padding: 0; background: transparent; cursor: pointer; }
   .library-tools { display: flex; align-items: center; gap: 4px; }
   .sidebar-nav {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
     margin: 0 12px; padding: 3px; border-radius: 9px; background: rgba(20, 22, 29, 0.07);
   }
   .sidebar-nav button {
@@ -1498,7 +1498,7 @@
     <nav class="sidebar-nav" aria-label="워크스페이스">
       <button type="button" data-nav="transcript" aria-current="page" onclick="switchNav('transcript')">전사</button>
       <button type="button" data-nav="study" onclick="switchNav('study')">자료</button>
-      <button type="button" data-nav="notebook" onclick="openNotebookHome()">노트북</button>
+      <button type="button" data-nav="notebook" onclick="openNotebookHome()">통합</button>
     </nav>
 
     <button class="btn btn-sm recording-indicator" id="recordingIndicator" type="button" onclick="openIngestModal('audio')" hidden></button>
@@ -1519,7 +1519,7 @@
     <div class="multi-bar" id="multiBar">
       <span id="multiCount">0개 선택</span>
       <div style="display:flex;gap:6px;">
-        <button class="btn btn-primary btn-sm" onclick="createNotebookFromSelection()">노트북 만들기</button>
+        <button class="btn btn-primary btn-sm" onclick="createNotebookFromSelection()">통합으로 묶기</button>
         <button class="btn btn-sm" onclick="clearMulti()" style="color:#fff;background:transparent;border-color:rgba(255,255,255,0.28);">취소</button>
       </div>
     </div>
@@ -1546,7 +1546,6 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
           <span>접기</span>
         </button>
-        <button type="button" class="btn btn-sm" id="nbBackBtn" hidden onclick="openNotebook(notebook.lastId)">← 노트북</button>
         <div class="view-tabs" id="viewTabs"></div>
       </div>
 
@@ -1662,7 +1661,7 @@
           </aside>
         </div>
       </div>
-      <section class="nb-pane" id="notebookPane" hidden aria-label="노트북"></section>
+      <section class="nb-pane" id="notebookPane" hidden aria-label="통합"></section>
     </div>
   </main>
 
@@ -1995,7 +1994,7 @@
 <dialog class="modal nb-discover" id="nbDiscover" aria-labelledby="nbDiscoverTitle">
   <header><h2 id="nbDiscoverTitle">자료 찾기</h2>
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-  <p class="lead">조사할 주제를 쓰면 웹에서 자료를 찾아 한 줄로 요약해 보여 줍니다. 고른 자료는 노트로 가져와 이 노트북에 넣습니다.</p>
+  <p class="lead">조사할 주제를 쓰면 웹에서 자료를 찾아 한 줄로 요약해 보여 줍니다. 고른 자료는 노트로 가져와 이 통합에 넣습니다.</p>
   <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="예: 2026 B2B 세일즈 AI 에이전트 도입 사례" aria-label="조사할 주제" />
     <button type="submit" class="btn btn-primary btn-sm">찾기</button></form>
   <ul class="nb-results" id="nbResults"></ul>
@@ -9076,7 +9075,7 @@ document.getElementById("fileInput").addEventListener("change", e => {
   ingestFiles = [...e.target.files];
   ingestFile = ingestFiles[0] || null;
   updateIngestControls();
-  if (ingestFiles.length > 1) document.getElementById("ingestFileName").textContent = `파일 ${ingestFiles.length}개 · 올린 뒤 노트북 하나로 묶습니다`;
+  if (ingestFiles.length > 1) document.getElementById("ingestFileName").textContent = `파일 ${ingestFiles.length}개 · 올린 뒤 통합 하나로 묶습니다`;
 });
 document.getElementById("ingestForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -9300,7 +9299,6 @@ function closeNotebook() {
   pane.hidden = true;
   document.getElementById("readerWrap").hidden = false;
   document.getElementById("appRoot").classList.remove("notebook-open");
-  document.getElementById("nbBackBtn").hidden = !notebook.lastId;
   document.querySelector('.sidebar-nav [data-nav="notebook"]').removeAttribute("aria-current");
   document.querySelector(`.sidebar-nav [data-nav="${state.nav}"]`)?.setAttribute("aria-current", "page");
   const hadNotebook = Boolean(notebook.data);
@@ -9315,7 +9313,6 @@ function showNotebookPane() {
   state.detail = null;
   updateChatScope();
   document.getElementById("readerWrap").hidden = true;
-  document.getElementById("nbBackBtn").hidden = true;
   const pane = document.getElementById("notebookPane");
   pane.hidden = false;
   document.querySelectorAll(".sidebar-nav [data-nav]").forEach(tab => tab.toggleAttribute("aria-current", tab.dataset.nav === "notebook"));
@@ -9328,12 +9325,12 @@ async function openNotebookHome() {
   const pane = showNotebookPane();
   if (!pane) return;
   notebook.lastId = "";
-  pane.innerHTML = '<div class="nb-home"><p class="nb-hint">노트북 불러오는 중…</p></div>';
+  pane.innerHTML = '<div class="nb-home"><p class="nb-hint">통합 불러오는 중…</p></div>';
   let list = [];
   try { list = (await reqJson("/api/notebooks")).notebooks || []; } catch (e) { pane.innerHTML = `<div class="nb-home"><p>${escapeHtml(e.message)}</p></div>`; return; }
-  pane.innerHTML = `<div class="nb-home"><h2>노트북</h2>
-    <p class="nb-hint" style="margin:-8px 0 20px">여러 자료를 한 노트북에 모아 자료에 근거해 묻고, 브리핑·학습 가이드·FAQ를 만듭니다. 자료는 왼쪽 목록에서 체크해 넣습니다.</p>
-    <div class="nb-grid"><button type="button" class="nb-card new" id="nbNew">+ 새 노트북</button>
+  pane.innerHTML = `<div class="nb-home"><h2>통합</h2>
+    <p class="nb-hint" style="margin:-8px 0 20px">여러 자료를 하나로 모아 자료에 근거해 묻고, 브리핑·학습 가이드·FAQ를 만듭니다. 자료는 왼쪽 목록에서 체크해 넣습니다.</p>
+    <div class="nb-grid"><button type="button" class="nb-card new" id="nbNew">+ 새 통합</button>
     ${list.map(nb => `<button type="button" class="nb-card" data-nb="${nb.id}"><strong>${escapeHtml(nb.title)}</strong>
       <small>자료 ${nb.source_count}개 · ${escapeHtml((nb.updated_at || "").slice(0, 10))}</small></button>`).join("")}</div></div>`;
   pane.querySelector("#nbNew").onclick = async () => {
@@ -9388,10 +9385,10 @@ function renderNotebook() {
   const pane = document.getElementById("notebookPane");
   pane.innerHTML = `
     <header class="nb-head">
-      <button type="button" class="btn btn-ghost btn-sm" id="nbHome" aria-label="노트북 목록">←</button>
-      <input class="nb-title" id="nbTitle" value="${escapeHtml(nb.title)}" aria-label="노트북 제목" maxlength="120" />
+      <button type="button" class="btn btn-ghost btn-sm" id="nbHome" aria-label="통합 목록">←</button>
+      <input class="nb-title" id="nbTitle" value="${escapeHtml(nb.title)}" aria-label="통합 제목" maxlength="120" />
       <button type="button" class="btn btn-primary btn-sm" id="nbDiscoverBtn">+ 자료 찾기</button>
-      <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-sm" id="nbMore" aria-label="노트북 메뉴">⋯</button></div>
+      <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-sm" id="nbMore" aria-label="통합 메뉴">⋯</button></div>
     </header>
     <div class="nb-body">
       <section class="nb-chat" aria-label="자료 기반 대화">
@@ -9417,9 +9414,9 @@ function renderNotebook() {
   };
   pane.querySelector("#nbDiscoverBtn").onclick = openDiscover;
   pane.querySelector("#nbMore").onclick = async () => {
-    const action = prompt("1: 대화 지우기  2: 노트북 삭제", "");
+    const action = prompt("1: 대화 지우기  2: 통합 삭제", "");
     if (action === "1") { await nbJson(`/api/notebooks/${nb.id}/clear-chat`); openNotebook(nb.id); }
-    if (action === "2" && confirm(`'${nb.title}' 노트북을 삭제할까요? 자료 노트는 그대로 남습니다.`)) {
+    if (action === "2" && confirm(`'${nb.title}' 통합을 삭제할까요? 자료 노트는 그대로 남습니다.`)) {
       await nbJson(`/api/notebooks/${nb.id}/delete`);
       openNotebookHome();
     }
@@ -9459,7 +9456,7 @@ function renderNotebookMessages() {
     box.innerHTML = nb.sources.length ? `<div class="nb-guide"><h4>자료 안내</h4>
         <ul>${nb.sources.map((src, i) => `<li><button type="button" class="nb-cite" data-source="${escapeHtml(src.id)}">${i + 1}</button> <strong>${escapeHtml(src.title)}</strong> — ${escapeHtml(src.summary || "")}</li>`).join("")}</ul>
         <div class="nb-suggest">${["전체 내용을 다섯 줄로 요약해 줘", "자료끼리 다르게 말하는 부분은?", "핵심 용어를 정리해 줘"].map(q => `<button type="button">${q}</button>`).join("")}</div></div>`
-      : '<div class="nb-empty"><h3>자료를 넣어 시작하세요</h3><p>왼쪽 목록에서 노트를 체크하면 이 노트북의 자료가 됩니다. 웹에서 새 자료를 찾으려면 위의 <b>+ 자료 찾기</b>를 누르세요.</p></div>';
+      : '<div class="nb-empty"><h3>자료를 넣어 시작하세요</h3><p>왼쪽 목록에서 노트를 체크하면 이 통합의 자료가 됩니다. 웹에서 새 자료를 찾으려면 위의 <b>+ 자료 찾기</b>를 누르세요.</p></div>';
     for (const button of box.querySelectorAll(".nb-suggest button")) button.onclick = () => askNotebook(button.textContent);
   } else {
     box.innerHTML = nb.chat.map(msg => msg.role === "user"
