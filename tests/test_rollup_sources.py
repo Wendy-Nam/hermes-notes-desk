@@ -13,6 +13,13 @@ class RollupSourcesTests(unittest.TestCase):
         self.assertEqual(ne._one_line("> [!summary] 요약\n> 고객은 연동을 원함. 다음."), "고객은 연동을 원함.")
         self.assertEqual(ne._one_line("2020. 9. 1. — 해피톡 업데이트 2.0 안내. 다음"), "해피톡 업데이트 2.0 안내.")
 
+    def test_result_summary_skips_page_menus(self):
+        page = ("본문 바로가기\n목차\n1. 2026.11 업데이트 (Hermes v0.23.1)\n"
+                "인프런 강의 AI 봇 플랫폼 완전정복 Hermes Bot × OpenAI Dots 강의 보러 가기\n"
+                "헤르메스 업데이트로 강의 영상과 화면이 달라진 곳과 임시 해결법을 정리했어요.")
+        self.assertEqual(ne._snippet(page, "헤르메스 업데이트"),
+                         "헤르메스 업데이트로 강의 영상과 화면이 달라진 곳과 임시 해결법을 정리했어요.")
+
     def test_web_search_parses_organic_results(self):
         pages = [{"organicResults": [
             {"title": "T1", "url": "https://a.example/1", "description": "첫 문장. 둘째."},

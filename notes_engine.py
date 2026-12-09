@@ -4591,11 +4591,25 @@ def _web_search_hermes(query: str, page: int, limit: int) -> list[dict[str, str]
     return [r for r in rows or [] if isinstance(r, dict)][page * limit:]
 
 
-def _snippet(text: str) -> str:
-    """One readable line from a result description: markdown links and images become their words."""
+def _snippet(text: str, query: str = "", title: str = "") -> str:
+    """One readable line from a result description: markdown links and images become their words.
+    Some sources hand back the page's opening text (menus, tables of contents, ads), so the line
+    chosen is the prose line sharing most words with the query, not the first one."""
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text or "")
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    return _one_line(text, 200)
+    words = {w.lower() for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", query)}
+    best, best_score = "", -1.0
+    for line in text.splitlines():
+        line = line.strip(" \t#*>-|")
+        # Menus and headings are short; a numbered line is a table of contents.
+        if len(line) < 40 or re.match(r"^\d+[.)]\s", line) or (title and line in title):
+            continue
+        tokens = [t.lower() for t in re.findall(r"[가-힣A-Za-z0-9]{2,}", line)]
+        score = sum(1 for w in words if any(t.startswith(w) or w.startswith(t) for t in tokens))
+        score += 0.5 if re.search(r"[.!?。다요]$", line) else 0
+        if score > best_score:
+            best, best_score = line, score
+    return _one_line(best or text, 200)
 
 
 def _tidy_related(query: str) -> str:
@@ -4636,7 +4650,7 @@ def web_search(query: str, page: int = 0, limit: int = 10, _on_preview=None) -> 
             per_site[site] = per_site.get(site, 0) + 1
             seen.add(url)
             results.append({"title": " ".join(str(r.get("title") or "").split())[:160] or url, "url": url,
-                            "summary": _snippet(str(r.get("description") or r.get("snippet") or ""))})
+                            "summary": _snippet(str(r.get("description") or r.get("snippet") or ""), query, str(r.get("title") or ""))})
 
     def show() -> None:
         if not _on_preview:
