@@ -207,8 +207,8 @@
     color: var(--muted); font-size: var(--text-sm);
   }
   .settings-subtabs {
-    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; padding-bottom: 10px;
-    border-bottom: 1px solid var(--rule);
+    display: flex; flex-wrap: wrap; gap: 6px; margin: -22px calc(-1 * var(--settings-gutter, 0px)) 18px; padding: 16px var(--settings-gutter, 0px) 12px;
+    border-bottom: 1px solid var(--rule); position: sticky; top: -22px; z-index: 2; background: var(--surface);
   }
   .settings-subtabs button {
     min-height: 32px; padding: 4px 11px; border: 1px solid var(--rule-strong); border-radius: 999px;
@@ -448,6 +448,9 @@
   .nb-discover footer .nb-hint { flex: 1; }
   .item-card.in-notebook { box-shadow: inset 3px 0 0 var(--accent); }
   .notebook-open .item-card input[type=checkbox] { opacity: 1; }
+  /* Keep chat readable on wide screens; the notebook has its own chat, so hide the tutor bubble. */
+  .nb-messages, .nb-ask, .nb-sources { padding-inline: max(22px, calc((100% - 800px) / 2)); }
+  .notebook-open .chat-fab { display: none; }
   @media (max-width: 1100px) { .nb-body { grid-template-columns: 1fr; } .nb-studio { border-top: 1px solid var(--rule); max-height: 40vh; } .nb-chat { border-right: 0; } }
   .split-source {
     width: 0; overflow: hidden; visibility: hidden; border-right: 0 solid var(--rule);
@@ -988,7 +991,15 @@
   .connection-primary { margin: 0; padding: 0; border: 0; min-width: 0; }
   .settings-fields-inset { display: grid; gap: 12px; padding: 0; }
   .settings-fields-inset .field { margin-bottom: 0; }
-  .settings-fields-inset textarea { min-height: 76px; resize: vertical; }
+  .settings-fields-inset textarea { min-height: 96px; resize: vertical; line-height: 1.6; }
+  .settings-fields-inset .settings-editor-grid { row-gap: 16px; }
+  .settings-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0 14px; font-size: var(--text-sm); font-weight: 650; color: var(--ink-strong); cursor: pointer; }
+  .settings-switch { appearance: none; flex: 0 0 auto; position: relative; width: 38px; min-width: 38px; height: 22px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 999px; background: var(--rule-strong); cursor: pointer; transition: background .15s ease; }
+  .settings-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .15s var(--ease); }
+  .settings-switch:checked { background: var(--accent); }
+  .settings-switch:checked::after { transform: translateX(16px); }
+  .settings-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .settings-fields-inset > .form-note { margin: 0 0 4px; }
   .ai-subpanel[hidden] { display: none; }
   .settings-row-actions { display: flex; align-items: stretch; flex: 0 0 auto; }
   #connectionSettingsForm.settings-editor { max-width: none; }
@@ -1024,7 +1035,7 @@
   .mcp-tools li + li { margin-top: 7px; }
   .mcp-tools li p { margin: 3px 0 0; color: var(--muted); white-space: pre-wrap; }
   .mcp-toggle[aria-checked="true"] { background: var(--accent-tint); color: var(--ink-strong); }
-  .meeting-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .meeting-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
   .meeting-app {
     display: flex; flex-direction: column;
     min-width: 0; padding: 15px 16px; border: 1px solid var(--rule); border-radius: 12px;
@@ -1061,8 +1072,12 @@
   .meeting-app-status { margin: 10px 0 2px; font-size: var(--text-sm); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
   .meeting-app-sub.is-error { color: #a22620; }
   .meeting-app-sub { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.4; min-height: 1.4em; overflow-wrap: anywhere; }
-  .meeting-app .connection-actions { min-height: 34px; margin-top: 2px; }
-  .meeting-app-editor { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--rule); }
+  .meeting-app .connection-actions { margin: 4px 0 12px; }
+  .meeting-app .connection-test-status:empty { display: none; }
+  .meeting-app-editor { padding: 10px 0 2px; border-top: 1px solid var(--rule); }
+  .meeting-app-editor + .meeting-app-editor { margin-top: 2px; }
+  /* Not connected yet: the only useful action is opening 연결 설정. */
+  .meeting-app[data-connection-state="disconnected"]:not([data-meeting-provider="readray"]) .connection-actions { display: none; }
   .meeting-app-editor > summary {
     display: flex; align-items: center; justify-content: space-between; padding: 4px 0 0;
     color: var(--muted); font-size: var(--text-sm); font-weight: 650; cursor: pointer; list-style: none;
@@ -8741,9 +8756,9 @@ function renderGeneralSettings(card, prefs) {
     <section class="settings-group-card" aria-labelledby="genDefaultsHeading">
       <div class="settings-card-head"><h4 id="genDefaultsHeading">자동 생성 기본값</h4></div>
       <div class="settings-defaults-box">
-        <label class="settings-toggle-row">
-          <input type="checkbox" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
-          <span><strong>새 녹음에 분류별 노트 자동 생성</strong><br/><span class="settings-note">회의는 회의 노트, 수업은 수업 일지, 강의는 강의 해설처럼 분류에 맞는 탭을 하나 더 만듭니다.</span></span>
+        <label class="settings-switch-row">
+          <span>새 녹음에 분류별 노트 자동 생성</span>
+          <input type="checkbox" role="switch" class="settings-switch" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
         </label>
         <div class="template-defaults-grid">
           <div>
