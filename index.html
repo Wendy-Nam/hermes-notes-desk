@@ -357,7 +357,11 @@
   .video-bar.open { position: sticky; top: -28px; z-index: 5; background: var(--canvas); padding-block: 8px 12px; }
   .video-bar-head { display: flex; align-items: center; gap: 10px; }
   /* ponytail: same width as the note card; only very short screens shrink it, keeping 16:9 (no letterbox) */
-  .video-frame { display: none; width: min(100%, calc(56vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 8px auto 0; }
+  .video-frame { display: none; width: min(100%, calc(32vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 8px auto 0; }
+  /* ponytail: wide screens float the player bottom-right so the note keeps full height */
+  @media (min-width: 1100px) {
+    .video-frame { position: fixed; right: 24px; bottom: 24px; z-index: 30; width: 420px; margin: 0; }
+  }
   .video-bar.open .video-frame { display: block; }
   .video-frame iframe { width: 100%; height: 100%; border: 0; border-radius: 10px; background: #000; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
   .audio-bar audio { flex: 1 0 160px; height: 30px; min-width: 0; }
@@ -375,7 +379,7 @@
   .nb-hint { color: var(--muted); font-size: 13px; }
   .nb-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; margin: 0 1px; border-radius: 999px; border: 0; background: var(--accent-tint); color: var(--accent); font: 700 11px/1 inherit; cursor: pointer; vertical-align: 1px; }
   .nb-cite:hover { background: var(--accent); color: #fff; }
-  .nb-discover { width: min(960px, calc(100vw - 32px)); max-width: none; height: min(860px, calc(100dvh - 32px)); max-height: none; padding: 0; background: var(--surface); }
+  .modal.nb-discover { width: min(960px, calc(100vw - 32px)); max-width: none; height: min(860px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden; background: var(--surface); }
   .nb-discover[open] { display: flex; flex-direction: column; }
   .nb-discover::backdrop { background: rgba(20, 22, 29, 0.35); }
   .nb-discover header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px 10px; }
@@ -390,7 +394,7 @@
   .nb-related .chip:hover { border-color: var(--accent); color: var(--accent); }
   .nb-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 24px; border-top: 1px solid var(--rule); font-size: 14px; }
   .nb-bar label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-  .nb-results { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 0 24px; display: grid; align-content: start; }
+  .nb-results { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 24px; display: grid; align-content: start; }
   .nb-result { display: grid; grid-template-columns: auto 18px 1fr auto; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--rule); }
   .nb-result img { width: 18px; height: 18px; border-radius: 4px; }
   .nb-result .nb-title { min-width: 0; display: flex; flex-direction: column; }
@@ -753,8 +757,8 @@
   .chat-source-snippet { display: block; margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
   .chat-error { color: #a23b20; margin: 0; }
   .chat-composer { padding: 10px 12px 12px; border-top: 1px solid var(--rule); }
-  .chat-search-status { margin: 6px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
-  .chat-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chat-search-status { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  .chat-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
   .chat-options select { max-width: 100%; }
   .chat-compose-line {
     display: flex; align-items: flex-end; gap: 6px; padding: 4px 5px 4px 8px;
@@ -1786,6 +1790,7 @@
         <option value="memo">기타</option>
         <option value="study">자료</option>
       </select>
+      <span class="chat-search-status" id="chatSearchStatus" role="status" hidden></span>
     </div>
     <div class="chat-compose-line">
       <textarea class="chat-textarea" id="chatInput" rows="1" placeholder="궁금한 내용을 입력하세요" aria-label="AI에게 질문"></textarea>
@@ -1793,7 +1798,6 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5 5 5-5 5 5"/></svg>
       </button>
     </div>
-    <p class="chat-search-status" id="chatSearchStatus" role="status" hidden></p>
       </form>
     </div>
   </section>
