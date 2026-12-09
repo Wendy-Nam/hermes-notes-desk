@@ -98,7 +98,7 @@ DIFFICULTY_PROMPTS = {
 CATEGORY_LABELS = {
     "lecture": "강의·세미나",
     "coaching_in": "멘토링",
-    "tutoring_out": "과외",
+    "tutoring_out": "코칭·컨설팅",
     "sales": "세일즈",
     "meeting": "회의",
     "memo": "기타",
@@ -2829,13 +2829,13 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         + (f"누적 인물·상호 컨텍스트:\n{ctx_sheet}\n" if ctx_sheet else "")
         + "카테고리(category) 정의 및 경계 규칙:\n"
         "- lecture: 강사/교수/연사가 진행하는 수업, 강의, 세미나, 특강, 워크숍, 부트캠프, 웨비나\n"
-        "- coaching_in: 사용자가 멘토/코치에게 커리어·영업·사업 조언/피드백을 '받는' 1:1 또는 그룹 코칭·멘토링\n"
-        "- tutoring_out: 사용자가 수강생/학생에게 AI·자동화·실무를 '가르치고' 질문을 받아주는 과외/튜터링\n"
+        "- coaching_in: 사용자가 멘토/코치/전문가에게 조언·피드백을 '받는' 1:1 또는 그룹 멘토링·코칭·상담\n"
+        "- tutoring_out: 사용자가 수강생·고객·멘티에게 가르치거나 조언·컨설팅을 '제공'하는 세션(과외, 튜터링, 코칭, 컨설팅)\n"
         "- sales: 외부 고객 또는 잠재 고객과 실제로 진행한 영업 미팅·영업 콜·데모·도입 상담·견적/계약 협의. 형식이 회의여도 고객의 구매나 도입을 논의했으면 sales.\n"
         "- meeting: 동료·파트너와의 회의, 킥오프, 회고, 커피챗, 네트워킹. 내부 영업 실적·KPI·파이프라인 점검이나 팀 운영 회의는 반드시 meeting. 영업 교육·코칭·롤플레이도 sales가 아니라 목적에 맞는 lecture/coaching_in/tutoring_out으로 분류한다.\n"
         "- memo: 실제 채용 면접, 지원자 역할로 참여한 모의 면접, 짧은 혼잣말이나 별도 분류가 없는 녹음. 면접 준비법 강의는 lecture, 고객 조사 인터뷰는 meeting으로 분류한다.\n"
         "제목(title) 작성 규칙:\n"
-        "- 카테고리별 형식: lecture=`[주제/기술명] 강의·실습`, coaching_in=`[멘토/코치명] [주제] 코칭`, tutoring_out=`[수강생/반] [주제] 수업`, sales=`[고객사/담당자] [도입·데모 주제]`, meeting=`[대상/팀] [핵심 안건]`, memo=`[핵심 주제]`, 실제 면접이면 `[직무 또는 전형] 면접`.\n"
+        "- 카테고리별 형식: lecture=`[주제/기술명] 강의·실습`, coaching_in=`[멘토/코치명] [주제] 코칭`, tutoring_out=`[상대/고객] [주제] 코칭`, sales=`[고객사/담당자] [도입·데모 주제]`, meeting=`[대상/팀] [핵심 안건]`, memo=`[핵심 주제]`, 실제 면접이면 `[직무 또는 전형] 면접`.\n"
         "- 날짜, 시각, 파일 확장자(`.md`), 언더스코어(`_`), 추상적 표현(`녹음`, `회의록`)은 제목에 넣지 말 것(날짜는 자동 부여)."
     )
     user_prompt = (
@@ -6893,7 +6893,7 @@ def _rag_passage_citation(hit: dict, num: int, passage: str) -> dict:
 _SCOPE_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
     "면접": ((), "interview"),
     "수업": (("tutoring_out", "lecture"), ""), "강의": (("lecture",), ""), "과외": (("tutoring_out",), ""),
-    "코칭": (("coaching_in", "tutoring_out"), ""), "멘토링": (("coaching_in",), ""),
+    "코칭": (("coaching_in", "tutoring_out"), ""), "컨설팅": (("tutoring_out",), ""), "멘토링": (("coaching_in",), ""),
     "미팅": (("meeting",), ""), "회의": (("meeting",), ""),
     "영업": (("sales",), ""), "세일즈": (("sales",), ""), "메모": (("memo",), ""),
 }
@@ -6953,7 +6953,7 @@ def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, d
 
 
 def _scope_note(scope: dict[str, Any]) -> str:
-    names = {"lecture": "강의", "tutoring_out": "과외", "coaching_in": "멘토링", "meeting": "회의", "sales": "영업", "memo": "기타"}
+    names = {"lecture": "강의", "tutoring_out": "코칭·컨설팅", "coaching_in": "멘토링", "meeting": "회의", "sales": "고객 미팅", "memo": "기타"}
     parts = []
     if scope.get("exclude"):
         parts.append("제외: " + ", ".join(sorted(scope["exclude"])))
