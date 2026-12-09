@@ -3134,7 +3134,8 @@ function splitParagraphFallback(txt) {
 }
 
 function transcriptTurns(text) {
-  const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?)?(?:\s*[:：]\s*(.*))?$/;
+  // "**화자**", "**화자** [MM:SS]", "**화자**: 발화" and "**화자** [MM:SS] 발화" all open a turn.
+  const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?)?\s*[:：]?\s*(.*)$/;
   const tsOnlyRe = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/;
   const timedSpeakerRe = /^\*\*([^\n*]{1,36})\*\*\s*[:：]?\s*(.*)$/;
   const lines = text.split("\n");
@@ -3155,7 +3156,8 @@ function transcriptTurns(text) {
       if (cur && cur.paras.length) turns.push(cur);
       const speaker = mTs[2].match(timedSpeakerRe);
       const body = (speaker ? speaker[2] : mTs[2]).trim();
-      cur = { speaker: speaker?.[1].trim() || "", ts: mTs[1], paras: body ? [body] : [] };
+      // A bare "[MM:SS] 발화" line continues the previous speaker.
+      cur = { speaker: speaker?.[1].trim() || cur?.speaker || "", ts: mTs[1], paras: body ? [body] : [] };
       continue;
     }
     if (!cur) cur = { speaker: "", ts: "", paras: [] };
