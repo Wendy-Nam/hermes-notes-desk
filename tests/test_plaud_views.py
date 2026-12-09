@@ -249,7 +249,10 @@ class PlaudCoreViewsTest(unittest.TestCase):
         good = "**면접관** [00:51]\n하루는 어떻게 보내세요?\n\n**지원자** [01:20]\n크레밋 제품을 봤어요."
         with patch.object(engine, "llm_chat", return_value=(good, "fixture")):
             self.assertEqual(engine.refine_transcript_text("", segments), good)
-        # A reply that drops a time anchor is rejected; an error keeps the rendered script.
+        self.assertTrue(engine._stamps_kept(["00:01", "00:05", "00:09", "00:12", "00:20"], ["00:01", "00:05", "00:09", "00:20"], strict=False))
+        self.assertFalse(engine._stamps_kept(["00:01", "00:05"], ["00:05", "00:01"], strict=False))
+        self.assertFalse(engine._stamps_kept(["00:01", "00:05"], ["00:01", "00:03"], strict=False))
+        # A reply that drops too many time anchors is rejected; an error keeps the rendered script.
         with patch.object(engine, "llm_chat", return_value=("**면접관**\n하루는 어떻게 보내세요?", "fixture")):
             self.assertEqual(engine.refine_transcript_text("", segments), "[00:51] 하루는 어떻게 보내세요\n\n[01:20] 크레밋 제품을 봤어요")
         with patch.object(engine, "llm_chat", side_effect=RuntimeError("down")):

@@ -3033,6 +3033,15 @@ def _paragraph_fallback(text: str) -> str:
     return "\n\n".join(out_blocks)
 
 
+def _stamps_kept(source: list[str], output: list[str], *, strict: bool) -> bool:
+    """Time anchors in a refined chunk: never invented or reordered. Timed scripts may merge a few (80% kept)."""
+    if strict or not source:
+        return output == source
+    it = iter(source)
+    in_order = all(stamp in it for stamp in output)
+    return in_order and len(output) >= 0.8 * len(source)
+
+
 def _drop_hallucinated_segments(segments: list) -> list:
     """Whisper invents text over silence or noise. Drop segments it was both unsure of and unsure were speech.
     ponytail: fixed thresholds from Whisper's own defaults (logprob -1.0, no_speech 0.6), loosened; tune if real speech drops."""
@@ -3078,7 +3087,8 @@ def refine_transcript_text(
         "meeting": "참석자 A / 참석자 B",
     }
     spk_guide = ", ".join(speaker_hints) if speaker_hints else default_spk.get(category_hint, "화자 A / 화자 B")
-    chunks = split_chunks(pre_cleaned, max_chars=4500)
+    # Smaller chunks for timed scripts: the model keeps every time anchor far more reliably.
+    chunks = split_chunks(pre_cleaned, max_chars=2500 if timed is not None else 4500)
     clock = r"\d{1,2}:\d{2}(?::\d{2})?"
     source_stamps = re.compile(rf"\[({clock})\]")
 
@@ -3131,7 +3141,7 @@ def refine_transcript_text(
             if not stamps:
                 cleaned_out = re.sub(rf"(?m)^(\*\*[^*\n]+\*\*)?[ \t]*\[?{clock}\]?(?:[ \t]*[:：])?(?=[ \t]|$)",
                                      r"\1", cleaned_out)
-            if source_stamps.findall(cleaned_out) != stamps:
+            if not _stamps_kept(stamps, source_stamps.findall(cleaned_out), strict=timed is None):
                 continue
             if len(cleaned_out) >= int(len(ch) * 0.62):
                 return idx, cleaned_out
