@@ -3130,6 +3130,8 @@ def _normalize_speakers(text: str, labels: list[str]) -> str:
         if name in labels:
             return match[0]
         hits = [label for label in labels if label in name]
+        if not hits:  # model glitches like '지원者': match on the first letter when only one name fits
+            hits = [label for label in labels if name[:1] == label[:1] and len(name) == len(label)]
         return f"**{hits[0]}**" if len(hits) == 1 else match[0]
     return re.sub(r"\*\*([^*\n]{1,40})\*\*", fix, text)
 
