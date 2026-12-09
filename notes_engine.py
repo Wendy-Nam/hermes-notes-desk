@@ -7130,7 +7130,7 @@ _SCOPE_FILLER = frozenset({
     "최근", "예전", "예전것", "까지", "싹다", "싹", "내용", "내용도", "포함", "포함해줘", "포함해달라구", "달라구",
 })
 # "더 찾아줘", "전체를", "쭉 찾아서": the user wants breadth, so the tutor reads more passages.
-_WIDE_ASK_RE = re.compile(r"더\s*찾|전체|전부|모두|쭉|다\s*찾|빠짐없이|모든|상세히|자세히|길게")
+_WIDE_ASK_RE = re.compile(r"더\s*찾|전체|전부|모두|쭉|싹|다\s*찾|빠짐없이|모든|상세히|자세히|길게")
 
 
 def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, dict[str, Any]]:
@@ -7166,7 +7166,8 @@ def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, d
         if residual.strip():
             parts.append(residual)
         stems = _rag_query_terms(residual)[1]
-        if idx == 0 and follow_cue.match(text):
+        # A follow-up asking for more or for everything widens the last topic, so it also keeps that topic.
+        if idx == 0 and (follow_cue.match(text) or (history and _WIDE_ASK_RE.search(text))):
             continue
         if len(stems) >= 2:
             break
@@ -7187,6 +7188,28 @@ def _scope_note(scope: dict[str, Any]) -> str:
     if scope.get("prefer"):
         parts.append("우선: " + ", ".join(names.get(c, c) for c in sorted(scope["prefer"])))
     return " / ".join(parts)
+
+
+_TITLE_NIM = frozenset({"선생", "대표", "팀장", "교수", "강사", "멘토", "고객", "사장", "부장", "과장", "실장", "이사",
+                        "원장", "회장", "작가", "코치", "여러분", "매니저", "차장", "본부장", "담당자", "학생"})
+
+
+def _named_sessions(query: str, category: str = "") -> list[dict]:
+    """Sessions naming the people a question names ('창우님', '임창우님'), newest first.
+    Meaning-based search drifts to sessions about the same kind of talk; a name pins the right ones."""
+    names = []
+    for name in re.findall(r"([가-힣]{2,3})님", query):
+        name = name[-2:] if len(name) == 3 else name  # '임창우' is called '창우님' in the talk itself
+        if name not in _TITLE_NIM and name not in names:
+            names.append(name)
+    rows: list[dict] = []
+    for name in names[:3]:
+        for row in search_items(query=name, category=category, limit=30):
+            if all(r["item_id"] != row["id"] for r in rows):
+                rows.append({"item_id": row["id"], "title": row.get("title") or "", "recorded_at": row.get("recorded_at") or "",
+                             "category": row.get("category") or "", "text": "", "vec_score": 0.0, "match_type": "name",
+                             "section_hint": "", "score": 0.0})
+    return rows
 
 
 def _session_digests(question: str, hits: list[dict], limit: int = 12, chars: int = 6000) -> list[dict]:
@@ -7280,7 +7303,7 @@ def rag_ask(
         # Step 1: cast wide over passages, summaries and notes to find every session that touches the topic.
         found = rag_search(search_query, top_k=40, kind=kind, category=category, item_ids=item_ids, scope=scope)
         # Step 2: read each of those sessions in full and pull out everything about the question.
-        hits = _session_digests(q, found or hits) + hits
+        hits = _session_digests(q, _named_sessions(search_query, category) + (found or hits)) + hits
     person_evidence = _person_evidence_query(search_query)
     if not hits and (hermes is None or person_evidence):
         return {
