@@ -7105,7 +7105,13 @@ _SCOPE_DEICTIC = frozenset({"이거", "그거", "저거", "이것", "그것", "�
 _SCOPE_FILLER = frozenset({
     "음", "근데", "그럼", "전반적으로", "여러", "노트", "노트를", "다", "봐줘", "봐", "찾아와서", "쭉", "특히",
     "관련된", "기록들만", "기록", "기록들", "그리고", "아니", "말고", "말구",
+    # Asks for more or for everything carry no topic of their own: the last real question supplies it.
+    "걍", "그냥", "더", "좀", "좀더", "전체", "전체를", "전부", "모두", "제대로", "자세히", "다시",
+    "찾아줘", "찾아서", "찾아", "정리해줘", "정리", "알려줘", "보여줘", "해줘", "쪽", "쪽의", "쪽만",
+    "사례", "사례만", "사례들", "관련", "관련해서", "관련해서는", "이런", "것도",
 })
+# "더 찾아줘", "전체를", "쭉 찾아서": the user wants breadth, so the tutor reads more passages.
+_WIDE_ASK_RE = re.compile(r"더\s*찾|전체|전부|모두|쭉|다\s*찾|빠짐없이|모든")
 
 
 def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, dict[str, Any]]:
@@ -7179,6 +7185,8 @@ def rag_ask(
     if not q:
         raise ValueError("질문을 입력하세요.")
     search_query, scope = _rag_scope(q, history)
+    if _WIDE_ASK_RE.search(q):
+        top_k = max(top_k, 16)
     hits = rag_search(search_query, top_k=top_k, kind=kind, category=category, item_ids=item_ids, scope=scope)
     person_evidence = _person_evidence_query(search_query)
     if not hits and (hermes is None or person_evidence):

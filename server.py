@@ -905,7 +905,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                         answer = _call_engine(ne.ask_tutor, session["item_id"], question.strip(), quote=selected,
                                               mode=mode, history=history, view_key=session["view_key"], cite=True, **backend)
                     else:
-                        answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected, **backend)
+                        answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected,
+                                              category=category.strip(), **backend)
                 content = answer.get("answer") if isinstance(answer, dict) and answer.get("ok") else None
                 if not isinstance(content, str) or not content.strip():
                     raise ValueError("Empty tutor answer")

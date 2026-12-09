@@ -18,5 +18,13 @@ class SpeakerLabelTest(unittest.TestCase):
         self.assertEqual(engine._tidy_related("릴리스 AI 사용법"), "릴리스 AI 사용법")
 
 
+    def test_more_and_person_followups_keep_the_topic(self):
+        history = [{"role": "user", "content": "최근 임창우님이랑 하는 그룹과외에서 내가 어떤 문제를 도왔는지 정리해줘"}]
+        query, _ = engine._rag_scope("걍 더 찾아줘. 전체를 찾아서 제대로 정리해줘.", history)
+        self.assertIn("그룹과외", query)
+        query, _ = engine._rag_scope("창우님 쪽의 사례만", history)
+        self.assertIn("그룹과외", query)
+
+
 if __name__ == "__main__":
     unittest.main()

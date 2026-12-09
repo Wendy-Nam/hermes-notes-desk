@@ -4330,7 +4330,9 @@ function updateChatScope(remember = false) {
   mode.querySelector('[value="note-edit"]').disabled = !canTutorEditCurrentView() || target?.item_id !== state.currentId;
   mode.value = thread.mode;
   const searchCategory = document.getElementById("chatSearchCategory");
-  searchCategory.hidden = !isSearch;
+  // Workspace questions can be narrowed to one category, like note search.
+  searchCategory.hidden = isNote;
+  searchCategory.setAttribute("aria-label", isSearch ? "검색할 노트 분류" : "질문할 노트 분류");
   searchCategory.value = thread.category || "";
   document.getElementById("chatNewSearchBtn").hidden = !isSearch || !thread.turns.length;
   document.getElementById("chatSearchStatus").hidden = !isSearch;
@@ -6135,7 +6137,8 @@ async function runChatTurn(thread, turn) {
       if (tutorUnavailable(thread)) throw new Error("연결된 노트를 사용할 수 없습니다.");
       const id = encodeURIComponent(thread.session.id);
       const result = await reqJson(`/api/tutor/sessions/${id}/messages`, {
-        ...opts, body: JSON.stringify({question: turn.question, request_id: turn.requestId, mode: turn.mode, quote: turn.quote}),
+        ...opts, body: JSON.stringify({question: turn.question, request_id: turn.requestId, mode: turn.mode, quote: turn.quote,
+          category: thread.target?.scope === "note" || thread.session?.scope === "note" ? "" : thread.category || ""}),
       });
       applyTutorSession(thread, result);
     }
@@ -6239,8 +6242,9 @@ document.getElementById("chatMode").addEventListener("change", event => {
   }
 });
 document.getElementById("chatSearchCategory").addEventListener("change", event => {
-  activeChatThread().category = event.target.value;
-  loadChatSearchStatus();
+  const thread = activeChatThread();
+  thread.category = event.target.value;
+  if (thread.session?.kind === "search" || thread.mode === "search") loadChatSearchStatus();
 });
 document.getElementById("chatMessages").addEventListener("click", event => {
   const thread = activeChatThread();
