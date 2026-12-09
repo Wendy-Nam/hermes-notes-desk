@@ -359,8 +359,21 @@
   /* ponytail: same width as the note card; only very short screens shrink it, keeping 16:9 (no letterbox) */
   .video-frame { display: none; width: min(100%, calc(32vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 8px auto 0; }
   /* ponytail: wide screens float the player bottom-right so the note keeps full height */
+  .video-float-bar { display: none; }
+  /* ponytail: wide screens float a mini player; drag the bar, it snaps to the nearest corner (saved). */
   @media (min-width: 1100px) {
-    .video-frame { position: fixed; right: 24px; bottom: 24px; z-index: 30; width: 420px; margin: 0; }
+    .video-frame { position: fixed; z-index: 30; width: 420px; margin: 0; aspect-ratio: auto; display: none; flex-direction: column;
+      border-radius: 12px; overflow: hidden; background: #111; box-shadow: 0 12px 36px rgba(0,0,0,.28); }
+    #videoBar.open .video-frame { display: flex; }
+    .video-frame[data-corner$="r"] { right: 24px; } .video-frame[data-corner$="l"] { left: 24px; }
+    .video-frame[data-corner^="b"] { bottom: 24px; } .video-frame[data-corner^="t"] { top: 84px; }
+    .video-frame.dragging { transition: none; user-select: none; }
+    .video-frame.dragging iframe { pointer-events: none; }
+    .video-frame iframe { height: auto; aspect-ratio: 16 / 9; border-radius: 0; box-shadow: none; }
+    .video-float-bar { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; color: #ddd; font-size: 12px; cursor: grab; touch-action: none; }
+    .video-float-bar .video-float-title { flex: 1; }
+    .video-float-bar .icon-btn { color: #ddd; }
+    .video-float-bar .icon-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
     .video-bar.open { position: static; background: none; padding: 0; }
   }
   .video-bar.open .video-frame { display: block; }
@@ -1637,6 +1650,10 @@
             <span class="form-note">타임스탬프를 누르면 이 화면에서 그 시점부터 재생합니다.</span>
           </div>
           <div class="video-frame" id="videoFrame">
+            <div class="video-float-bar" id="videoFloatBar" title="끌어서 옮기기">
+              <span aria-hidden="true">⋮⋮</span><span class="video-float-title">영상</span>
+              <button type="button" class="icon-btn" id="videoClose" aria-label="영상 닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            </div>
             <iframe id="videoPlayer" title="YouTube 영상" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
               allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
@@ -3667,6 +3684,37 @@ function seekVideo(sec, autoplay = true) {
     if (autoplay) youtubeCommand("playVideo");
   }
   return true;
+}
+
+{
+  const frame = document.getElementById("videoFrame");
+  frame.dataset.corner = localStorage.getItem("notesDesk.videoCorner") || "br";
+  document.getElementById("videoClose").addEventListener("click", () => setVideoOpen(false));
+  const handle = document.getElementById("videoFloatBar");
+  let start = null;
+  handle.addEventListener("pointerdown", event => {
+    if (event.target.closest("button")) return;
+    const box = frame.getBoundingClientRect();
+    start = {dx: event.clientX - box.left, dy: event.clientY - box.top};
+    handle.setPointerCapture(event.pointerId);
+    frame.classList.add("dragging");
+  });
+  handle.addEventListener("pointermove", event => {
+    if (!start) return;
+    Object.assign(frame.style, {left: `${event.clientX - start.dx}px`, top: `${event.clientY - start.dy}px`, right: "auto", bottom: "auto"});
+  });
+  const drop = () => {
+    if (!start) return;
+    const box = frame.getBoundingClientRect();
+    const corner = (box.top + box.height / 2 < innerHeight / 2 ? "t" : "b") + (box.left + box.width / 2 < innerWidth / 2 ? "l" : "r");
+    start = null;
+    frame.classList.remove("dragging");
+    frame.removeAttribute("style");
+    frame.dataset.corner = corner;
+    localStorage.setItem("notesDesk.videoCorner", corner);
+  };
+  handle.addEventListener("pointerup", drop);
+  handle.addEventListener("pointercancel", drop);
 }
 
 document.getElementById("videoToggle").addEventListener("click", () => {
