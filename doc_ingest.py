@@ -1030,7 +1030,29 @@ def _read_github_archive(repo: str, archive: zipfile.ZipFile) -> tuple[str, str,
     return repo, full[:130000], {"source_type": "github", "files": len(files)}
 
 
+def _firecrawl_article(url: str, key: str) -> tuple[str, str] | None:
+    """Clean main-content markdown from Firecrawl, which renders JavaScript pages our plain fetch misses."""
+    request = Request(
+        "https://api.firecrawl.dev/v2/scrape",
+        data=json.dumps({"url": url, "formats": ["markdown"], "onlyMainContent": True}).encode(),
+        method="POST", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urlopen(request, timeout=90) as response:
+            data = json.loads(response.read(16 * 1024 * 1024)).get("data") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    markdown = str(data.get("markdown") or "").strip()
+    if len(markdown) < 200:
+        return None
+    title = str((data.get("metadata") or {}).get("title") or url).strip()
+    return title[:80], markdown[:120000]
+
+
 def extract_web_article(url: str) -> tuple[str, str, dict[str, Any]]:
+    key = ne.runtime_config().get("FIRECRAWL_API_KEY", "").strip()
+    scraped = _firecrawl_article(url, key) if key else None
+    if scraped:
+        return scraped[0], scraped[1], {"source_type": "web", "method": "firecrawl"}
     raw_html = _fetch_public(url, max_bytes=_PUBLIC_WEB_MAX).decode("utf-8", "ignore")
     m_t = re.search(r"<title[^>]*>(.*?)</title>", raw_html, re.I | re.S)
     title = _html.unescape(re.sub(r"\s+", " ", m_t.group(1)).strip()) if m_t else url

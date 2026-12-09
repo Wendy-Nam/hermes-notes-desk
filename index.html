@@ -375,24 +375,32 @@
   .nb-hint { color: var(--muted); font-size: 13px; }
   .nb-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; margin: 0 1px; border-radius: 999px; border: 0; background: var(--accent-tint); color: var(--accent); font: 700 11px/1 inherit; cursor: pointer; vertical-align: 1px; }
   .nb-cite:hover { background: var(--accent); color: #fff; }
-  .nb-discover { width: min(720px, calc(100vw - 32px)); max-width: none; max-height: min(780px, calc(100dvh - 32px)); padding: 0; background: var(--surface); }
+  .nb-discover { width: min(960px, calc(100vw - 32px)); max-width: none; height: min(860px, calc(100dvh - 32px)); max-height: none; padding: 0; background: var(--surface); }
   .nb-discover[open] { display: flex; flex-direction: column; }
   .nb-discover::backdrop { background: rgba(20, 22, 29, 0.35); }
-  .nb-discover header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 8px; }
+  .nb-discover header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px 10px; }
   .nb-discover header h2 { margin: 0; font-size: 18px; }
-  .nb-discover .lead { margin: 0; padding: 0 20px 12px; color: var(--muted); font-size: 13px; }
-  .nb-search { display: flex; gap: 8px; padding: 0 20px 14px; }
-  .nb-search input { flex: 1; height: 42px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 0 14px; font: inherit; }
-  .nb-results { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 0 20px; display: grid; gap: 10px; align-content: start; }
-  .nb-result { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; }
-  .nb-result.on { border-color: var(--accent); background: var(--accent-tint); }
-  .nb-result a { color: var(--ink-strong); font-weight: 650; text-decoration: none; }
+  .nb-search { display: flex; gap: 8px; padding: 0 24px 10px; }
+  .nb-search input, .nb-search select { height: 44px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 0 14px; font: inherit; background: var(--surface); }
+  .nb-search input { flex: 1; }
+  .nb-search .btn { height: 44px; padding: 0 18px; }
+  .nb-related { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 24px; }
+  .nb-related:not(:empty) { padding-bottom: 10px; }
+  .nb-related .chip { border: 1px solid var(--rule-strong); background: var(--surface); border-radius: 99px; padding: 5px 12px; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+  .nb-related .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .nb-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 24px; border-top: 1px solid var(--rule); font-size: 14px; }
+  .nb-bar label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .nb-results { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 0 24px; display: grid; align-content: start; }
+  .nb-result { display: grid; grid-template-columns: auto 18px 1fr auto; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--rule); }
+  .nb-result img { width: 18px; height: 18px; border-radius: 4px; }
+  .nb-result .nb-title { min-width: 0; display: flex; flex-direction: column; }
+  .nb-result a { color: var(--ink-strong); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nb-result a:hover { text-decoration: underline; }
   .nb-result .host { font-size: 12px; color: var(--soft); }
-  .nb-result p { grid-column: 1; margin: 0; font-size: 13px; color: var(--muted); }
-  .nb-result .state { grid-row: 1 / 4; grid-column: 2; align-self: center; }
-  .nb-discover textarea { margin: 0 20px; min-height: 70px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 10px 12px; font: inherit; resize: vertical; }
-  .nb-discover footer { display: flex; align-items: center; gap: 10px; padding: 14px 20px 18px; border-top: 1px solid var(--rule); margin-top: 12px; }
+  .nb-result input, .nb-bar input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .nb-more { padding: 14px 0; text-align: center; }
+  .nb-discover textarea { margin: 12px 24px 0; min-height: 48px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 10px 12px; font: inherit; resize: vertical; }
+  .nb-discover footer { display: flex; align-items: center; gap: 10px; padding: 14px 24px 18px; border-top: 1px solid var(--rule); margin-top: 12px; }
   .nb-discover footer .nb-hint { flex: 1; }
   .split-source {
     width: 0; overflow: hidden; visibility: hidden; border-right: 0 solid var(--rule);
@@ -1016,7 +1024,9 @@
   .meeting-app-sub { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.4; min-height: 1.4em; overflow-wrap: anywhere; }
   .meeting-app .connection-actions { margin: 4px 0 12px; }
   .meeting-app .connection-test-status:empty { display: none; }
-  .meeting-app-editor { padding: 10px 0 2px; border-top: 1px solid var(--rule); }
+  /* Reset the note-body details box; here an editor is a plain divider row. */
+  .meeting-app-editor { margin: 0; padding: 10px 0 2px; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; }
+  .meeting-app-editor[open] > summary { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
   .meeting-app-editor + .meeting-app-editor { margin-top: 2px; }
   /* Not connected yet: the only useful action is opening 연결 설정. */
   .meeting-app[data-connection-state="disconnected"]:not([data-meeting-provider="readray"]) .connection-actions { display: none; }
@@ -1155,6 +1165,7 @@
   .settings-task h4 { margin: 0 0 4px; font-size: 14px; }
   .settings-task p { margin: 0; }
   .settings-task .settings-status { margin-top: 6px; }
+  .settings-task:last-child { border-bottom: 0; }
   .settings-task-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
   .settings-task-head h4 { margin: 0; }
   .settings-task-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
@@ -1317,6 +1328,14 @@
     background: transparent; color: #fff; font: inherit; cursor: pointer; }
   .chat-edit-change del { background: #fde2e1; color: #8a1c17; text-decoration: line-through; }
   .chat-edit-change ins { background: #dff3e4; color: #14532d; text-decoration: none; }
+  /* Spinner for anything marked busy: setButtonBusy buttons, job toasts, inline statuses. */
+  [aria-busy="true"]::before {
+    content: ""; display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.45em; vertical-align: -0.12em;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: busy-spin 0.7s linear infinite;
+  }
+  @keyframes busy-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { [aria-busy="true"]::before { animation-duration: 2s; } }
   .toast {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
     background: var(--ink-strong); color: #fff; padding: 9px 18px; border-radius: 99px;
@@ -1949,11 +1968,13 @@
 <dialog class="modal nb-discover" id="nbDiscover" aria-labelledby="nbDiscoverTitle">
   <header><h2 id="nbDiscoverTitle">웹 리서치</h2>
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-  <p class="lead">조사할 주제를 쓰면 웹에서 자료를 찾아 한 줄로 요약해 보여 줍니다. 고른 자료를 노트로 가져와 하나의 통합 노트로 정리합니다.</p>
-  <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="예: 2026 B2B 세일즈 AI 에이전트 도입 사례" aria-label="조사할 주제" />
+  <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="무엇을 조사할까요?" aria-label="조사할 주제" />
+    <select id="nbScope" aria-label="찾을 곳"><option value="">웹</option><option value="site:youtube.com">YouTube</option><option value="filetype:pdf">PDF</option></select>
     <button type="submit" class="btn btn-primary btn-sm">찾기</button></form>
+  <div class="nb-related" id="nbRelated"></div>
+  <div class="nb-bar" id="nbBar" hidden><label><input type="checkbox" id="nbAll" /> 전체 선택</label><span class="nb-hint" id="nbCount"></span></div>
   <ul class="nb-results" id="nbResults"></ul>
-  <textarea id="nbLinks" placeholder="직접 넣을 링크가 있으면 한 줄에 하나씩 붙여 넣으세요 (YouTube·Instagram·X·블로그·PDF 링크 등)" aria-label="직접 넣을 링크"></textarea>
+  <textarea id="nbLinks" placeholder="링크 직접 붙여 넣기 (한 줄에 하나)" aria-label="직접 넣을 링크"></textarea>
   <footer><span class="nb-hint" id="nbDiscoverStatus" role="status" aria-live="polite"></span>
     <button type="button" class="btn btn-primary btn-sm" id="nbImportBtn">선택한 자료 가져오기</button></footer>
 </dialog>
@@ -2107,9 +2128,10 @@ function loadMermaid() {
   return mermaidLoading;
 }
 
-function toast(msg, ms = 3200, action = null) {
+function toast(msg, ms = 3200, action = null, busy = false) {
   const el = document.getElementById("toast");
   el.textContent = msg;
+  if (busy) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy");
   if (action) {
     const button = document.createElement("button");
     button.type = "button";
@@ -2141,12 +2163,19 @@ async function reqJson(url, opts = {}) {
 }
 
 // maxWaitMs should cover the server-side timeout of the job, so the page waits until it ends.
+// ponytail: typical durations measured by hand; jobs without one still show elapsed seconds.
+const JOB_ETA = {"웹 리서치": "보통 20~40초"};
+
 async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null, maxWaitMs = 6 * 60 * 1000) {
-  toast(`${label} 진행 중...`, 60000);
   const started = Date.now();
+  const eta = JOB_ETA[label] ? ` · ${JOB_ETA[label]}` : "";
+  const showProgress = () => toast(`${label} 진행 중… ${Math.round((Date.now() - started) / 1000)}초${eta}`, 60000, null, true);
+  showProgress();
+  try {
   for (let i = 0; Date.now() - started < maxWaitMs; i++) {
     const delay = i < 10 ? 500 : i < 30 ? 900 : i < 230 ? 1500 : 3000;
     await new Promise(r => setTimeout(r, delay));
+    showProgress();
     const data = await readJob(`/api/jobs/${jobId}`);
     const j = data.job;
     onProgress?.(j);
@@ -2160,6 +2189,10 @@ async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onP
   }
   // ponytail: the server job keeps running; SSE progress would replace this message.
   throw Object.assign(new Error(`${label}이(가) 아직 서버에서 진행 중입니다. 끝나면 목록에 나타나니 다시 요청하지 마세요.`), { stillRunning: true });
+  } finally {
+    const el = document.getElementById("toast");
+    if (el.hasAttribute("aria-busy")) { el.removeAttribute("aria-busy"); el.style.display = "none"; }
+  }
 }
 
 function toggleToolsMenu(e) {
@@ -7270,8 +7303,9 @@ const connectionGroups = [
     ["NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID", "Docs 연결 계정 ID"],
     ["NOTES_DESK_COMPOSIO_USER_ID", "Composio 사용자 ID"],
   ]},
-  {key: "youtube", title: "Apify", hint: "Instagram·TikTok·X·Threads·Facebook 게시물 링크를 가져오고, 서버에서 YouTube 자막을 직접 받지 못할 때 자막을 가져옵니다. 게시물 1건당 약 $0.01 안팎이 Apify 계정에 청구됩니다. 영상이 있으면 Gemini가 영상을 분석합니다.", fields: [
+  {key: "youtube", title: "크롤링", hint: "Apify: SNS 게시물·웹 리서치·YouTube 자막 (건당 약 $0.01). Firecrawl: 일반 웹페이지 본문.", fields: [
     ["APIFY_API_TOKEN", "Apify API 토큰", "secret"],
+    ["FIRECRAWL_API_KEY", "Firecrawl API 키", "secret"],
   ]},
   {key: "transcription", title: "음성 전사", fields: [
     ["GROQ_API_KEY", "Groq API 키", "secret"],
@@ -7634,7 +7668,7 @@ const aiConnectionTabs = [
   ["model", "일반 모델"],
   ["hermes", "Hermes"],
   ["jev", "JEV"],
-  ["youtube", "Apify"],
+  ["youtube", "크롤링"],
   ["advanced", "고급"],
 ];
 
@@ -8696,7 +8730,7 @@ function renderGeneralSettings(card, prefs) {
       <div class="settings-card-head"><h4 id="genDefaultsHeading">자동 생성 기본값</h4></div>
       <div class="settings-defaults-box">
         <label class="settings-switch-row">
-          <span>새 녹음에 분류별 노트 자동 생성</span>
+          <span>추천 노트 자동 생성</span>
           <input type="checkbox" role="switch" class="settings-switch" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
         </label>
         <div class="template-defaults-grid">
@@ -9236,7 +9270,7 @@ async function uploadVideo(file) {
 // 통합 노트: several notes (picked in the sidebar, uploaded together, or found by
 // 웹 리서치) become one note in 자료, citing each source as [S1], [S2]…
 // ---------------------------------------------------------------------------
-var research = {results: [], importing: false};
+var research = {results: [], related: [], query: "", page: 0, importing: false};
 const postJson = (url, body) => reqJson(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
 
 async function createRollup(ids, title) {
@@ -9280,7 +9314,7 @@ function linkRollupCitations(body) {
 
 function openDiscover() {
   if (!research.importing) {
-    research.results = [];
+    Object.assign(research, {results: [], related: [], query: "", page: 0});
     document.getElementById("nbDiscoverStatus").textContent = "";
     document.getElementById("nbQuery").value = "";
     renderDiscoverResults();
@@ -9294,20 +9328,37 @@ function renderDiscoverResults() {
   list.innerHTML = research.results.map((item, i) => {
     let host = "";
     try { host = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
-    const stateLabel = {loading: "가져오는 중…", done: "✓ 가져옴", error: "실패"}[item.state];
+    const stateLabel = {loading: "가져오는 중…", done: "가져옴", error: "실패"}[item.state];
     return `<li class="nb-result${item.on ? " on" : ""}">
-      <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
-      <span class="host">${escapeHtml(host)}</span>
-      <p>${escapeHtml(item.summary || "")}</p>
-      <span class="state">${stateLabel ? `<span class="nb-hint">${stateLabel}</span>`
-        : `<button type="button" class="btn btn-sm${item.on ? " btn-primary" : ""}" data-pick="${i}">${item.on ? "✓ 선택됨" : "+ 선택"}</button>`}</span>
+      <input type="checkbox" data-pick="${i}" ${item.on ? "checked" : ""} ${item.state ? "disabled" : ""} aria-label="${escapeHtml(item.title)} 선택" />
+      <img src="https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(host)}" alt="" loading="lazy" />
+      <span class="nb-title"><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
+        <span class="host">${escapeHtml(host)}</span></span>
+      ${stateLabel ? `<span class="nb-hint">${stateLabel}</span>` : ""}
     </li>`;
-  }).join("");
-  for (const button of list.querySelectorAll("[data-pick]")) {
-    button.onclick = () => { const item = research.results[button.dataset.pick]; item.on = !item.on; renderDiscoverResults(); };
+  }).join("") + (research.query && !research.importing
+    ? `<li class="nb-more"><button type="button" class="btn btn-sm" id="nbMore">결과 더 보기</button></li>` : "");
+  for (const box of list.querySelectorAll("[data-pick]")) {
+    box.onchange = () => { research.results[box.dataset.pick].on = box.checked; renderDiscoverResults(); };
   }
+  document.getElementById("nbMore")?.addEventListener("click", () => runDiscoverSearch(research.query, research.page + 1));
+  document.getElementById("nbRelated").innerHTML = research.related.map(q =>
+    `<button type="button" class="chip" data-related="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join("");
+  for (const chip of document.querySelectorAll("[data-related]")) {
+    chip.onclick = () => { document.getElementById("nbQuery").value = chip.dataset.related; runDiscoverSearch(chip.dataset.related); };
+  }
+  const open = research.results.filter(item => !item.state);
+  document.getElementById("nbBar").hidden = !open.length;
+  const all = document.getElementById("nbAll");
+  all.checked = open.length > 0 && open.every(item => item.on);
+  document.getElementById("nbCount").textContent = `${open.filter(item => item.on).length} / ${open.length}개 선택`;
   updateDiscoverCount();
 }
+
+document.getElementById("nbAll").addEventListener("change", event => {
+  for (const item of research.results) if (!item.state) item.on = event.target.checked;
+  renderDiscoverResults();
+});
 
 function updateDiscoverCount() {
   if (research.importing) return;
@@ -9317,22 +9368,31 @@ function updateDiscoverCount() {
 }
 
 document.getElementById("nbLinks").addEventListener("input", updateDiscoverCount);
-document.getElementById("nbSearchForm").addEventListener("submit", async event => {
-  event.preventDefault();
-  const query = document.getElementById("nbQuery").value.trim();
+// New searches add to the list (selections kept, duplicates dropped), like NotebookLM's source discovery.
+async function runDiscoverSearch(query, page = 0) {
   const status = document.getElementById("nbDiscoverStatus");
-  if (!query || research.importing) return;
-  status.textContent = "웹에서 자료를 찾는 중… (20~40초)";
-  document.getElementById("nbResults").innerHTML = "";
+  if (!query || research.importing || status.hasAttribute("aria-busy")) return;
+  const scope = document.getElementById("nbScope").value;
+  status.textContent = page ? "결과를 더 찾는 중… (보통 20~40초)" : "웹에서 자료를 찾는 중… (보통 20~40초)";
+  status.setAttribute("aria-busy", "true");
   try {
-    const r = await postJson("/api/research/search", {query});
+    const r = await postJson("/api/research/search", {query: scope ? `${query} ${scope}` : query, page});
     const res = await pollJob(r.job_id, "웹 리서치");
-    research.results = (res?.results || []).map((item, i) => ({...item, on: i < 5}));
-    status.textContent = research.results.length ? "넣을 자료를 고르세요. 처음 5개를 미리 골라 두었습니다." : "찾은 자료가 없습니다. 다른 표현으로 찾아 보세요.";
+    const seen = new Set(research.results.map(item => item.url));
+    const fresh = (res?.results || []).filter(item => !seen.has(item.url)).map(item => ({...item, on: false}));
+    research.results = page ? [...research.results, ...fresh] : [...fresh, ...research.results];
+    Object.assign(research, {query, page, related: res?.related || research.related});
+    status.textContent = fresh.length ? `${fresh.length}개를 새로 찾았습니다. 넣을 자료를 체크하세요.` : "새로 찾은 자료가 없습니다. 다른 표현으로 찾아 보세요.";
   } catch (e) {
     status.textContent = `찾지 못했습니다. ${e.message}`;
   }
+  status.removeAttribute("aria-busy");
   renderDiscoverResults();
+}
+
+document.getElementById("nbSearchForm").addEventListener("submit", event => {
+  event.preventDefault();
+  runDiscoverSearch(document.getElementById("nbQuery").value.trim());
 });
 
 document.getElementById("nbImportBtn").addEventListener("click", async () => {
@@ -9350,6 +9410,7 @@ document.getElementById("nbImportBtn").addEventListener("click", async () => {
   const button = document.getElementById("nbImportBtn");
   button.disabled = true;
   queue.forEach(item => { item.state = "loading"; });
+  status.setAttribute("aria-busy", "true");
   renderDiscoverResults();
   const ids = [];
   let failed = 0;
@@ -9371,6 +9432,7 @@ document.getElementById("nbImportBtn").addEventListener("click", async () => {
     }
   };
   await Promise.all([worker(), worker(), worker()]);
+  status.removeAttribute("aria-busy");
   research.importing = false;
   button.disabled = false;
   updateDiscoverCount();

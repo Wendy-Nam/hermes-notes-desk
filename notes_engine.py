@@ -27,6 +27,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections import Counter
@@ -4294,12 +4295,16 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None, 
     return {"ok": True, "item_id": rollup_id, "md_path": str(md_path), "model": used_model}
 
 
-def web_search(query: str, limit: int = 8) -> list[dict[str, str]]:
-    """Google results through Apify (the same token as SNS links): title, url, one-line snippet."""
+def web_search(query: str, page: int = 0, limit: int = 10) -> dict[str, list]:
+    """Google results through Apify (the same token as SNS links): title, url, one-line snippet,
+    plus Google's related searches. page=1 is results 11-20, and so on."""
     token = runtime_config().get("APIFY_API_TOKEN", "").strip()
     if not token:
         raise ValueError("웹 검색을 쓰려면 설정 → AI 연결 → Apify에 토큰을 넣어 주세요.")
-    payload = {"queries": query[:200], "maxPagesPerQuery": 1, "resultsPerPage": 10,
+    # The actor takes a Google search URL in place of a query; start= gives the next page.
+    google = "https://www.google.com/search?" + urllib.parse.urlencode(
+        {"q": query[:200], "start": max(0, min(int(page), 9)) * 10, "hl": "ko", "gl": "kr"})
+    payload = {"queries": google, "maxPagesPerQuery": 1, "resultsPerPage": 10,
                "countryCode": "kr", "languageCode": "ko"}
     request = urllib.request.Request(
         "https://api.apify.com/v2/acts/apify~google-search-scraper/run-sync-get-dataset-items?timeout=120",
@@ -4311,13 +4316,20 @@ def web_search(query: str, limit: int = 8) -> list[dict[str, str]]:
     except (OSError, ValueError):
         raise ValueError("웹 검색 결과를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
     results: list[dict[str, str]] = []
-    for page in pages if isinstance(pages, list) else []:
-        for r in (page.get("organicResults") or []) if isinstance(page, dict) else []:
+    related: list[str] = []
+    for found in pages if isinstance(pages, list) else []:
+        if not isinstance(found, dict):
+            continue
+        for r in found.get("organicResults") or []:
             url = str(r.get("url") or "")
             if url.startswith(("https://", "http://")) and len(results) < limit:
                 results.append({"title": str(r.get("title") or url)[:160], "url": url,
                                 "summary": _one_line(str(r.get("description") or ""), 200)})
-    return results
+        for r in found.get("relatedQueries") or []:
+            title = str(r.get("title") or "").strip() if isinstance(r, dict) else ""
+            if title and title not in related and len(related) < 8:
+                related.append(title[:80])
+    return {"results": results, "related": related}
 
 
 # ---------------------------------------------------------------------------

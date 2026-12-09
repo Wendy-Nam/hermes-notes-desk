@@ -1402,7 +1402,11 @@ class NotesHandler(BaseHTTPRequestHandler):
             query = str(body.get("query") or "").strip()
             if not query:
                 return self.send_json(400, {"ok": False, "error": "검색어를 입력해 주세요."})
-            jid = start_job("web_search", lambda: {"results": _call_engine(ne.web_search, query)})
+            try:
+                page = int(body.get("page") or 0)
+            except (TypeError, ValueError):
+                page = 0
+            jid = start_job("web_search", lambda: _call_engine(ne.web_search, query, page))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/ingest/url":

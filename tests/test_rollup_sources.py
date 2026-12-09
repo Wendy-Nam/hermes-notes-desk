@@ -17,7 +17,7 @@ class RollupSourcesTests(unittest.TestCase):
         pages = [{"organicResults": [
             {"title": "T1", "url": "https://a.example/1", "description": "첫 문장. 둘째."},
             {"title": "bad", "url": "javascript:alert(1)"},
-        ]}]
+        ], "relatedQueries": [{"title": "관련 A"}, {"title": "관련 A"}, {"title": ""}]}]
 
         class Resp:
             def __enter__(self):
@@ -33,7 +33,27 @@ class RollupSourcesTests(unittest.TestCase):
         with patch.object(ne, "runtime_config", return_value={"APIFY_API_TOKEN": "t"}), \
              patch.object(ne.urllib.request, "urlopen", return_value=Resp()):
             results = ne.web_search("q")
-        self.assertEqual(results, [{"title": "T1", "url": "https://a.example/1", "summary": "첫 문장."}])
+        self.assertEqual(results, {"results": [{"title": "T1", "url": "https://a.example/1", "summary": "첫 문장."}],
+                                   "related": ["관련 A"]})
+
+    def test_web_article_prefers_firecrawl_markdown(self):
+        import json
+        import doc_ingest
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                return json.dumps({"data": {"markdown": "본문 " * 100, "metadata": {"title": "T"}}}).encode()
+
+        with patch.object(doc_ingest, "urlopen", return_value=Resp()), \
+             patch.object(doc_ingest.ne, "runtime_config", return_value={"FIRECRAWL_API_KEY": "k"}):
+            title, text, extra = doc_ingest.extract_web_article("https://x.example")
+        self.assertEqual((title, extra["method"]), ("T", "firecrawl"))
 
 
 if __name__ == "__main__":
