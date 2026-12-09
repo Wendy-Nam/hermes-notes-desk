@@ -1309,7 +1309,7 @@
   }
   .dropzone.drag { border-color: var(--accent); background: var(--accent-tint); }
 
-  .ingest-modal { width: min(720px, calc(100vw - 24px)); height: min(640px, calc(100dvh - 32px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: var(--surface); overflow: auto; }
+  .ingest-modal { width: min(720px, calc(100vw - 24px)); max-width: none; height: min(640px, calc(100dvh - 32px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: var(--surface); overflow: auto; }
   .ingest-modal::backdrop { background: rgba(20,22,29,.35); backdrop-filter: blur(4px); }
   .ingest-head, .ingest-footer { display: flex; align-items: center; }
   .ingest-head { justify-content: space-between; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
@@ -1440,6 +1440,8 @@
     .callout { padding: 12px 14px; }
     .diagram-frame { height: 300px; }
     .modal { padding: 18px 16px; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 14px; }
+    /* Both 자료 추가 windows keep one box on phones too. */
+    .modal.ingest-modal, .modal.nb-discover { padding: 0; width: calc(100vw - 16px); height: min(640px, calc(100dvh - 20px)); overflow: hidden; }
     .generation-dialog, .template-dialog, .ingest-modal { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 20px); border-radius: 16px; }
     .ingest-head { padding: 14px 16px; }
     .ingest-form { padding: 16px 16px 0; gap: 16px; }
