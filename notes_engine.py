@@ -4609,7 +4609,11 @@ def _snippet(text: str, query: str = "", title: str = "") -> str:
         score += 0.5 if re.search(r"[.!?。다요]$", line) else 0
         if score > best_score:
             best, best_score = line, score
-    return _one_line(best or text, 200)
+    if not best:
+        return _one_line(text, 200)
+    # The whole line, not just its first sentence: 'Patch release.' alone says nothing.
+    plain = re.sub(r"\s+", " ", re.sub(r"[#>*_`|\[\]]+", " ", best)).strip()
+    return plain if len(plain) <= 200 else plain[:200].rsplit(" ", 1)[0] + "…"
 
 
 def _tidy_related(query: str) -> str:
