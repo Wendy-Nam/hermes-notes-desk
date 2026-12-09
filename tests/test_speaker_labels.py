@@ -26,5 +26,11 @@ class SpeakerLabelTest(unittest.TestCase):
         self.assertIn("그룹과외", query)
 
 
+    def test_loose_note_times_get_brackets(self):
+        text = "* 공포 마케팅을 금지함 22:20 53:41.\n* 플레이북이 본질임 [50:07, 115:55].\n* 오후 3시 미팅"
+        self.assertEqual(engine._tidy_note_times(text),
+                         "* 공포 마케팅을 금지함 [22:20] [53:41].\n* 플레이북이 본질임 [50:07] [1:15:55].\n* 오후 3시 미팅")
+
+
 if __name__ == "__main__":
     unittest.main()

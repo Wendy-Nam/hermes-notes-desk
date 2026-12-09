@@ -3946,7 +3946,7 @@ def generate_view(
     elif template_key in ("detailed", "study_guide") and len(source_text) >= 14000 and len(content.strip()) < 4500:
         content = _complete_detailed_recording(content, source_text, prepared, model=model, tier=tier,
                                                **({"chat": chat} if generation_model != "default" else {}))
-    content = _apply_markdown_corrections(content, view_glossary.get("corrections") or {})
+    content = _tidy_note_times(_apply_markdown_corrections(content, view_glossary.get("corrections") or {}))
     content, artifact, visual_warning = _template_visual(item_id, view_key, content, visual)
     if not content.strip():
         raise ValueError("템플릿 응답이 비어 있습니다. 다시 생성해 주세요.")
@@ -4595,6 +4595,22 @@ _VISUAL_MARKER = re.compile(r"^\[\[VISUAL:\s*(diagram|image)\s*\|\s*([^\[\]]{1,2
 _VIEW_VISUAL_LINK = re.compile(r"(?m)^!\[[^\[\]\n]*\]\(\./(?:images|diagrams)/view_[a-zA-Z0-9_.-]+\)[ \t]*$")
 
 
+_NOTE_TIME = r"\d{1,3}:\d{2}(?::\d{2})?"
+
+
+def _tidy_note_times(text: str) -> str:
+    """Time anchors the model wrote loosely become one '[MM:SS]' each, so they link to the audio:
+    '[50:07, 115:55]' -> '[50:07] [1:15:55]', and '금지함 22:20 53:41.' -> '금지함 [22:20] [53:41].'"""
+    def one(stamp: str) -> str:
+        whole = re.fullmatch(r"(\d)(\d{2}):(\d{2})", stamp)  # '115:55' is '1:15:55' with a colon lost
+        return f"[{whole[1]}:{whole[2]}:{whole[3]}]" if whole else f"[{stamp}]"
+    text = re.sub(rf"\[({_NOTE_TIME}(?:\s*[,，/]\s*{_NOTE_TIME})+)\]",
+                  lambda m: " ".join(one(t) for t in re.split(r"\s*[,，/]\s*", m[1])), text)
+    text = re.sub(rf"\[(\d{{3}}:\d{{2}})\]", lambda m: one(m[1]), text)
+    return re.sub(rf"(?m)(?<=[가-힣A-Za-z)\]])[ \t]+((?:{_NOTE_TIME})(?:[ \t]+{_NOTE_TIME})*)(?=[.。]?[ \t]*$)",
+                  lambda m: " " + " ".join(one(t) for t in m[1].split()), text)
+
+
 def _template_visual(item_id: str, view_key: str, content: str, visual: str) -> tuple[str, dict | None, str]:
     lines = []
     selection = None
@@ -4610,10 +4626,12 @@ def _template_visual(item_id: str, view_key: str, content: str, visual: str) -> 
                 fence = ""
             lines.append(line)
             continue
-        if fence or not trimmed.upper().startswith("[[VISUAL:"):
+        # The model sometimes puts the marker inside a list item ("* [[VISUAL: …]]").
+        bare = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", trimmed)
+        if fence or not bare.upper().startswith("[[VISUAL:"):
             lines.append(line)
             continue
-        match = _VISUAL_MARKER.fullmatch(trimmed)
+        match = _VISUAL_MARKER.fullmatch(bare)
         if match and selection is None and visual in ("auto", match[1].lower()):
             selection = (len(lines), match[1].lower(), match[2].strip())
 
@@ -7111,7 +7129,7 @@ _SCOPE_FILLER = frozenset({
     "사례", "사례만", "사례들", "관련", "관련해서", "관련해서는", "이런", "것도",
 })
 # "더 찾아줘", "전체를", "쭉 찾아서": the user wants breadth, so the tutor reads more passages.
-_WIDE_ASK_RE = re.compile(r"더\s*찾|전체|전부|모두|쭉|다\s*찾|빠짐없이|모든")
+_WIDE_ASK_RE = re.compile(r"더\s*찾|전체|전부|모두|쭉|다\s*찾|빠짐없이|모든|상세히|자세히|길게")
 
 
 def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, dict[str, Any]]:
@@ -7170,6 +7188,23 @@ def _scope_note(scope: dict[str, Any]) -> str:
     return " / ".join(parts)
 
 
+def _whole_note_hits(hits: list[dict], limit: int = 8, chars: int = 6000) -> list[dict]:
+    """For 'find everything' asks: each matched note's fullest written view, read whole.
+    Passages alone cover a few minutes of an hour-long session; the note covers all of it."""
+    out: list[dict] = []
+    for hit in hits:
+        if len(out) >= limit:
+            break
+        if any(o["item_id"] == hit["item_id"] for o in out):
+            continue
+        views = sorted((item_dir(hit["item_id"]) / "views").glob("*.md"), key=lambda f: f.stat().st_size, reverse=True)
+        text = views[0].read_text(encoding="utf-8", errors="replace").strip() if views else ""
+        if text:
+            out.append({**hit, "text": text[:chars], "section_hint": "노트 전체", "view_key": views[0].stem,
+                        "citation_snippet": _one_line(text, 200), "evidence_label": "", "timestamp": ""})
+    return out
+
+
 def rag_ask(
     question: str,
     *,
@@ -7185,9 +7220,23 @@ def rag_ask(
     if not q:
         raise ValueError("질문을 입력하세요.")
     search_query, scope = _rag_scope(q, history)
-    if _WIDE_ASK_RE.search(q):
+    wide = bool(_WIDE_ASK_RE.search(q))
+    if wide:
         top_k = max(top_k, 16)
     hits = rag_search(search_query, top_k=top_k, kind=kind, category=category, item_ids=item_ids, scope=scope)
+    if wide and hits:
+        notes = _whole_note_hits(hits)
+        # Then search inside each matched session too, so every session adds its own best passages.
+        seen = {(h["item_id"], h["text"][:80]) for h in hits}
+        extra = []
+        for note in notes:
+            try:
+                found = rag_search(search_query, top_k=2, item_ids=[note["item_id"]], scope=scope)
+            except Exception:
+                continue
+            extra += [h for h in found if (h["item_id"], h["text"][:80]) not in seen]
+            seen.update((h["item_id"], h["text"][:80]) for h in found)
+        hits = notes + hits + extra
     person_evidence = _person_evidence_query(search_query)
     if not hits and (hermes is None or person_evidence):
         return {
@@ -7206,7 +7255,7 @@ def rag_ask(
     ctx_blocks = []
     citations = []
     for idx, h in enumerate(hits, 1):
-        passage = h["text"][:1200]
+        passage = h["text"][:6000 if h.get("section_hint") == "노트 전체" else 1200]
         citation = _rag_passage_citation(h, idx, passage)
         citations.append(citation)
         ctx_blocks.append(
@@ -7232,6 +7281,9 @@ def rag_ask(
     selected = f"\n<selected_passage>\n{quote[:3000]}\n</selected_passage>" if quote.strip() else ""
     scope_line = f"\n검색 범위 조건: {note}" if (note := _scope_note(scope)) else ""
     user_msg = f"질문: {q}{scope_line}{selected}\n\n<retrieved_passages>\n" + "\n\n---\n\n".join(ctx_blocks) + "\n</retrieved_passages>"
+    if wide:
+        sys_msg += ("\n'노트 전체' 발췌는 한 세션 전체를 정리한 노트다. 세션마다 빠뜨리지 말고 날짜순으로 다루고, "
+                    "각 세션의 구체적 문제·제안·결과를 짧은 발췌보다 우선 근거로 쓴다. 분량 제한 없이 상세히 쓴다.")
     if history:
         sys_msg += "\n이전 대화는 질문의 맥락으로 사용하고, 번호를 붙이는 근거는 이번 질문에서 검색된 발췌만 사용한다."
     if hermes is None:
@@ -7239,7 +7291,7 @@ def rag_ask(
             [{"role": "system", "content": _tutor_persona_prompt(load_tutor_persona()) + sys_msg},
              *_tutor_history_messages(history), {"role": "user", "content": user_msg}],
             tier="detail",
-            max_tokens=3000,
+            max_tokens=6000 if wide else 3000,
             temperature=0.35,
         )
     else:
@@ -7250,6 +7302,8 @@ def rag_ask(
             "노트에 관한 질문에 자료가 없으면 그렇게 말한다. 관련 근거가 없는 경우에는 번호를 만들지 않는다."
             "감정은 당사자가 직접 표현한 내용과 정황상의 해석을 구분한다. 이름만 언급된 발언을 감정의 근거로 쓰지 않는다."
         )
+        if wide:
+            instructions += " '노트 전체' 구절은 세션 하나를 통째로 정리한 노트이니, 세션마다 빠뜨리지 말고 날짜순으로 상세히 다룬다."
         instructions += " 수업·코칭·실무 장면의 구체적 근거를 자기소개·면접 답변보다 우선하고, 매번 같은 답변 틀을 반복하지 않는다." + scope_line
         reference = "\n\n---\n\n".join(ctx_blocks) or "이번 질문과 관련된 노트 근거를 찾지 못했습니다."
         if quote.strip():
