@@ -1319,6 +1319,10 @@ class NotesHandler(BaseHTTPRequestHandler):
                 if not isinstance(body["recommend_recording_template"], bool):
                     return self.send_json(400, {"ok": False, "error": "추천 템플릿 설정 값을 확인하세요."})
                 kwargs["recommend_recording_template"] = body["recommend_recording_template"]
+            if "recording_detailed_note" in body:
+                if not isinstance(body["recording_detailed_note"], bool):
+                    return self.send_json(400, {"ok": False, "error": "상세 노트 설정 값을 확인하세요."})
+                kwargs["recording_detailed_note"] = body["recording_detailed_note"]
             for field in ("default_youtube_templates", "default_study_templates"):
                 if field in body:
                     if not isinstance(body[field], list):

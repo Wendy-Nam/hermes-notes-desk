@@ -104,7 +104,16 @@ CATEGORY_LABELS = {
     "memo": "기타",
     "study": "학습·자료",
 }
-RECORDING_CORE_TEMPLATES = ("detailed", "brief")
+# 상세 노트 is extra: made only when 설정 → 일반 → 상세 노트 자동 생성 is on.
+RECORDING_CORE_TEMPLATES = ("brief",)
+
+
+def _missing_recording_views(directory: Path, meta: dict[str, Any], force: bool = False) -> list[str]:
+    """Core views to (re)make. 상세 노트 only when its preference is on."""
+    has = lambda key: bool(key) and bool(_read_transcript(directory / "views" / f"{key}.md").strip())
+    wants_detail = get_workspace_preferences().get("recording_detailed_note") is True
+    long_note = ["detailed"] if wants_detail and (force or not has("detailed")) else []
+    return long_note + [key for key in RECORDING_CORE_TEMPLATES if force or not has(key)]
 
 
 def ensure_dirs() -> None:
@@ -207,6 +216,8 @@ def get_workspace_preferences() -> dict[str, Any]:
     )
     return {
         "recommend_recording_template": enabled,
+        # 상세 노트 is opt-in: a recording gets 스크립트 and 요약 (plus the recommended note when that is on).
+        "recording_detailed_note": saved.get("recording_detailed_note") is True,
         "default_youtube_templates": yt_defaults,
         "default_study_templates": study_defaults,
     }
@@ -215,16 +226,22 @@ def get_workspace_preferences() -> dict[str, Any]:
 def set_workspace_preferences(
     recommend_recording_template: bool | None = None,
     *,
+    recording_detailed_note: bool | None = None,
     default_youtube_templates: list[str] | None = None,
     default_study_templates: list[str] | None = None,
 ) -> dict[str, Any]:
-    if recommend_recording_template is None and default_youtube_templates is None and default_study_templates is None:
+    if (recommend_recording_template is None and recording_detailed_note is None
+            and default_youtube_templates is None and default_study_templates is None):
         raise ValueError("저장할 작업공간 설정을 선택해 주세요.")
     if recommend_recording_template is not None and not isinstance(recommend_recording_template, bool):
         raise ValueError("추천 템플릿 설정에는 켜기 또는 끄기를 선택해 주세요.")
     preferences = get_workspace_preferences()
     if recommend_recording_template is not None:
         preferences["recommend_recording_template"] = recommend_recording_template
+    if recording_detailed_note is not None:
+        if not isinstance(recording_detailed_note, bool):
+            raise ValueError("상세 노트 설정에는 켜기 또는 끄기를 선택해 주세요.")
+        preferences["recording_detailed_note"] = recording_detailed_note
     valid_keys = _available_template_keys()
     if default_youtube_templates is not None:
         preferences["default_youtube_templates"] = _normalize_template_list(
@@ -1766,7 +1783,7 @@ def item_available(item_id: str) -> bool:
 
 
 def protected_view(view_key: str) -> bool:
-    return view_key.casefold().split("__", 1)[0] in (*RECORDING_CORE_TEMPLATES, "raw", "refined", "legacy_summary")
+    return view_key.casefold().split("__", 1)[0] in (*RECORDING_CORE_TEMPLATES, "detailed", "raw", "refined", "legacy_summary")
 
 
 def _valid_view_key(view_key: str) -> bool:
@@ -3809,7 +3826,7 @@ def generate_view(
                 if _defer_embeddings:
                     _mark_rag_dirty(conn, item_id)
                 latest_meta = load_meta(item_id)
-                if _sync_primary and (view_key == "detailed" or (not restore_deleted and view_key in (latest_meta.get("category"), "study_guide"))):
+                if _sync_primary == "always" or (_sync_primary and (view_key == "detailed" or (not restore_deleted and view_key in (latest_meta.get("category"), "study_guide")))):
                     qa_p = d / "qa.json"
                     qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
                     _sync_obsidian_note(item_id, latest_meta, out_md, qas)
@@ -3978,14 +3995,20 @@ def process_recording(
     generated_views: list[str] = []
     if ts_raw.strip():
         view_jobs: list[tuple[str, dict[str, Any]]] = []
+        prefs = get_workspace_preferences()
+        recommended = (fresh_recording and prefs["recommend_recording_template"]
+                       and rec_tpl in load_templates()["transcript"] and not (d / "views" / f"{rec_tpl}.md").exists())
+        detailed = prefs.get("recording_detailed_note") is True and not (upload and _read_transcript(d / "views" / "detailed.md").strip())
+        if detailed:
+            view_jobs.append(("detailed", {"model": force_model, "visual": "auto"}))
         for key in RECORDING_CORE_TEMPLATES:
             if upload and _read_transcript(d / "views" / f"{key}.md").strip():
                 continue
-            view_jobs.append((key, {"model": force_model, "visual": "none" if key == "brief" else "auto"}))
-        auto_recommended = fresh_recording and get_workspace_preferences()["recommend_recording_template"]
-        if (auto_recommended and rec_tpl in load_templates()["transcript"]
-                and not (d / "views" / f"{rec_tpl}.md").exists()):
-            view_jobs.append((rec_tpl, {"model": force_model, "_sync_primary": False}))
+            # With no longer note, 요약 becomes the vault note.
+            view_jobs.append((key, {"model": force_model, "visual": "none",
+                                    **({} if detailed or recommended else {"_sync_primary": "always"})}))
+        if recommended:
+            view_jobs.append((rec_tpl, {"model": force_model, "_sync_primary": False if detailed else "always"}))
 
         if len(view_jobs) > 1 and len(ts_raw.strip()) >= 400:
             def _run_rec_view(job: tuple[str, dict[str, Any]]):
@@ -4032,10 +4055,7 @@ def process_recording(
         "short_summary": "\n".join(short_lines),
         **({
             "refinement_pending": bool(meta.get("refinement_pending")),
-            "pending_views": [
-                key for key in RECORDING_CORE_TEMPLATES
-                if not _read_transcript(d / "views" / f"{key}.md").strip()
-            ],
+            "pending_views": _missing_recording_views(d, load_meta(item_id)),
         } if upload else {}),
     }
 
@@ -4119,10 +4139,7 @@ def backfill_notes(limit: int = 10, min_chars: int = 1, force: bool = False) -> 
             continue
 
         needs_refinement = force or meta.get("refinement_pending") or not _read_transcript(directory / "refined.md").strip()
-        missing_views = [
-            key for key in RECORDING_CORE_TEMPLATES
-            if force or not _read_transcript(directory / "views" / f"{key}.md").strip()
-        ]
+        missing_views = _missing_recording_views(directory, meta, force)
         if not (recover_raw or needs_refinement or missing_views):
             skipped += 1
             continue

@@ -8742,6 +8742,10 @@ function renderGeneralSettings(card, prefs) {
           <span>추천 노트 자동 생성</span>
           <input type="checkbox" role="switch" class="settings-switch" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
         </label>
+        <label class="settings-switch-row">
+          <span>녹음 상세 노트 자동 생성</span>
+          <input type="checkbox" role="switch" class="settings-switch" id="recordingDetailedNote" ${prefs.recording_detailed_note ? "checked" : ""}>
+        </label>
         <div class="template-defaults-grid">
           <div>
             <strong style="font-size:var(--text-sm);">YouTube 기본 템플릿</strong>
@@ -8819,6 +8823,7 @@ function renderGeneralSettings(card, prefs) {
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           recommend_recording_template: card.querySelector("#recommendRecordingTemplate").checked,
+          recording_detailed_note: card.querySelector("#recordingDetailedNote").checked,
           default_youtube_templates: yt,
           default_study_templates: st,
         }),

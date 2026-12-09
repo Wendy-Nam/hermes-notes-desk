@@ -231,7 +231,17 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(self.companion.read_bytes(), companion_before)
         self.assertEqual(optional.read_text(encoding="utf-8"), "## OptionalTerm\n- [ ] Active action")
 
+    def test_detailed_note_is_off_by_default_and_brief_becomes_vault_note(self):
+        with (
+            patch.object(engine, "refine_transcript_text", return_value="**강사** Refined recording"),
+            patch.object(engine, "llm_chat", return_value=("## Short brief", "fixture")),
+        ):
+            result = engine.process_plaud_note(self.source, {"id": "123abc"}, self.raw)
+        self.assertEqual(result["views"], ["brief"])
+        self.assertIn("## Short brief", self.source.read_text(encoding="utf-8"))
+
     def test_new_and_repeat_processing_generate_core_only_and_keep_raw(self):
+        engine.set_workspace_preferences(recording_detailed_note=True)
         directory = self.note_dir()
         with (
             patch.object(engine, "refine_transcript_text", return_value="**강사** Refined recording"),
@@ -251,6 +261,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
             self.assertEqual(directory.joinpath("raw.txt").read_bytes(), raw_bytes)
 
     def test_recommended_view_is_opt_in_on_fresh_ingest_only(self):
+        engine.set_workspace_preferences(True, recording_detailed_note=True)
         with (
             patch.dict("os.environ", {"NOTES_DESK_AUTO_RECOMMENDED": "1"}),
             patch.object(engine, "refine_transcript_text", return_value="**강사** Refined recording"),
@@ -291,6 +302,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
             engine.get_workspace_preferences(),
             {
                 "recommend_recording_template": False,
+                "recording_detailed_note": False,
                 "default_youtube_templates": ["video_summary"],
                 "default_study_templates": ["study_guide", "executive"],
             },
@@ -407,6 +419,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
             self.assertEqual((directory / path).read_bytes(), contents)
 
     def test_backfill_retries_failed_core_and_bounds_empty_or_embedding_only_notes(self):
+        engine.set_workspace_preferences(recording_detailed_note=True)
         original_md = self.source.read_bytes()
         with (
             patch.object(engine, "refine_transcript_text", side_effect=RuntimeError("temporary failure")),

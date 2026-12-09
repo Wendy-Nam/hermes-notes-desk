@@ -139,6 +139,7 @@ class AudioIngestTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools required")
     def test_upload_creates_searchable_recording_and_playable_audio_with_retry(self):
+        ne.set_workspace_preferences(recording_detailed_note=True)
         data = wav_fixture()
         segments = [{"start": 0.13, "end": 1.2, "text": "테스트전사 음성입니다."}]
         answers = [

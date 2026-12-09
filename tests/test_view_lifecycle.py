@@ -236,6 +236,7 @@ class ViewLifecycleTest(unittest.TestCase):
         self.assertFalse(engine.delete_view("missing", "lecture"))
 
     def test_sync_and_auto_generation_cannot_reintroduce_removed_view(self):
+        engine.set_workspace_preferences(recording_detailed_note=True)
         for key in ("detailed", "timeline"):
             (self.folder / "views" / (key + ".md")).unlink()
         self.assertTrue(engine.delete_view(self.id, "lecture"))
