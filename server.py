@@ -1041,15 +1041,6 @@ class NotesHandler(BaseHTTPRequestHandler):
         if tutor_route and not tutor_route[2]:
             return self.tutor_result(lambda: self.tutor_get(tutor_route[1]))
 
-        if path == "/api/notebooks":
-            return self.send_json(200, {"ok": True, "notebooks": ne.notebook_list()})
-        nb_get = re.fullmatch(r"/api/notebooks/(nb_[0-9a-f]{10})", path)
-        if nb_get:
-            try:
-                return self.send_json(200, {"ok": True, "notebook": ne.notebook_get(nb_get[1])})
-            except ValueError as e:
-                return self.send_json(404, {"ok": False, "error": str(e)})
-
         if path == "/api/items":
             query = (q.get("q") or [""])[0]
             kind = (q.get("kind") or [""])[0]
@@ -1406,29 +1397,6 @@ class NotesHandler(BaseHTTPRequestHandler):
             ids = body.get("item_ids") or None
             jid = start_job("rollup", lambda: _call_engine(ne.generate_series_rollup, title, ids))
             return self.send_json(202, {"ok": True, "job_id": jid})
-
-        if path == "/api/notebooks":
-            ids = [str(i) for i in (body.get("source_ids") or []) if isinstance(i, str)][:100]
-            return self.send_json(200, {"ok": True, "notebook": ne.notebook_create(str(body.get("title") or ""), ids)})
-        nb_post = re.fullmatch(r"/api/notebooks/(nb_[0-9a-f]{10})(?:/(studio|delete))?", path)
-        if nb_post:
-            nb_id, action = nb_post[1], nb_post[2]
-            selected = [str(i) for i in (body.get("source_ids") or []) if isinstance(i, str)][:100] or None
-            try:
-                if action == "studio":
-                    kind = str(body.get("kind") or "")
-                    jid = start_job("notebook_studio", lambda: _call_engine(ne.notebook_studio, nb_id, kind, selected))
-                    return self.send_json(202, {"ok": True, "job_id": jid})
-                if action == "delete":
-                    return self.send_json(200, ne.notebook_delete(nb_id))
-                str_list = lambda key: [str(i) for i in (body.get(key) or []) if isinstance(i, str)][:100]
-                return self.send_json(200, {"ok": True, "notebook": ne.notebook_update(
-                    nb_id, title=body.get("title") if isinstance(body.get("title"), str) else None,
-                    emoji=body.get("emoji") if isinstance(body.get("emoji"), str) else None,
-                    add_ids=str_list("add_ids"), remove_ids=str_list("remove_ids"),
-                    remove_output=str(body.get("remove_output") or "") or None)})
-            except ValueError as e:
-                return self.send_json(400, {"ok": False, "error": str(e)})
 
         if path == "/api/research/search":
             query = str(body.get("query") or "").strip()

@@ -96,7 +96,7 @@
   .brand-link { border: 0; padding: 0; background: transparent; cursor: pointer; }
   .library-tools { display: flex; align-items: center; gap: 4px; }
   .sidebar-nav {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px;
     margin: 0 12px; padding: 3px; border-radius: 9px; background: rgba(20, 22, 29, 0.07);
   }
   .sidebar-nav button {
@@ -372,43 +372,9 @@
 
   /* Workspace Body: Split Pane + Editorial Paper + Floating TOC */
   .workspace-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
-  /* Notebook (NotebookLM-style): sidebar list = sources, center = grounded chat, right = studio */
-  .nb-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--canvas); }
-  .nb-pane[hidden], .reader-wrap[hidden] { display: none; }
-  .nb-head { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-bottom: 1px solid var(--rule); background: var(--glass); }
-  .nb-title { flex: 1; min-width: 0; border: 0; background: transparent; font: 700 var(--text-heading)/1.3 inherit; color: var(--ink-strong); padding: 4px 6px; border-radius: 8px; }
-  .nb-title:hover, .nb-title:focus { background: var(--surface); outline: 1px solid var(--rule-strong); }
-  .nb-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
-  .nb-sources { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 22px; border-bottom: 1px solid var(--rule); align-items: center; }
-  .nb-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 4px 4px 10px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--surface); font-size: 13px; color: var(--ink); cursor: pointer; }
-  .nb-chip b { color: var(--accent); font-weight: 700; }
-  .nb-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .nb-chip .x { border: 0; background: none; color: var(--soft); cursor: pointer; padding: 0 6px; font-size: 15px; line-height: 1; }
-  .nb-chip .x:hover { color: var(--ink-strong); }
   .nb-hint { color: var(--muted); font-size: 13px; }
-  .nb-empty { margin: auto; max-width: 460px; text-align: center; color: var(--muted); }
-  .nb-empty h3 { color: var(--ink-strong); margin: 0 0 8px; }
   .nb-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; margin: 0 1px; border-radius: 999px; border: 0; background: var(--accent-tint); color: var(--accent); font: 700 11px/1 inherit; cursor: pointer; vertical-align: 1px; }
   .nb-cite:hover { background: var(--accent); color: #fff; }
-  .nb-studio { overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
-  .nb-studio h3 { margin: 0; font-size: 15px; color: var(--ink-strong); }
-  .nb-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .nb-tool { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 12px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); font: inherit; cursor: pointer; }
-  .nb-tool:hover:not(:disabled) { border-color: var(--accent); }
-  .nb-tool:disabled { opacity: .55; cursor: progress; }
-  .nb-tool strong { font-size: 14px; color: var(--ink-strong); }
-  .nb-tool small { font-size: 12px; color: var(--muted); }
-  .nb-outputs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .nb-outputs button.open { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); font: inherit; cursor: pointer; }
-  .nb-outputs small { color: var(--soft); white-space: nowrap; }
-  .nb-home { flex: 1; overflow-y: auto; padding: 32px; }
-  .nb-home h2 { margin: 0 0 18px; color: var(--ink-strong); }
-  .nb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
-  .nb-card { display: flex; flex-direction: column; gap: 10px; min-height: 150px; padding: 18px; border: 1px solid var(--rule); border-radius: 16px; background: var(--surface); text-align: left; font: inherit; cursor: pointer; }
-  .nb-card:hover { border-color: var(--accent); box-shadow: 0 8px 24px rgba(20,24,38,.06); }
-  .nb-card strong { font-size: 16px; color: var(--ink-strong); }
-  .nb-card small { margin-top: auto; color: var(--muted); }
-  .nb-card.new { align-items: center; justify-content: center; border-style: dashed; color: var(--accent); font-weight: 700; }
   .nb-discover { width: min(720px, calc(100vw - 32px)); max-width: none; max-height: min(780px, calc(100dvh - 32px)); padding: 0; background: var(--surface); }
   .nb-discover[open] { display: flex; flex-direction: column; }
   .nb-discover::backdrop { background: rgba(20, 22, 29, 0.35); }
@@ -428,22 +394,6 @@
   .nb-discover textarea { margin: 0 20px; min-height: 70px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 10px 12px; font: inherit; resize: vertical; }
   .nb-discover footer { display: flex; align-items: center; gap: 10px; padding: 14px 20px 18px; border-top: 1px solid var(--rule); margin-top: 12px; }
   .nb-discover footer .nb-hint { flex: 1; }
-  .item-card.in-notebook { box-shadow: inset 3px 0 0 var(--accent); }
-  .notebook-open .item-card input[type=checkbox] { opacity: 1; }
-  /* Keep chat readable on wide screens; the notebook has its own chat, so hide the tutor bubble. */
-  .nb-main { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rule); }
-  .nb-sources { padding-inline: max(22px, calc((100% - 840px) / 2)); }
-  .nb-doc { flex: 1; overflow-y: auto; padding: 24px max(22px, calc((100% - 840px) / 2)) 48px; }
-  .nb-paper { background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; padding: 28px 36px; box-shadow: 0 1px 2px rgba(20,24,38,.04), 0 12px 32px rgba(20,24,38,.035); }
-  .nb-paper-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--rule); }
-  .nb-paper-head h2 { flex: 1; margin: 0; font-size: 22px; color: var(--ink-strong); }
-  .nb-paper .reader-content { line-height: 1.76; }
-  .nb-guide-list { margin: 0 0 22px; padding-left: 20px; display: grid; gap: 14px; }
-  .nb-guide-list p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
-  .nb-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 650; color: var(--ink-strong); cursor: pointer; text-align: left; }
-  .nb-link:hover { color: var(--link); text-decoration: underline; }
-  .nb-outputs button.open.active { border-color: var(--accent); background: var(--accent-tint); }
-  @media (max-width: 1100px) { .nb-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; } .nb-studio { border-top: 1px solid var(--rule); max-height: 38vh; } .nb-main { border-right: 0; } .nb-paper { padding: 22px 20px; } }
   .split-source {
     width: 0; overflow: hidden; visibility: hidden; border-right: 0 solid var(--rule);
     background: #FAF9F6; transition: width 180ms var(--ease); display: flex; flex-direction: column;
@@ -1505,7 +1455,6 @@
     <nav class="sidebar-nav" aria-label="워크스페이스">
       <button type="button" data-nav="transcript" aria-current="page" onclick="switchNav('transcript')">전사</button>
       <button type="button" data-nav="study" onclick="switchNav('study')">자료</button>
-      <button type="button" data-nav="notebook" onclick="openNotebookHome()">통합</button>
     </nav>
 
     <button class="btn btn-sm recording-indicator" id="recordingIndicator" type="button" onclick="openIngestModal('audio')" hidden></button>
@@ -1526,7 +1475,7 @@
     <div class="multi-bar" id="multiBar">
       <span id="multiCount">0개 선택</span>
       <div style="display:flex;gap:6px;">
-        <button class="btn btn-primary btn-sm" onclick="createNotebookFromSelection()">통합으로 묶기</button>
+        <button class="btn btn-primary btn-sm" onclick="createRollupFromSelection()">통합 노트</button>
         <button class="btn btn-sm" onclick="clearMulti()" style="color:#fff;background:transparent;border-color:rgba(255,255,255,0.28);">취소</button>
       </div>
     </div>
@@ -1668,7 +1617,6 @@
           </aside>
         </div>
       </div>
-      <section class="nb-pane" id="notebookPane" hidden aria-label="통합"></section>
     </div>
   </main>
 
@@ -2401,8 +2349,7 @@ let listLoadMoreObserver = null;
 
 function renderItemCardHtml(it) {
   const active = it.id === state.currentId ? "active" : "";
-  const inNotebook = Boolean(notebook.data?.sources.some(src => src.id === it.id));
-  const checked = (notebook.data ? inNotebook : state.selectedMulti.has(it.id)) ? "checked" : "";
+  const checked = state.selectedMulti.has(it.id) ? "checked" : "";
   const snip = escapeHtml(it.view_snip || it.raw_snip).replace(/&lt;(\/?mark)&gt;/g, "<$1>");
   const dt = (it.recorded_at || "").slice(5, 16);
   const categoryLabel = it.kind === "study" ? MATERIAL_TYPES[it.source_category] || "자료" : CAT_NAMES[it.category] || it.category;
@@ -2414,7 +2361,7 @@ function renderItemCardHtml(it) {
     it.duration ? escapeHtml(it.duration) : "",
   ].filter(Boolean).join(" · ");
   return `
-      <div class="item-card ${active}${inNotebook ? " in-notebook" : ""}" data-note-id="${escapeHtml(it.id)}">
+      <div class="item-card ${active}" data-note-id="${escapeHtml(it.id)}">
         <div class="item-card-top">
           <input type="checkbox" aria-label="${escapeHtml(it.title)} 선택" ${checked}/>
           <button type="button" class="item-card-title" title="${escapeHtml(it.title)}">${escapeHtml(listTitle(it))}</button>
@@ -2636,7 +2583,6 @@ async function reconcileDeletedNote(id) {
 }
 
 function toggleMulti(id, on) {
-  if (notebook.data) return notebookToggleSource(id, on);
   if (on) state.selectedMulti.add(id); else state.selectedMulti.delete(id);
   const bar = document.getElementById("multiBar");
   bar.classList.toggle("show", state.selectedMulti.size >= 1);
@@ -3513,6 +3459,7 @@ async function renderReaderContent() {
 
   card.innerHTML = html;
   const body = card.querySelector(".doc-content");
+  linkRollupCitations(body);
   renderPassageVisuals(body, d.passage_visuals || []);
   enhanceInlineVisuals(body, state.activeView);
   for (const box of card.querySelectorAll(".diagram-frame-box[data-diagram]")) {
@@ -6207,7 +6154,6 @@ document.addEventListener("keydown", event => {
 
 // Shared helper to enter non-item full-paper modes cleanly (zero broken IDs)
 function prepareWorkspaceMode(modeTitle) {
-  closeNotebook();
   closeViewTabMenu();
   closeNoteSelection();
   document.getElementById("tocRail").classList.add("empty");
@@ -9083,7 +9029,7 @@ document.getElementById("fileInput").addEventListener("change", e => {
   ingestFiles = [...e.target.files];
   ingestFile = ingestFiles[0] || null;
   updateIngestControls();
-  if (ingestFiles.length > 1) document.getElementById("ingestFileName").textContent = `파일 ${ingestFiles.length}개 · 올린 뒤 통합 하나로 묶습니다`;
+  if (ingestFiles.length > 1) document.getElementById("ingestFileName").textContent = `파일 ${ingestFiles.length}개 · 올린 뒤 통합 노트 하나로 묶습니다`;
 });
 document.getElementById("ingestForm").addEventListener("submit", e => {
   e.preventDefault();
@@ -9287,262 +9233,68 @@ async function uploadVideo(file) {
 }
 
 // ---------------------------------------------------------------------------
-// Notebook (NotebookLM-style). The sidebar list is the source picker: while a
-// notebook is open, ticking a note adds it and unticking removes it.
+// 통합 노트: several notes (picked in the sidebar, uploaded together, or found by
+// 웹 리서치) become one note in 자료, citing each source as [S1], [S2]…
 // ---------------------------------------------------------------------------
-// var, not const: prepareWorkspaceMode and the list renderer can run before this line.
-var notebook = {data: null, lastId: "", busy: new Set(), results: [], importing: false, outputId: ""};
-const NB_TOOLS = [
-  ["briefing", "통합 노트", "자료 전체를 한 문서로"],
-  ["study_guide", "학습 가이드", "개념·용어·퀴즈"],
-  ["faq", "자주 묻는 질문", "질문과 답 10~15개"],
-  ["timeline", "타임라인", "날짜순 사건 표"],
-  ["mindmap", "마인드맵", "개념 지도"],
-];
-const nbJson = (url, body) => reqJson(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+var research = {results: [], importing: false};
+const postJson = (url, body) => reqJson(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
 
-function closeNotebook() {
-  const pane = document.getElementById("notebookPane");
-  if (pane.hidden && !notebook.data) return;
-  pane.hidden = true;
-  document.getElementById("readerWrap").hidden = false;
-  document.getElementById("appRoot").classList.remove("notebook-open");
-  document.querySelector('.sidebar-nav [data-nav="notebook"]').removeAttribute("aria-current");
-  document.querySelector(`.sidebar-nav [data-nav="${state.nav}"]`)?.setAttribute("aria-current", "page");
-  const hadNotebook = Boolean(notebook.data);
-  notebook.data = null;
-  if (hadNotebook) renderItemList();
+async function createRollup(ids, title) {
+  const r = await postJson("/api/series/rollup", {title, item_ids: ids});
+  const res = await pollJob(r.job_id, "통합 노트 만들기", reqJson, null, null, 11 * 60 * 1000);
+  if (res?.item_id) await switchNav("study", res.item_id);
 }
 
-function showNotebookPane() {
-  if (!confirmLeaveInlineEdit()) return false;
-  prepareWorkspaceMode("");
-  state.currentId = null;
-  state.detail = null;
-  updateChatScope();
-  document.getElementById("readerWrap").hidden = true;
-  const pane = document.getElementById("notebookPane");
-  pane.hidden = false;
-  document.querySelectorAll(".sidebar-nav [data-nav]").forEach(tab => tab.toggleAttribute("aria-current", tab.dataset.nav === "notebook"));
-  document.querySelector('.sidebar-nav [data-nav="notebook"]').setAttribute("aria-current", "page");
-  closeMobileSidebar();
-  return pane;
-}
-
-async function openNotebookHome() {
-  const pane = showNotebookPane();
-  if (!pane) return;
-  notebook.lastId = "";
-  pane.innerHTML = '<div class="nb-home"><p class="nb-hint">통합 불러오는 중…</p></div>';
-  let list = [];
-  try { list = (await reqJson("/api/notebooks")).notebooks || []; } catch (e) { pane.innerHTML = `<div class="nb-home"><p>${escapeHtml(e.message)}</p></div>`; return; }
-  pane.innerHTML = `<div class="nb-home"><h2>통합</h2>
-    <p class="nb-hint" style="margin:-8px 0 20px">여러 자료를 하나로 모아 통합 노트·학습 가이드·FAQ·타임라인을 만듭니다. 자료는 왼쪽 목록에서 체크해 넣습니다.</p>
-    <div class="nb-grid"><button type="button" class="nb-card new" id="nbNew">+ 새 통합</button>
-    ${list.map(nb => `<button type="button" class="nb-card" data-nb="${nb.id}"><strong>${escapeHtml(nb.title)}</strong>
-      <small>자료 ${nb.source_count}개 · ${escapeHtml((nb.updated_at || "").slice(0, 10))}</small></button>`).join("")}</div></div>`;
-  pane.querySelector("#nbNew").onclick = async () => {
-    const ids = [...state.selectedMulti];
-    const {notebook: created} = await nbJson("/api/notebooks", {title: "", source_ids: ids});
-    state.selectedMulti.clear();
-    document.getElementById("multiBar").classList.remove("show");
-    openNotebook(created.id);
-  };
-  for (const card of pane.querySelectorAll("[data-nb]")) card.onclick = () => openNotebook(card.dataset.nb);
-}
-
-async function createNotebookFromSelection() {
+async function createRollupFromSelection() {
   const ids = [...state.selectedMulti];
   if (!ids.length) return;
-  const {notebook: created} = await nbJson("/api/notebooks", {title: "", source_ids: ids});
-  state.selectedMulti.clear();
-  document.getElementById("multiBar").classList.remove("show");
-  openNotebook(created.id);
+  const first = state.items.find(item => item.id === ids[0]);
+  const title = listTitle(first || {title: "통합 노트"}) + (ids.length > 1 ? ` 외 ${ids.length - 1}개` : "");
+  clearMulti();
+  try { await createRollup(ids, title); } catch (e) { toast(`통합 노트를 만들지 못했습니다. ${e.message}`, 6000); }
 }
 
-async function openNotebook(id) {
-  if (!id) return openNotebookHome();
-  const pane = showNotebookPane();
-  if (!pane) return;
-  try {
-    notebook.data = (await reqJson(`/api/notebooks/${id}`)).notebook;
-  } catch (e) {
-    notebook.lastId = "";
-    return openNotebookHome();
+// [S1] in a 통합 노트 opens that source note.
+function linkRollupCitations(body) {
+  const sources = state.detail?.meta?.source_type === "series_rollup" ? state.detail.meta.sources : null;
+  if (!body || !Array.isArray(sources) || !sources.length) return;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  for (let node; (node = walker.nextNode());) if (/\[S\d+\]/.test(node.nodeValue) && !node.parentElement.closest("pre, code")) hits.push(node);
+  for (const node of hits) {
+    const frag = document.createDocumentFragment();
+    node.nodeValue.split(/(\[S\d+\])/).forEach(part => {
+      const src = /^\[S(\d+)\]$/.test(part) && sources[Number(part.slice(2, -1)) - 1];
+      if (!src) return frag.append(part);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "nb-cite";
+      button.textContent = part.slice(2, -1);
+      button.title = src.title;
+      button.onclick = () => openItem(src.id);
+      frag.append(button);
+    });
+    node.replaceWith(frag);
   }
-  notebook.lastId = id;
-  document.getElementById("appRoot").classList.add("notebook-open");
-  renderNotebook();
-  renderItemList();
-}
-
-function nbMarkdown(md, citations) {
-  const html = DOMPurify.sanitize(marked.parse(md || ""));
-  return html.replace(/\[S(\d+)\]/g, (match, n) => {
-    const src = (citations || []).find(c => c.n === Number(n));
-    return src ? `<button type="button" class="nb-cite" data-source="${escapeHtml(src.id)}" title="${escapeHtml(src.title)}">${n}</button>` : match;
-  });
-}
-
-function bindCitations(root) {
-  for (const button of root.querySelectorAll(".nb-cite")) button.onclick = () => openItem(button.dataset.source);
-}
-
-function renderNotebook() {
-  const nb = notebook.data;
-  const pane = document.getElementById("notebookPane");
-  pane.innerHTML = `
-    <header class="nb-head">
-      <button type="button" class="btn btn-ghost btn-sm" id="nbHome" aria-label="통합 목록">←</button>
-      <input class="nb-title" id="nbTitle" value="${escapeHtml(nb.title)}" aria-label="통합 제목" maxlength="120" />
-      <button type="button" class="btn btn-primary btn-sm" id="nbDiscoverBtn">+ 웹 리서치</button>
-      <button type="button" class="btn btn-ghost btn-sm" id="nbDelete">삭제</button>
-    </header>
-    <div class="nb-body">
-      <section class="nb-main" aria-label="통합 노트">
-        <div class="nb-sources" id="nbSources"></div>
-        <div class="nb-doc" id="nbDoc"></div>
-      </section>
-      <aside class="nb-studio" aria-label="만들기">
-        <h3>만들기</h3>
-        <div class="nb-tools">${NB_TOOLS.map(([kind, label, hint]) => `<button type="button" class="nb-tool" data-kind="${kind}" ${notebook.busy.has(kind) ? "disabled" : ""}>
-          <strong>${notebook.busy.has(kind) ? "만드는 중…" : label}</strong><small>${hint}</small></button>`).join("")}</div>
-        <h3>만든 노트</h3>
-        <ul class="nb-outputs" id="nbOutputs"></ul>
-      </aside>
-    </div>`;
-  pane.querySelector("#nbHome").onclick = openNotebookHome;
-  pane.querySelector("#nbTitle").onchange = async event => {
-    notebook.data = (await nbJson(`/api/notebooks/${nb.id}`, {title: event.target.value})).notebook;
-  };
-  pane.querySelector("#nbDiscoverBtn").onclick = openDiscover;
-  pane.querySelector("#nbDelete").onclick = async () => {
-    if (!confirm(`'${nb.title}' 통합을 삭제할까요? 자료 노트는 그대로 남습니다.`)) return;
-    await nbJson(`/api/notebooks/${nb.id}/delete`);
-    openNotebookHome();
-  };
-  for (const tool of pane.querySelectorAll(".nb-tool")) tool.onclick = () => runStudio(tool.dataset.kind);
-  renderNotebookSources();
-  renderNotebookDoc();
-  renderNotebookOutputs();
-}
-
-function renderNotebookSources() {
-  const nb = notebook.data;
-  const box = document.getElementById("nbSources");
-  if (!box) return;
-  box.innerHTML = nb.sources.length
-    ? nb.sources.map((src, i) => `<span class="nb-chip" data-id="${escapeHtml(src.id)}" title="${escapeHtml(src.summary || src.title)}">
-        <b>${i + 1}</b><span>${escapeHtml(src.title)}</span><button type="button" class="x" aria-label="${escapeHtml(src.title)} 빼기">×</button></span>`).join("")
-    : '<span class="nb-hint">왼쪽 목록에서 노트를 체크하거나 <b>+ 웹 리서치</b>로 웹 자료를 가져오세요.</span>';
-  for (const chip of box.querySelectorAll(".nb-chip")) {
-    chip.onclick = event => {
-      if (event.target.closest(".x")) notebookToggleSource(chip.dataset.id, false);
-      else openItem(chip.dataset.id);
-    };
-  }
-}
-
-// Center: the chosen output, or a guide to the sources until something is made.
-function renderNotebookDoc() {
-  const nb = notebook.data;
-  const box = document.getElementById("nbDoc");
-  if (!box) return;
-  const out = nb.outputs.find(item => item.id === notebook.outputId) || nb.outputs[0];
-  if (out) {
-    notebook.outputId = out.id;
-    box.innerHTML = `<article class="nb-paper">
-      <div class="nb-paper-head"><h2>${escapeHtml(out.title)}</h2>
-        <span class="nb-hint">${escapeHtml((out.created_at || "").slice(0, 16).replace("T", " "))} · 자료 ${out.citations?.length || 0}개</span>
-        <button type="button" class="btn btn-sm" data-copy>복사</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-remove>삭제</button></div>
-      <div class="reader-content">${nbMarkdown(out.markdown, out.citations)}</div></article>`;
-    bindCitations(box);
-    renderMermaidBlocks(box).catch(() => {});
-    box.querySelector("[data-copy]").onclick = () => navigator.clipboard.writeText(out.markdown).then(() => toast("복사했습니다."));
-    box.querySelector("[data-remove]").onclick = async () => {
-      notebook.data = (await nbJson(`/api/notebooks/${nb.id}`, {remove_output: out.id})).notebook;
-      notebook.outputId = "";
-      renderNotebookDoc();
-      renderNotebookOutputs();
-    };
-    return;
-  }
-  box.innerHTML = nb.sources.length
-    ? `<article class="nb-paper"><div class="nb-paper-head"><h2>자료 ${nb.sources.length}개</h2></div>
-        <ol class="nb-guide-list">${nb.sources.map(src => `<li><button type="button" class="nb-link" data-source="${escapeHtml(src.id)}">${escapeHtml(src.title)}</button>
-          <p>${escapeHtml(src.summary || "")}</p></li>`).join("")}</ol>
-        <button type="button" class="btn btn-primary" id="nbMakeFirst"${notebook.busy.has("briefing") ? " disabled" : ""}>${notebook.busy.has("briefing") ? "통합 노트 만드는 중…" : "통합 노트 만들기"}</button></article>`
-    : '<div class="nb-empty"><h3>자료를 넣어 시작하세요</h3><p>왼쪽 목록에서 노트를 체크하면 이 통합의 자료가 됩니다. 웹에서 새 자료를 찾으려면 위의 <b>+ 웹 리서치</b>를 누르세요.</p></div>';
-  for (const link of box.querySelectorAll("[data-source]")) link.onclick = () => openItem(link.dataset.source);
-  box.querySelector("#nbMakeFirst")?.addEventListener("click", () => runStudio("briefing"));
-}
-
-function renderNotebookOutputs() {
-  const list = document.getElementById("nbOutputs");
-  if (!list) return;
-  const outputs = notebook.data.outputs || [];
-  list.innerHTML = outputs.length ? outputs.map(out => `<li><button type="button" class="open${out.id === notebook.outputId ? " active" : ""}" data-out="${out.id}">
-      <span>${escapeHtml(out.title)}</span><small>${escapeHtml((out.created_at || "").slice(5, 16).replace("T", " "))}</small></button></li>`).join("")
-    : '<li class="nb-hint">만든 노트가 여기에 쌓입니다.</li>';
-  for (const button of list.querySelectorAll("[data-out]")) button.onclick = () => {
-    notebook.outputId = button.dataset.out;
-    renderNotebookDoc();
-    renderNotebookOutputs();
-  };
-}
-
-async function notebookToggleSource(id, on) {
-  const nb = notebook.data;
-  if (!nb) return;
-  try {
-    notebook.data = (await nbJson(`/api/notebooks/${nb.id}`, on ? {add_ids: [id]} : {remove_ids: [id]})).notebook;
-  } catch (e) {
-    toast(`자료를 바꾸지 못했습니다. ${e.message}`, 5000);
-  }
-  renderItemList();
-  renderNotebookSources();
-  if (!notebook.data.outputs.length) renderNotebookDoc();
-}
-
-async function runStudio(kind) {
-  const nb = notebook.data;
-  if (!nb?.sources.length) return toast("먼저 자료를 넣어 주세요.");
-  notebook.busy.add(kind);
-  renderNotebook();
-  try {
-    const r = await nbJson(`/api/notebooks/${nb.id}/studio`, {kind});
-    const res = await pollJob(r.job_id, NB_TOOLS.find(tool => tool[0] === kind)[1] + " 만들기", reqJson, null, null, 11 * 60 * 1000);
-    if (notebook.data?.id === nb.id && res?.output) {
-      notebook.data.outputs.unshift(res.output);
-      notebook.outputId = res.output.id;
-      notebook.busy.delete(kind);
-      renderNotebook();
-      return;
-    }
-  } catch (e) {
-    toast(`만들지 못했습니다. ${e.message}`, 6000);
-  }
-  notebook.busy.delete(kind);
-  if (notebook.data?.id === nb.id) renderNotebook();
 }
 
 function openDiscover() {
-  const dialog = document.getElementById("nbDiscover");
-  if (!notebook.importing) {
+  if (!research.importing) {
+    research.results = [];
     document.getElementById("nbDiscoverStatus").textContent = "";
+    document.getElementById("nbQuery").value = "";
     renderDiscoverResults();
   }
-  dialog.showModal();
+  document.getElementById("nbDiscover").showModal();
   document.getElementById("nbQuery").focus();
 }
 
 function renderDiscoverResults() {
   const list = document.getElementById("nbResults");
-  list.innerHTML = notebook.results.map((item, i) => {
+  list.innerHTML = research.results.map((item, i) => {
     let host = "";
     try { host = new URL(item.url).hostname.replace(/^www\./, ""); } catch {}
-    const stateLabel = {loading: "가져오는 중…", done: "✓ 추가됨", error: "실패"}[item.state];
+    const stateLabel = {loading: "가져오는 중…", done: "✓ 가져옴", error: "실패"}[item.state];
     return `<li class="nb-result${item.on ? " on" : ""}">
       <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
       <span class="host">${escapeHtml(host)}</span>
@@ -9552,16 +9304,16 @@ function renderDiscoverResults() {
     </li>`;
   }).join("");
   for (const button of list.querySelectorAll("[data-pick]")) {
-    button.onclick = () => { const item = notebook.results[button.dataset.pick]; item.on = !item.on; renderDiscoverResults(); updateDiscoverCount(); };
+    button.onclick = () => { const item = research.results[button.dataset.pick]; item.on = !item.on; renderDiscoverResults(); };
   }
   updateDiscoverCount();
 }
 
 function updateDiscoverCount() {
-  if (notebook.importing) return;
+  if (research.importing) return;
   const links = document.getElementById("nbLinks").value.split(/\s+/).filter(line => /^https?:\/\//.test(line)).length;
-  const picked = notebook.results.filter(item => item.on && !item.state).length;
-  document.getElementById("nbImportBtn").textContent = picked + links ? `${picked + links}개 가져오기` : "선택한 자료 가져오기";
+  const picked = research.results.filter(item => item.on && !item.state).length;
+  document.getElementById("nbImportBtn").textContent = picked + links ? `${picked + links}개로 통합 노트 만들기` : "통합 노트 만들기";
 }
 
 document.getElementById("nbLinks").addEventListener("input", updateDiscoverCount);
@@ -9569,14 +9321,14 @@ document.getElementById("nbSearchForm").addEventListener("submit", async event =
   event.preventDefault();
   const query = document.getElementById("nbQuery").value.trim();
   const status = document.getElementById("nbDiscoverStatus");
-  if (!query || notebook.importing) return;
+  if (!query || research.importing) return;
   status.textContent = "웹에서 자료를 찾는 중… (20~40초)";
   document.getElementById("nbResults").innerHTML = "";
   try {
-    const r = await nbJson("/api/research/search", {query});
+    const r = await postJson("/api/research/search", {query});
     const res = await pollJob(r.job_id, "웹 리서치");
-    notebook.results = (res?.results || []).map((item, i) => ({...item, on: i < 5}));
-    status.textContent = notebook.results.length ? "넣을 자료를 고르세요. 처음 5개를 미리 골라 두었습니다." : "찾은 자료가 없습니다. 다른 표현으로 찾아 보세요.";
+    research.results = (res?.results || []).map((item, i) => ({...item, on: i < 5}));
+    status.textContent = research.results.length ? "넣을 자료를 고르세요. 처음 5개를 미리 골라 두었습니다." : "찾은 자료가 없습니다. 다른 표현으로 찾아 보세요.";
   } catch (e) {
     status.textContent = `찾지 못했습니다. ${e.message}`;
   }
@@ -9584,41 +9336,33 @@ document.getElementById("nbSearchForm").addEventListener("submit", async event =
 });
 
 document.getElementById("nbImportBtn").addEventListener("click", async () => {
-  if (notebook.importing) return;
-  let nbId = notebook.data?.id;
+  if (research.importing) return;
   const linkBox = document.getElementById("nbLinks");
   const typed = linkBox.value.split(/\s+/).filter(line => /^https?:\/\//.test(line))
     .map(url => ({url, title: url, summary: "", on: true}));
-  notebook.results = [...typed, ...notebook.results];
+  research.results = [...typed, ...research.results];
   linkBox.value = "";
-  const queue = notebook.results.filter(item => item.on && !item.state);
+  const queue = research.results.filter(item => item.on && !item.state);
   if (!queue.length) return;
-  if (!nbId) {
-    // Started from + 추가 → 웹 리서치: the research becomes a new 통합 named after the query.
-    const title = document.getElementById("nbQuery").value.trim() || "웹 리서치";
-    nbId = (await nbJson("/api/notebooks", {title})).notebook.id;
-    await openNotebook(nbId);
-  }
-  notebook.importing = true;
+  const title = document.getElementById("nbQuery").value.trim() || "웹 리서치";
+  research.importing = true;
   const status = document.getElementById("nbDiscoverStatus");
   const button = document.getElementById("nbImportBtn");
   button.disabled = true;
   queue.forEach(item => { item.state = "loading"; });
   renderDiscoverResults();
-  let done = 0;
+  const ids = [];
   let failed = 0;
   // ponytail: three imports at a time keeps Apify and the LLM quota calm; raise if it feels slow.
   const worker = async () => {
     for (let item; (item = queue.shift());) {
-      status.textContent = `가져오는 중… ${done + failed}/${done + failed + queue.length + 1} · 창을 닫아도 계속됩니다`;
+      status.textContent = `가져오는 중… ${ids.length + failed}/${ids.length + failed + queue.length + 1} · 창을 닫아도 계속됩니다`;
       try {
-        const r = await nbJson("/api/ingest/url", {url: item.url});
+        const r = await postJson("/api/ingest/url", {url: item.url});
         const res = await pollJob(r.job_id, "자료 가져오기", reqJson, null, null, 11 * 60 * 1000);
         if (!res?.item_id) throw new Error("no item");
-        const updated = (await nbJson(`/api/notebooks/${nbId}`, {add_ids: [res.item_id]})).notebook;
-        if (notebook.data?.id === nbId) { notebook.data = updated; renderNotebookSources(); if (!updated.outputs.length) renderNotebookDoc(); }
+        ids.push(res.item_id);
         item.state = "done";
-        done++;
       } catch {
         item.state = "error";
         failed++;
@@ -9627,16 +9371,13 @@ document.getElementById("nbImportBtn").addEventListener("click", async () => {
     }
   };
   await Promise.all([worker(), worker(), worker()]);
-  notebook.importing = false;
+  research.importing = false;
   button.disabled = false;
-  status.textContent = `${done}개를 넣었습니다.${failed ? ` ${failed}개는 가져오지 못했습니다.` : ""}`;
-  toast(status.textContent, 5000);
-  await loadItems({quiet: true});
   updateDiscoverCount();
-  if (done && notebook.data?.id === nbId) {
-    document.getElementById("nbDiscover").close();
-    runStudio("briefing");
-  }
+  if (!ids.length) { status.textContent = "가져온 자료가 없습니다."; return; }
+  status.textContent = `${ids.length}개를 가져왔습니다.${failed ? ` ${failed}개는 실패했습니다.` : ""} 통합 노트를 쓰는 중…`;
+  document.getElementById("nbDiscover").close();
+  try { await createRollup(ids, title); } catch (e) { toast(`통합 노트를 만들지 못했습니다. ${e.message}`, 6000); }
 });
 
 async function uploadFilesAsRollup(files) {
@@ -9660,11 +9401,7 @@ async function uploadFilesAsRollup(files) {
       toast(`${file.name} 가져오기 실패. ${e.message}`, 6000);
     }
   }
-  if (!ids.length) return;
-  const {notebook: created} = await reqJson("/api/notebooks", {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({title, source_ids: ids})});
-  await loadItems({quiet: true});
-  openNotebook(created.id);
+  if (ids.length) await createRollup(ids, title);
 }
 
 async function uploadFile(file) {
