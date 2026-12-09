@@ -243,7 +243,6 @@
     white-space: pre-wrap; font-size: var(--text-sm); line-height: 1.55; max-height: 300px; overflow: auto;
   }
   .note-delete-dialog { width: min(365px, calc(100vw - 24px)); color: var(--ink); background: var(--surface); }
-  .note-delete-dialog::backdrop { background: rgba(20, 22, 29, 0.35); }
   .note-delete-dialog h2 { margin: 0 0 10px; font-size: var(--text-heading); }
   .note-delete-dialog p { overflow-wrap: anywhere; }
   .note-delete-status:empty { display: none; }
@@ -396,7 +395,6 @@
   /* ponytail: same box as the 추가 window so switching tabs never resizes */
   .modal.nb-discover { width: min(720px, calc(100vw - 24px)); max-width: none; height: min(640px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden; background: var(--surface); }
   .nb-discover[open] { display: flex; flex-direction: column; }
-  .nb-discover::backdrop { background: rgba(20, 22, 29, 0.35); }
   .nb-discover header { display: flex; align-items: center; justify-content: space-between; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
   .nb-tabs { margin: 18px 22px 14px; }
   .nb-discover header h2 { margin: 0; color: var(--ink-strong); font-size: var(--text-heading); }
@@ -888,7 +886,6 @@
     max-height: none; padding: 0; overflow: hidden; background: var(--surface); color: var(--ink);
   }
   .settings-modal[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  .settings-modal::backdrop { background: rgba(20, 22, 29, 0.35); backdrop-filter: blur(4px); }
   .settings-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; border-bottom: 1px solid var(--rule); }
   .settings-head h2 { margin: 0; font-size: var(--text-heading); }
   .settings-layout { display: grid; grid-template-columns: 158px minmax(0, 1fr); min-height: 0; }
@@ -1179,7 +1176,6 @@
   .settings-status[role="alert"] { color: #a23b20; }
   .settings-pane .btn:disabled { opacity: 0.5; cursor: default; }
   .settings-confirm { width: min(400px, calc(100vw - 32px)); margin: auto; color: var(--ink); }
-  .settings-confirm::backdrop { background: rgba(20, 22, 29, 0.35); }
   .settings-confirm h2 { margin: 0 0 10px; font-size: var(--text-heading); }
   .settings-confirm p { margin: 0 0 16px; overflow-wrap: anywhere; }
   .settings-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -1201,7 +1197,6 @@
     width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px);
     padding: clamp(14px, 4vw, 24px); overflow-y: auto; color: var(--ink); background: var(--surface);
   }
-  .generation-dialog::backdrop { background: rgba(20, 22, 29, 0.35); }
   .generation-dialog [hidden] { display: none; }
   .generation-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .generation-head h2 { margin: 0; font-size: var(--text-heading); }
@@ -1310,7 +1305,8 @@
   .dropzone.drag { border-color: var(--accent); background: var(--accent-tint); }
 
   .ingest-modal { width: min(720px, calc(100vw - 24px)); max-width: none; height: min(640px, calc(100dvh - 32px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: var(--surface); overflow: auto; }
-  .ingest-modal::backdrop { background: rgba(20,22,29,.35); backdrop-filter: blur(4px); }
+  /* One backdrop for every dialog, so switching windows never drops the blur. */
+  dialog.modal::backdrop, .ingest-modal::backdrop { background: rgba(20,22,29,.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
   .ingest-head, .ingest-footer { display: flex; align-items: center; }
   .ingest-head { justify-content: space-between; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
   .ingest-head h2 { margin: 0; color: var(--ink-strong); font-size: var(--text-heading); }
