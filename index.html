@@ -5876,8 +5876,37 @@ function previewPage(badge) {
   const passage = detail && pagePassage(detail.raw_text, badge.dataset.page, line);
   if (!passage) return toast(`원문에서 p.${badge.dataset.page}를 찾지 못했습니다.`);
   citationTargets.set(badge, {item_id: state.currentId, title: `원문 p.${badge.dataset.page}`, section_hint: `p.${badge.dataset.page}`,
-    citation_snippet: passage, view_key: "raw"});
+    citation_snippet: passage, view_key: "raw", page: Number(badge.dataset.page)});
   previewCitation(badge);
+}
+
+// 본문 보기 for a page badge: open the original beside the note and highlight the passage on that page.
+function openPageSource(source) {
+  hideCitation();
+  const body = document.getElementById("workspaceBody");
+  if (document.getElementById("splitBtn").hidden) return openCitationSource(source);
+  if (!body.classList.contains("split")) toggleSplit();
+  const box = document.getElementById("splitContent");
+  if (!box.childElementCount) renderSplitSource();
+  box.querySelectorAll(".citation-target").forEach(el => el.classList.remove("citation-target"));
+  const plain = text => String(text || "").replace(/\s+/g, " ").trim();
+  const passage = plain(source.citation_snippet);
+  const images = box.querySelectorAll("img");
+  let target = null;
+  if (images.length) {
+    target = images[source.page - 1]?.parentElement || null;
+  } else {
+    // The page's section starts at its "## [p.N]" heading and runs to the next heading.
+    const heading = box.querySelector(`.page-badge[data-page="${source.page}"]`)?.closest("h1,h2,h3,h4,h5,h6,p");
+    const blocks = [];
+    for (let el = heading?.nextElementSibling; el && !/^H[1-6]$/.test(el.tagName); el = el.nextElementSibling) blocks.push(el);
+    const pieces = passage.split(/(?<=[.!?。])\s+/).map(piece => piece.slice(0, 40)).filter(piece => piece.length >= 8);
+    const leaves = blocks.flatMap(block => block.matches("ul,ol,table") ? [...block.querySelectorAll("li,tr")] : [block]);
+    target = leaves.find(block => pieces.some(piece => plain(block.innerText).includes(piece))) || heading;
+  }
+  if (!target) return toast(`원문에서 p.${source.page} 위치를 찾지 못했습니다.`);
+  target.classList.add("citation-target");
+  target.scrollIntoView({block: "center", behavior: "smooth"});
 }
 
 function wireCitationMarkers(container, sources) {
@@ -6029,7 +6058,8 @@ async function openCitationSource(source, listen = false) {
 citationPreview.querySelector(".citation-heading button").onclick = () => hideCitation(true);
 document.getElementById("citationOpenSource").onclick = event => {
   const source = citationTargets.get(citationTrigger);
-  if (source) openCitationSource(source, event.currentTarget.dataset.play === "true");
+  if (source?.page) openPageSource(source);
+  else if (source) openCitationSource(source, event.currentTarget.dataset.play === "true");
 };
 document.addEventListener("pointerdown", event => {
   if (!citationPreview.hidden && !citationPreview.contains(event.target) && event.target !== citationTrigger) hideCitation();
