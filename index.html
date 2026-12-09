@@ -3266,6 +3266,11 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
       ).join("");
     }).join("");
     html = html.replace(/(<\/button>)\s*[,/]\s*(<button type="button" class="ts-badge")/g, "$1 $2");
+    // [p.N] page anchors open the matching passage of the original document.
+    html = html.split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]+>)/gi).map((part, idx) =>
+      idx % 2 === 1 ? part : part.replace(/\[p\.\s?(\d{1,4})(?:\s*[-~–]\s*(\d{1,4}))?\]/g, (_, from, to) =>
+        `<button type="button" class="ts-badge page-badge" data-page="${from}">p.${to ? `${from}–${to}` : from}</button>`)
+    ).join("");
   }
   html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
   const options = { ADD_TAGS: ["details", "summary"], ADD_ATTR: ["open"] };
@@ -3391,6 +3396,8 @@ document.getElementById("readerCard").addEventListener("change", async event => 
 document.addEventListener("click", event => {
   const badge = event.target.closest("button.ts-badge[data-timestamp]");
   if (badge) return jumpToTimestamp(badge.dataset.timestamp);
+  const page = event.target.closest("button.page-badge[data-page]");
+  if (page) return previewPage(page);
   const link = event.target.closest("#readerCard a[href], #splitContent a[href]");
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   const sec = youtubeLinkSeconds(link);
@@ -5846,6 +5853,31 @@ async function previewCitation(trigger) {
       // Keep the body action if the recording could not be checked.
     }
   }
+}
+
+// The passage on page N of the original that shares the most words with the note line holding the badge.
+function pagePassage(raw, page, line) {
+  const pages = String(raw || "").split(/^##\s*\[p\.(\d+)\]\s*$/m);
+  const at = pages.findIndex((part, idx) => idx % 2 === 1 && part === String(page));
+  if (at < 0) return "";
+  const words = new Set((line.match(/[가-힣A-Za-z0-9]{2,}/g) || []).map(word => word.slice(0, 4)));
+  const sentences = pages[at + 1].split(/(?<=[.!?。])\s+|\n+/).map(text => text.trim()).filter(text => text.length > 8);
+  let best = 0, bestScore = -1;
+  sentences.forEach((text, idx) => {
+    const score = (text.match(/[가-힣A-Za-z0-9]{2,}/g) || []).filter(word => words.has(word.slice(0, 4))).length;
+    if (score > bestScore) { best = idx; bestScore = score; }
+  });
+  return sentences.slice(best, best + 2).join(" ").slice(0, 400);
+}
+
+function previewPage(badge) {
+  const detail = state.detail;
+  const line = (badge.closest("li,p,td,blockquote")?.innerText || "").replace(/p\.\d+(?:–\d+)?/g, " ");
+  const passage = detail && pagePassage(detail.raw_text, badge.dataset.page, line);
+  if (!passage) return toast(`원문에서 p.${badge.dataset.page}를 찾지 못했습니다.`);
+  citationTargets.set(badge, {item_id: state.currentId, title: `원문 p.${badge.dataset.page}`, section_hint: `p.${badge.dataset.page}`,
+    citation_snippet: passage, view_key: "raw"});
+  previewCitation(badge);
 }
 
 function wireCitationMarkers(container, sources) {
