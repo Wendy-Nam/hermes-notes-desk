@@ -379,7 +379,8 @@
   .nb-hint { color: var(--muted); font-size: 13px; }
   .nb-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; margin: 0 1px; border-radius: 999px; border: 0; background: var(--accent-tint); color: var(--accent); font: 700 11px/1 inherit; cursor: pointer; vertical-align: 1px; }
   .nb-cite:hover { background: var(--accent); color: #fff; }
-  .modal.nb-discover { width: min(960px, calc(100vw - 32px)); max-width: none; height: min(860px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden; background: var(--surface); }
+  /* ponytail: same box as the 추가 window so switching tabs never resizes */
+  .modal.nb-discover { width: min(510px, calc(100vw - 24px)); max-width: none; height: min(640px, calc(100dvh - 32px)); max-height: none; padding: 0; overflow: hidden; background: var(--surface); }
   .nb-discover[open] { display: flex; flex-direction: column; }
   .nb-discover::backdrop { background: rgba(20, 22, 29, 0.35); }
   .nb-discover header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px 10px; }
@@ -401,6 +402,7 @@
   .nb-result a { color: var(--ink-strong); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nb-result a:hover { text-decoration: underline; }
   .nb-result .host { font-size: 12px; color: var(--soft); }
+  .nb-result .nb-summary { font-size: 13px; color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .nb-result input, .nb-bar input { width: 18px; height: 18px; accent-color: var(--accent); }
   .nb-more { padding: 14px 0; text-align: center; }
   .nb-discover textarea { margin: 12px 24px 0; min-height: 48px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 10px 12px; font: inherit; resize: vertical; }
@@ -989,7 +991,8 @@
   .mcp-tools li + li { margin-top: 7px; }
   .mcp-tools li p { margin: 3px 0 0; color: var(--muted); white-space: pre-wrap; }
   .mcp-toggle[aria-checked="true"] { background: var(--accent-tint); color: var(--ink-strong); }
-  .meeting-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .meeting-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+  .meeting-app > details.meeting-app-editor:first-of-type { margin-top: auto; }
   .meeting-app {
     display: flex; flex-direction: column;
     min-width: 0; padding: 15px 16px; border: 1px solid var(--rule); border-radius: 12px;
@@ -1059,6 +1062,7 @@
   .meeting-composio-fields .settings-editor-grid { margin-top: 10px; padding: 0; }
 
   .settings-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .settings-pane-heading + .settings-subtabs { margin-top: 0; padding-top: 4px; }
   .settings-pane-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .glossary-quick-form {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
@@ -1287,7 +1291,7 @@
   }
   .dropzone.drag { border-color: var(--accent); background: var(--accent-tint); }
 
-  .ingest-modal { width: min(510px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: var(--surface); overflow: auto; }
+  .ingest-modal { width: min(510px, calc(100vw - 24px)); height: min(640px, calc(100dvh - 32px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: var(--surface); overflow: auto; }
   .ingest-modal::backdrop { background: rgba(20,22,29,.35); backdrop-filter: blur(4px); }
   .ingest-head, .ingest-footer { display: flex; align-items: center; }
   .ingest-head { justify-content: space-between; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
@@ -1999,7 +2003,7 @@
       <button class="dropzone" type="button" id="audioDropZone" onclick="document.getElementById('audioInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5a3 3 0 1 1 6 0v7a3 3 0 1 1-6 0zM5 12a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/></svg>
         <span id="ingestAudioName">녹음 파일 선택 또는 끌어놓기</span>
-        <small>MP3 · M4A · AAC · WAV · FLAC · OGG · OPUS · WebM · MP4<br/>최대 256 MB · 4시간</small>
+        <small>음성 파일 · 최대 256MB, 4시간</small>
       </button>
       <input type="file" id="audioInput" hidden accept=".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.webm,.mp4"/>
     </div>
@@ -2007,14 +2011,14 @@
       <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
         <span id="ingestFileName">파일 선택 또는 끌어놓기</span>
-        <small>PDF · PPTX · DOCX · MD · TXT · 영상(MP4 · MOV · WEBM, 256MB까지 Gemini 분석)</small>
+        <small>PDF, PPT, Word, 텍스트, 영상 · 최대 256MB</small>
       </button>
       <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp"/>
     </div>
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
       <input type="url" id="ingestUrl" placeholder="https://" disabled aria-describedby="ingestLinkHint"/>
-      <small id="ingestLinkHint">YouTube, Instagram·TikTok·X·Threads·Facebook 게시물, GitHub 저장소, 웹 문서</small>
+      <small id="ingestLinkHint">유튜브, SNS 게시물, 웹페이지 링크</small>
     </div>
     <div class="field" id="ingestAudioTitleField" hidden>
       <label for="ingestAudioTitle">녹음 제목 <small>선택</small></label>
@@ -2168,7 +2172,7 @@ async function reqJson(url, opts = {}) {
 
 // maxWaitMs should cover the server-side timeout of the job, so the page waits until it ends.
 // ponytail: typical durations measured by hand; jobs without one still show elapsed seconds.
-const JOB_ETA = {"웹 리서치": "보통 20~40초"};
+const JOB_ETA = {};
 
 async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null, maxWaitMs = 6 * 60 * 1000) {
   const started = Date.now();
@@ -9337,6 +9341,7 @@ function renderDiscoverResults() {
       <input type="checkbox" data-pick="${i}" ${item.on ? "checked" : ""} ${item.state ? "disabled" : ""} aria-label="${escapeHtml(item.title)} 선택" />
       <img src="https://www.google.com/s2/favicons?sz=32&domain=${encodeURIComponent(host)}" alt="" loading="lazy" />
       <span class="nb-title"><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
+        ${item.summary ? `<span class="nb-summary">${escapeHtml(item.summary)}</span>` : ""}
         <span class="host">${escapeHtml(host)}</span></span>
       ${stateLabel ? `<span class="nb-hint">${stateLabel}</span>` : ""}
     </li>`;
@@ -9377,7 +9382,7 @@ async function runDiscoverSearch(query, page = 0) {
   const status = document.getElementById("nbDiscoverStatus");
   if (!query || research.importing || status.hasAttribute("aria-busy")) return;
   const scope = document.getElementById("nbScope").value;
-  status.textContent = page ? "결과를 더 찾는 중… (보통 20~40초)" : "웹에서 자료를 찾는 중… (보통 20~40초)";
+  status.textContent = page ? "결과를 더 찾는 중…" : "웹에서 자료를 찾는 중…";
   status.setAttribute("aria-busy", "true");
   try {
     const r = await postJson("/api/research/search", {query: scope ? `${query} ${scope}` : query, page});

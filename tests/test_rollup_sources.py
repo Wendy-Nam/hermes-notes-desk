@@ -55,6 +55,21 @@ class RollupSourcesTests(unittest.TestCase):
             title, text, extra = doc_ingest.extract_web_article("https://x.example")
         self.assertEqual((title, extra["method"]), ("T", "firecrawl"))
 
+    def test_duckduckgo_parser_unwraps_links(self):
+        parser = ne._DuckResults()
+        parser.feed('<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2Fx">제목 <b>A</b></a>'
+                    '<a class="result__snippet">요약 문장</a>')
+        self.assertEqual(parser.rows, [{"title": "제목 A", "url": "https://a.example/x", "description": "요약 문장"}])
+
+    def test_web_rerank_orders_by_jev_score_and_keeps_order_without_jev(self):
+        import notes_jev
+        rows = [{"title": t, "summary": ""} for t in "abc"]
+        with patch.object(notes_jev, "_ask_answers", return_value=None):
+            self.assertEqual(notes_jev.rerank_web_results("q", rows), rows)
+        scores = {"r0": {"noul": 0.1}, "r1": {"noul": 0.9}}
+        with patch.object(notes_jev, "_ask_answers", return_value=scores):
+            self.assertEqual([r["title"] for r in notes_jev.rerank_web_results("q", rows)], ["b", "a", "c"])
+
 
 if __name__ == "__main__":
     unittest.main()

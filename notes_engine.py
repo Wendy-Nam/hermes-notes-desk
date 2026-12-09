@@ -26,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+import html.parser
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -4295,41 +4296,119 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None, 
     return {"ok": True, "item_id": rollup_id, "md_path": str(md_path), "model": used_model}
 
 
-def web_search(query: str, page: int = 0, limit: int = 10) -> dict[str, list]:
-    """Google results through Apify (the same token as SNS links): title, url, one-line snippet,
-    plus Google's related searches. page=1 is results 11-20, and so on."""
-    token = runtime_config().get("APIFY_API_TOKEN", "").strip()
-    if not token:
-        raise ValueError("웹 검색을 쓰려면 설정 → AI 연결 → Apify에 토큰을 넣어 주세요.")
+def _web_search_firecrawl(query: str, page: int, limit: int, key: str) -> list[dict[str, str]]:
+    # ponytail: Firecrawl search has no page cursor, so ask for more and slice.
+    request = urllib.request.Request(
+        "https://api.firecrawl.dev/v2/search",
+        data=json.dumps({"query": query, "limit": min((page + 1) * limit, 50), "country": "KR"}).encode(),
+        method="POST", headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = json.loads(response.read(8 * 1024 * 1024)).get("data") or {}
+    rows = data.get("web") if isinstance(data, dict) else data
+    return [{"title": str(r.get("title") or r.get("url") or ""), "url": str(r.get("url") or ""),
+             "description": str(r.get("description") or "")}
+            for r in (rows or []) if isinstance(r, dict)][page * limit:]
+
+
+class _DuckResults(html.parser.HTMLParser):
+    """Reads html.duckduckgo.com result links and snippets."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows: list[dict[str, str]] = []
+        self._field = ""
+
+    def handle_starttag(self, tag, attrs):
+        cls = dict(attrs).get("class") or ""
+        if tag == "a" and "result__a" in cls:
+            href = dict(attrs).get("href") or ""
+            target = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
+            self.rows.append({"title": "", "url": target, "description": ""})
+            self._field = "title"
+        elif "result__snippet" in cls and self.rows:
+            self._field = "description"
+
+    def handle_endtag(self, tag):
+        if tag in ("a", "td", "div"):
+            self._field = ""
+
+    def handle_data(self, data):
+        if self._field and self.rows:
+            self.rows[-1][self._field] += data
+
+
+def _web_search_duckduckgo(query: str, page: int, limit: int) -> list[dict[str, str]]:
+    # No key needed. ponytail: HTML scrape; Apify is the fallback when DuckDuckGo blocks the host.
+    body = urllib.parse.urlencode({"q": query, "kl": "kr-kr", "s": page * 30}).encode()
+    request = urllib.request.Request("https://html.duckduckgo.com/html/", data=body, method="POST",
+                                     headers={"User-Agent": "Mozilla/5.0 (notes-desk)"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        parser = _DuckResults()
+        parser.feed(response.read(4 * 1024 * 1024).decode("utf-8", "ignore"))
+    rows = [r for r in parser.rows if "duckduckgo.com" not in urllib.parse.urlparse(r["url"]).netloc]
+    if not rows:
+        raise ValueError("no results")
+    return rows[:limit]
+
+
+def _web_search_apify(query: str, page: int, token: str) -> tuple[list[dict[str, str]], list[str]]:
     # The actor takes a Google search URL in place of a query; start= gives the next page.
     google = "https://www.google.com/search?" + urllib.parse.urlencode(
-        {"q": query[:200], "start": max(0, min(int(page), 9)) * 10, "hl": "ko", "gl": "kr"})
+        {"q": query, "start": max(0, min(int(page), 9)) * 10, "hl": "ko", "gl": "kr"})
     payload = {"queries": google, "maxPagesPerQuery": 1, "resultsPerPage": 10,
                "countryCode": "kr", "languageCode": "ko"}
     request = urllib.request.Request(
         "https://api.apify.com/v2/acts/apify~google-search-scraper/run-sync-get-dataset-items?timeout=120",
         data=json.dumps(payload).encode(), method="POST",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=150) as response:
-            pages = json.loads(response.read(8 * 1024 * 1024))
-    except (OSError, ValueError):
-        raise ValueError("웹 검색 결과를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
-    results: list[dict[str, str]] = []
+    with urllib.request.urlopen(request, timeout=150) as response:
+        pages = json.loads(response.read(8 * 1024 * 1024))
+    rows: list[dict[str, str]] = []
     related: list[str] = []
     for found in pages if isinstance(pages, list) else []:
         if not isinstance(found, dict):
             continue
-        for r in found.get("organicResults") or []:
-            url = str(r.get("url") or "")
-            if url.startswith(("https://", "http://")) and len(results) < limit:
-                results.append({"title": str(r.get("title") or url)[:160], "url": url,
-                                "summary": _one_line(str(r.get("description") or ""), 200)})
+        rows += [r for r in found.get("organicResults") or [] if isinstance(r, dict)]
         for r in found.get("relatedQueries") or []:
             title = str(r.get("title") or "").strip() if isinstance(r, dict) else ""
             if title and title not in related and len(related) < 8:
                 related.append(title[:80])
-    return {"results": results, "related": related}
+    return rows, related
+
+
+def web_search(query: str, page: int = 0, limit: int = 10) -> dict[str, list]:
+    """Web results as title, url, one-line summary, plus related searches when the source has them.
+    Firecrawl (fast, needs its key), then DuckDuckGo (no key), then Apify Google (slow, needs its token).
+    JEV, when configured, reorders the page by relevance."""
+    from notes_jev import rerank_web_results
+
+    query, page = query[:200], max(0, min(int(page), 9))
+    config = runtime_config()
+    firecrawl = config.get("FIRECRAWL_API_KEY", "").strip()
+    apify = config.get("APIFY_API_TOKEN", "").strip()
+    rows: list[dict] = []
+    related: list[str] = []
+    attempts = ([lambda: _web_search_firecrawl(query, page, limit, firecrawl)] if firecrawl else []) + [
+        lambda: _web_search_duckduckgo(query, page, limit)]
+    if apify:
+        attempts.append(lambda: _web_search_apify(query, page, apify))
+    for attempt in attempts:
+        try:
+            found = attempt()
+        except (OSError, ValueError):
+            continue
+        rows, related = found if isinstance(found, tuple) else (found, [])
+        if rows:
+            break
+    results: list[dict[str, str]] = []
+    for r in rows:
+        url = str(r.get("url") or "")
+        if url.startswith(("https://", "http://")) and len(results) < limit:
+            results.append({"title": " ".join(str(r.get("title") or "").split())[:160] or url, "url": url,
+                            "summary": _one_line(str(r.get("description") or ""), 200)})
+    if not results:
+        raise ValueError("웹 검색 결과를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.")
+    return {"results": rerank_web_results(query, results), "related": related}
 
 
 # ---------------------------------------------------------------------------
