@@ -240,6 +240,21 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(result["views"], ["brief"])
         self.assertIn("## Short brief", self.source.read_text(encoding="utf-8"))
 
+    def test_whisper_segments_drop_noise_and_get_llm_pass_with_fixed_times(self):
+        segments = [
+            {"start": 0.0, "end": 5.9, "text": "오늘의 링크는 염력", "avg_logprob": -2.5, "no_speech_prob": 0.45},
+            {"start": 51.0, "end": 55.0, "text": "하루는 어떻게 보내세요", "avg_logprob": -0.3, "no_speech_prob": 0.01},
+            {"start": 80.0, "end": 85.0, "text": "크레밋 제품을 봤어요", "avg_logprob": -0.4, "no_speech_prob": 0.02},
+        ]
+        good = "**면접관** [00:51]\n하루는 어떻게 보내세요?\n\n**지원자** [01:20]\n크레밋 제품을 봤어요."
+        with patch.object(engine, "llm_chat", return_value=(good, "fixture")):
+            self.assertEqual(engine.refine_transcript_text("", segments), good)
+        # A reply that drops a time anchor is rejected; an error keeps the rendered script.
+        with patch.object(engine, "llm_chat", return_value=("**면접관**\n하루는 어떻게 보내세요?", "fixture")):
+            self.assertEqual(engine.refine_transcript_text("", segments), "[00:51] 하루는 어떻게 보내세요\n\n[01:20] 크레밋 제품을 봤어요")
+        with patch.object(engine, "llm_chat", side_effect=RuntimeError("down")):
+            self.assertNotIn("염력", engine.refine_transcript_text("", segments))
+
     def test_new_and_repeat_processing_generate_core_only_and_keep_raw(self):
         engine.set_workspace_preferences(recording_detailed_note=True)
         directory = self.note_dir()
@@ -376,7 +391,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
         with patch.object(engine, "llm_chat", side_effect=RuntimeError("provider unavailable")):
             self.assertEqual(self.classify_and_title("고객 도입 상담", "세일즈콜")["category"], "sales")
 
-    def test_interview_routing_requires_an_interview_and_keeps_memo_category(self):
+    def test_interview_routing_requires_an_interview_and_files_it_as_interview(self):
         actual = ("**면접관** [00:02]\n지원 동기와 본인이 맡았던 일을 설명해 주세요.\n\n"
                   "**지원자** [00:15]\n프로젝트에서 노트 검색의 품질을 개선했습니다.")
         with patch.object(engine, "llm_chat", side_effect=RuntimeError("unavailable")):
@@ -386,13 +401,14 @@ class PlaudCoreViewsTest(unittest.TestCase):
             tutorial = self.classify_and_title("면접 질문을 준비해 보겠습니다.", "채용 면접 준비 강의")
             customer = self.classify_and_title("사용자가 겪는 화면 문제를 조사합니다.", "고객 조사 인터뷰 회의")
         for result in (explicit, mock, neutral):
-            self.assertEqual((result["category"], result["recommended_template"]), ("memo", "interview"))
+            self.assertEqual((result["category"], result["recommended_template"]), ("interview", "interview"))
         self.assertEqual((tutorial["category"], tutorial["recommended_template"]), ("lecture", "lecture"))
         self.assertEqual((customer["category"], customer["recommended_template"]), ("meeting", "meeting"))
         folder = engine.item_dir("older_interview")
         (folder / "raw.txt").write_text(actual, encoding="utf-8")
         engine.save_meta("older_interview", {"kind": "transcript", "category": "memo", "title": "백엔드 1차 면접"})
         self.assertEqual(engine.index_item("older_interview")["recommended_template"], "interview")
+        self.assertEqual(engine.load_meta("older_interview")["category"], "interview")
 
     def test_reclassify_sales_is_dry_run_by_default_and_preserves_views(self):
         fixtures = {

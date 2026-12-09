@@ -1819,6 +1819,8 @@
         <option value="tutoring_out">코칭·컨설팅</option>
         <option value="sales">고객 미팅</option>
         <option value="meeting">회의</option>
+        <option value="interview">면접</option>
+        <option value="conversation">대화</option>
         <option value="memo">기타</option>
         <option value="study">자료</option>
       </select>
@@ -2094,7 +2096,7 @@ const sidebarPreferenceKey = "notes-desk.sidebar-collapsed";
 
 const CAT_NAMES = {
   lecture: "강의", coaching_in: "멘토링", tutoring_out: "코칭·컨설팅",
-  sales: "고객 미팅", meeting: "회의", memo: "기타", study: "자료"
+  sales: "고객 미팅", meeting: "회의", interview: "면접", conversation: "대화", memo: "기타", study: "자료"
 };
 const MATERIAL_TYPES = {
   document: "문서", slides: "슬라이드", pdf: "PDF", text: "텍스트", video: "영상",
@@ -3404,7 +3406,7 @@ function autoResizeTitle(el) {
 function renderDocHeaderHtml(meta) {
   const cats = [
     ["lecture", "강의·세미나"], ["coaching_in", "멘토링"], ["tutoring_out", "코칭·컨설팅"],
-    ["sales", CAT_NAMES.sales], ["meeting", CAT_NAMES.meeting], ["memo", CAT_NAMES.memo], ["study", "학습·자료"]
+    ["sales", CAT_NAMES.sales], ["meeting", CAT_NAMES.meeting], ["interview", CAT_NAMES.interview], ["conversation", CAT_NAMES.conversation], ["memo", CAT_NAMES.memo], ["study", "학습·자료"]
   ];
   const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");
   const sourceName = meetingSourceName(meta.source_type);

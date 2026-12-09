@@ -99,8 +99,10 @@ CATEGORY_LABELS = {
     "lecture": "강의·세미나",
     "coaching_in": "멘토링",
     "tutoring_out": "코칭·컨설팅",
-    "sales": "세일즈",
+    "sales": "고객 미팅",
     "meeting": "회의",
+    "interview": "면접",
+    "conversation": "대화",
     "memo": "기타",
     "study": "학습·자료",
 }
@@ -1866,6 +1868,9 @@ def index_item(item_id: str, conn: sqlite3.Connection | None = None) -> dict[str
                 and meta.get("recommended_template") in (None, "", "timeline")
                 and _interview_recording(meta.get("orig_title") or meta["title"], ref_txt or raw_txt)):
             meta["recommended_template"] = "interview"
+            # Interviews used to be filed under 기타; give them their own category unless chosen by hand.
+            if not (meta.get("category_locked") or meta.get("category_source") == "manual"):
+                meta["category"] = "interview"
         meta["views"] = views
         meta["diagrams"] = diagrams
         meta["images"] = images
@@ -2038,7 +2043,7 @@ def update_item_metadata(item_id: str, changes: dict[str, Any]) -> dict[str, Any
                 if key == "category" and value != prev_cat:
                     meta["category_source"] = "manual"
                     if meta.get("kind") != "study" and value != "study" and meta.get("recommended_template") in ("", None, prev_cat, "timeline"):
-                        meta["recommended_template"] = "timeline" if value == "memo" else value
+                        meta["recommended_template"] = _recording_recommended_template(value)
                 meta[key] = value
         meta.update(timing)
         meta["updated_at"] = datetime.now(KST).isoformat(timespec="seconds")
@@ -2278,7 +2283,7 @@ def _tutoring_title(title: str) -> bool:
 
 def _guess_category_from_text(summary_text: str, title: str) -> str:
     if _interview_recording(title):
-        return "memo"
+        return "interview"
     if _explicit_customer_sales_title(title):
         return "sales"
     if _tutoring_title(title):
@@ -2555,7 +2560,7 @@ def sync_index() -> dict[str, int]:
             interview = _interview_recording(orig_title, trans_part)
             has_manual_category = meta.get("category_locked") or meta.get("category_source") == "manual"
             if interview and not has_manual_category:
-                cat = "memo"
+                cat = "interview"
             elif not cat or (cat == "memo" and not has_manual_category):
                 cat = fm.get("category") or _guess_category_from_text(summary_part, orig_title)
 
@@ -2809,7 +2814,7 @@ def _safe_note_slug(text: str) -> str:
 
 
 def _recording_recommended_template(category: str) -> str:
-    return category if category in {"lecture", "coaching_in", "tutoring_out", "sales", "meeting"} else "timeline"
+    return category if category in {"lecture", "coaching_in", "tutoring_out", "sales", "meeting", "interview"} else "timeline"
 
 
 def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transcript") -> dict[str, Any]:
@@ -2833,15 +2838,17 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         "- tutoring_out: 사용자가 수강생·고객·멘티에게 가르치거나 조언·컨설팅을 '제공'하는 세션(과외, 튜터링, 코칭, 컨설팅)\n"
         "- sales: 외부 고객 또는 잠재 고객과 실제로 진행한 영업 미팅·영업 콜·데모·도입 상담·견적/계약 협의. 형식이 회의여도 고객의 구매나 도입을 논의했으면 sales.\n"
         "- meeting: 동료·파트너와의 회의, 킥오프, 회고, 커피챗, 네트워킹. 내부 영업 실적·KPI·파이프라인 점검이나 팀 운영 회의는 반드시 meeting. 영업 교육·코칭·롤플레이도 sales가 아니라 목적에 맞는 lecture/coaching_in/tutoring_out으로 분류한다.\n"
-        "- memo: 실제 채용 면접, 지원자 역할로 참여한 모의 면접, 짧은 혼잣말이나 별도 분류가 없는 녹음. 면접 준비법 강의는 lecture, 고객 조사 인터뷰는 meeting으로 분류한다.\n"
+        "- interview: 실제 채용 면접, 지원자 역할로 참여한 모의 면접. 면접 준비법 강의는 lecture, 고객 조사 인터뷰는 meeting으로 분류한다.\n"
+        "- conversation: 업무 목적이 뚜렷하지 않은 일상 대화, 수다, 통화, 가족·친구와의 대화.\n"
+        "- memo: 짧은 혼잣말, 음성 메모처럼 위 어디에도 속하지 않는 녹음.\n"
         "제목(title) 작성 규칙:\n"
-        "- 카테고리별 형식: lecture=`[주제/기술명] 강의·실습`, coaching_in=`[멘토/코치명] [주제] 코칭`, tutoring_out=`[상대/고객] [주제] 코칭`, sales=`[고객사/담당자] [도입·데모 주제]`, meeting=`[대상/팀] [핵심 안건]`, memo=`[핵심 주제]`, 실제 면접이면 `[직무 또는 전형] 면접`.\n"
+        "- 카테고리별 형식: lecture=`[주제/기술명] 강의·실습`, coaching_in=`[멘토/코치명] [주제] 코칭`, tutoring_out=`[상대/고객] [주제] 코칭`, sales=`[고객사/담당자] [도입·데모 주제]`, meeting=`[대상/팀] [핵심 안건]`, interview=`[직무 또는 전형] 면접`, conversation=`[상대] [화제]`, memo=`[핵심 주제]`.\n"
         "- 날짜, 시각, 파일 확장자(`.md`), 언더스코어(`_`), 추상적 표현(`녹음`, `회의록`)은 제목에 넣지 말 것(날짜는 자동 부여)."
     )
     user_prompt = (
         f"원본 제목: {orig_title}\n"
         '아래 JSON 스키마로 출력하라:\n'
-        '{"category":"lecture|coaching_in|tutoring_out|sales|meeting|memo","title":"25자 이내 핵심 한국어 제목","series":"같은 강의/코칭/수업이면 시리즈명(예: LLM 파인튜닝 특강, B2B 세일즈 코칭, 토요 오전반 과외), 아니면 빈 문자열","speakers":["화자1(역할/이름)","화자2(역할/이름)"]}\n\n'
+        '{"category":"lecture|coaching_in|tutoring_out|sales|meeting|interview|conversation|memo","title":"25자 이내 핵심 한국어 제목","series":"같은 강의/코칭/수업이면 시리즈명(예: LLM 파인튜닝 특강, B2B 세일즈 코칭, 토요 오전반 과외), 아니면 빈 문자열","speakers":["화자1(역할/이름)","화자2(역할/이름)"]}\n\n'
         f"<content>\n{sample}\n</content>"
     )
     default_speakers = {
@@ -2850,6 +2857,8 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         "tutoring_out": ["튜터", "수강생"],
         "sales": ["담당자", "고객"],
         "meeting": ["참석자 A", "참석자 B"],
+        "interview": ["면접관", "지원자"],
+        "conversation": ["화자 A", "화자 B"],
         "memo": ["화자"],
     }
     try:
@@ -2863,10 +2872,10 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         if m:
             d = json.loads(m.group(0))
             cat = str(d.get("category") or "memo").strip()
-            if cat not in ("lecture", "coaching_in", "tutoring_out", "sales", "meeting", "memo"):
+            if cat not in CATEGORY_LABELS or cat == "study":
                 cat = "memo"
             if interview:
-                cat = "memo"
+                cat = "interview"
             elif explicit_sales and cat in ("meeting", "memo"):
                 cat = "sales"
             elif not explicit_sales:
@@ -2885,7 +2894,7 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         pass
     guessed = _guess_category_from_text(sample[:1500], orig_title)
     if interview:
-        guessed = "memo"
+        guessed = "interview"
     elif explicit_sales:
         guessed = "sales"
     return {
@@ -3024,6 +3033,19 @@ def _paragraph_fallback(text: str) -> str:
     return "\n\n".join(out_blocks)
 
 
+def _drop_hallucinated_segments(segments: list) -> list:
+    """Whisper invents text over silence or noise. Drop segments it was both unsure of and unsure were speech.
+    ponytail: fixed thresholds from Whisper's own defaults (logprob -1.0, no_speech 0.6), loosened; tune if real speech drops."""
+    def noise(seg) -> bool:
+        if not isinstance(seg, dict):
+            return False
+        logprob, no_speech = seg.get("avg_logprob"), seg.get("no_speech_prob")
+        return (isinstance(logprob, (int, float)) and isinstance(no_speech, (int, float))
+                and logprob < -1.5 and no_speech > 0.3)
+    kept = [seg for seg in segments if not noise(seg)]
+    return kept or segments
+
+
 def refine_transcript_text(
     raw_text: str,
     segments: list[dict[str, Any]] | None = None,
@@ -3036,11 +3058,17 @@ def refine_transcript_text(
         return ""
     g = load_glossary()
     corrections = g.get("corrections") or {}
+    timed = None
     if isinstance(segments, list) and any(isinstance(seg, dict) and str(seg.get("text") or "").strip() for seg in segments):
-        return format_segments_transcript(segments, corrections=corrections)
+        segments = _drop_hallucinated_segments(segments)
+        timed = format_segments_transcript(segments, corrections=corrections)
+        # Provider speaker labels are trusted as they are; Whisper-style segments get the LLM pass below,
+        # which may fix words and add speakers but must return every [MM:SS] in order (else that chunk stays as is).
+        if any(isinstance(seg, dict) and seg.get("speaker") for seg in segments):
+            return timed
     glossary = load_glossary_prompt(900, context_hint=context_hint)
-    context_sheet = _dynamic_context_sheet(context_hint=context_hint, text_sample=raw_text[:2500])
-    pre_cleaned = _paragraph_fallback(raw_text)
+    context_sheet = _dynamic_context_sheet(context_hint=context_hint, text_sample=(timed or raw_text)[:2500])
+    pre_cleaned = timed if timed is not None else _paragraph_fallback(raw_text)
 
     default_spk = {
         "lecture": "강사 / 질문자",
@@ -3065,7 +3093,8 @@ def refine_transcript_text(
                 "1. **화자 구분**: 문맥·존댓말/반말·질문/답변 흐름으로 화자가 바뀔 때마다(`**강사**`, `**질문자**`, `**코치**`, `**나**`, `**담당자**`, `**고객**` 등) "
                 "반드시 새 줄에 `**화자명** [MM:SS]` 헤더를 달고 다음 줄부터 발화를 이어 써라(원문에 실제 나온 시각만 사용할 것).\n"
             )
-            ts_rule = "4. **타임스탬프 유지**: 원문의 `[MM:SS]`/`[HH:MM:SS]` 시점만 그대로 보존하라. 없는 시각을 `[00:00]`으로 리셋하거나 새로 지어내지 마라."
+            ts_rule = ("4. **타임스탬프 유지**: 원문의 `[MM:SS]`/`[HH:MM:SS]`는 하나도 빼거나 합치지 말고 원래 순서대로 모두 남겨라. "
+                       "같은 화자가 이어 말하면 헤더 없이 `[MM:SS] 발화` 줄로 계속 쓴다. 없는 시각을 `[00:00]`으로 리셋하거나 새로 지어내지 마라.")
         else:
             speaker_rule = (
                 "1. **화자 구분**: 문맥·존댓말/반말·질문/답변 흐름으로 화자가 바뀔 때마다 새 줄에 `**화자명**` 헤더만 달고 다음 줄부터 발화를 이어 써라. "
@@ -3086,12 +3115,18 @@ def refine_transcript_text(
         )
         for attempt in range(2):
             extra = "\n주의: 절대 요약하지 마라! 입력 원문 분량의 최소 80% 이상을 그대로 살려라." if attempt == 1 else ""
-            out, _ = llm_chat(
-                [{"role": "system", "content": base_prompt + extra}, {"role": "user", "content": ch}],
-                tier="fast",
-                max_tokens=4096,
-                temperature=0.1,
-            )
+            try:
+                out, _ = llm_chat(
+                    [{"role": "system", "content": base_prompt + extra}, {"role": "user", "content": ch}],
+                    tier="fast",
+                    max_tokens=4096,
+                    temperature=0.1,
+                )
+            except Exception:
+                if timed is None:
+                    raise
+                # Timed scripts are already readable: keep this chunk as rendered rather than fail the recording.
+                break
             cleaned_out = _apply_deterministic_corrections(out.strip(), corrections)
             if not stamps:
                 cleaned_out = re.sub(rf"(?m)^(\*\*[^*\n]+\*\*)?[ \t]*\[?{clock}\]?(?:[ \t]*[:：])?(?=[ \t]|$)",
@@ -3334,7 +3369,7 @@ def persist_synced_recording(provider, *, external_id, title, recorded_at, trans
             return {"item_id": item_id, "status": "unchanged"}
         folder = item_dir(item_id)
         interview = _interview_recording(title, script)
-        category = ("memo" if interview else "sales" if _explicit_customer_sales_title(title)
+        category = ("interview" if interview else "sales" if _explicit_customer_sales_title(title)
                     else "tutoring_out" if _tutoring_title(title) else "meeting")
         meta = {"id": item_id, "kind": "transcript", "category": category, "title": title.strip() or "회의 기록",
                 "source_type": provider, "source_ref": source_url, "recorded_at": recorded_at or "",
@@ -3944,7 +3979,7 @@ def process_recording(
     }
     manual_category = meta.get("category") if meta.get("category_locked") or meta.get("category_source") == "manual" else None
     cat = manual_category or cls["category"]
-    interview = (cat == "memo" and (cls.get("recommended_template") == "interview"
+    interview = cat == "interview" or (cat == "memo" and (cls.get("recommended_template") == "interview"
                                    or keep_metadata and meta.get("recommended_template") == "interview"))
     rec_tpl = "interview" if interview else _recording_recommended_template(cat)
     speakers = cls.get("speakers") or []
@@ -6891,7 +6926,7 @@ def _rag_passage_citation(hit: dict, num: int, passage: str) -> dict:
 
 # Topic word -> (categories, view key). Used for "X 말고", "X만", "특히 X" in tutor follow-ups.
 _SCOPE_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
-    "면접": ((), "interview"),
+    "면접": (("interview",), "interview"), "대화": (("conversation",), ""),
     "수업": (("tutoring_out", "lecture"), ""), "강의": (("lecture",), ""), "과외": (("tutoring_out",), ""),
     "코칭": (("coaching_in", "tutoring_out"), ""), "컨설팅": (("tutoring_out",), ""), "멘토링": (("coaching_in",), ""),
     "미팅": (("meeting",), ""), "회의": (("meeting",), ""),
@@ -6953,7 +6988,7 @@ def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, d
 
 
 def _scope_note(scope: dict[str, Any]) -> str:
-    names = {"lecture": "강의", "tutoring_out": "코칭·컨설팅", "coaching_in": "멘토링", "meeting": "회의", "sales": "고객 미팅", "memo": "기타"}
+    names = {"lecture": "강의", "tutoring_out": "코칭·컨설팅", "coaching_in": "멘토링", "meeting": "회의", "sales": "고객 미팅", "interview": "면접", "conversation": "대화", "memo": "기타"}
     parts = []
     if scope.get("exclude"):
         parts.append("제외: " + ", ".join(sorted(scope["exclude"])))
