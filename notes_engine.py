@@ -2848,7 +2848,7 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
     user_prompt = (
         f"원본 제목: {orig_title}\n"
         '아래 JSON 스키마로 출력하라:\n'
-        '{"category":"lecture|coaching_in|tutoring_out|sales|meeting|interview|conversation|memo","title":"25자 이내 핵심 한국어 제목","series":"같은 강의/코칭/수업이면 시리즈명(예: LLM 파인튜닝 특강, B2B 세일즈 코칭, 토요 오전반 과외), 아니면 빈 문자열","speakers":["화자1(역할/이름)","화자2(역할/이름)"]}\n\n'
+        '{"category":"lecture|coaching_in|tutoring_out|sales|meeting|interview|conversation|memo","title":"25자 이내 핵심 한국어 제목","series":"같은 강의/코칭/수업이면 시리즈명(예: LLM 파인튜닝 특강, B2B 세일즈 코칭, 토요 오전반 과외), 아니면 빈 문자열","speakers":["역할 또는 이름(예: 면접관)","역할 또는 이름(예: 지원자)"]}\n\n'
         f"<content>\n{sample}\n</content>"
     )
     default_speakers = {
@@ -2880,7 +2880,7 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
                 cat = "sales"
             elif not explicit_sales:
                 cat = choose_category(cat, orig_title, sample)
-            spks = [str(x).strip()[:24] for x in (d.get("speakers") or []) if str(x).strip()][:4]
+            spks = _clean_speaker_labels(d.get("speakers") or [])[:4]
             if not spks:
                 spks = ["면접관", "지원자"] if interview else default_speakers.get(cat, ["화자"])
             return {
@@ -3076,6 +3076,64 @@ def _drop_hallucinated_segments(segments: list) -> list:
     return kept or segments
 
 
+def _clean_speaker_labels(hints: list[str] | None) -> list[str]:
+    """'화자1(면접관)' → '면접관', '지원자(GTM 엔지니어)' → '지원자'. One plain name per speaker."""
+    out: list[str] = []
+    for hint in hints or []:
+        text = str(hint).replace("*", "").replace("`", "").strip()
+        inner = re.match(r"^(?:화자|speaker)\s*\d*\s*[\(（](.+?)[\)）]\s*$", text, re.I)
+        name = inner[1] if inner else re.sub(r"\s*[\(（].*$", "", text)
+        name = re.split(r"[/,]", name)[0].strip()[:20]
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def _speaker_profiles(text: str, labels: list[str], category_hint: str) -> str:
+    """One pass over the whole recording: who each speaker is and how to tell them apart.
+    Every chunk gets the same sheet, so roles stop flipping between chunks refined in parallel."""
+    sample = text[:4000]
+    if len(text) > 9000:
+        mid = len(text) // 2
+        sample += "\n\n[중반부]\n" + text[mid:mid + 2500] + "\n\n[후반부]\n" + text[-2500:]
+    prompt = (
+        "너는 대화 녹음의 화자 분석가다. 전사 원문 발췌를 읽고 화자마다 구별 단서를 정리하라.\n"
+        f"녹음 유형: {category_hint or '대화'}\n"
+        + (f"화자 이름은 반드시 이것만 쓴다: {', '.join(labels)}\n" if labels else "화자 이름은 역할로 짧게 정한다(예: 면접관, 지원자).\n")
+        + "화자마다 한 줄: `- 이름: 누구인지(직책·이름) | 주로 하는 말(질문/답변/설명 주제) | 말투 단서`.\n"
+        "원문에 근거가 없는 내용은 쓰지 마라. 목록 말고 다른 글은 쓰지 마라."
+    )
+    try:
+        out, _ = llm_chat([{"role": "system", "content": prompt}, {"role": "user", "content": sample}],
+                          tier="fast", max_tokens=500, temperature=0.1)
+    except Exception:
+        return ""
+    return "\n".join(ln.strip() for ln in out.splitlines() if ln.strip().startswith("-"))[:1200]
+
+
+# Lines the model adds that are not speech: status reports, agent notes, separators.
+_META_LINE_RE = re.compile(
+    r"(?m)^[ \t]*(?:-{3,}|\*{3,}|\*\*Next Action:?\*\*.*|Next Action:.*|`?git [a-z]+`?.*"
+    r"|(?:\d+\.\s*)?[^\n]{0,20}(?:교정|정제|검토)[^\n]{0,15}완료[.!]?)[ \t]*\n?")
+
+
+def _normalize_speakers(text: str, labels: list[str]) -> str:
+    """Make every speaker header one of the agreed names: drop backticks, numbers and notes in brackets."""
+    text = _META_LINE_RE.sub("", text)
+    text = re.sub(r"`(\*\*[^*\n]+\*\*)`", r"\1", text)
+    text = re.sub(r"(?m)(^|\*\*[ \t]*|\][ \t]*)Q\.[ \t]+", r"\1", text)
+    if not labels:
+        return text
+
+    def fix(match: re.Match) -> str:
+        name = match[1].strip()
+        if name in labels:
+            return match[0]
+        hits = [label for label in labels if label in name]
+        return f"**{hits[0]}**" if len(hits) == 1 else match[0]
+    return re.sub(r"\*\*([^*\n]{1,40})\*\*", fix, text)
+
+
 def refine_transcript_text(
     raw_text: str,
     segments: list[dict[str, Any]] | None = None,
@@ -3106,22 +3164,29 @@ def refine_transcript_text(
         "tutoring_out": "튜터 / 수강생",
         "sales": "담당자 / 고객",
         "meeting": "참석자 A / 참석자 B",
+        "interview": "면접관 / 지원자",
+        "conversation": "화자 A / 화자 B",
     }
-    spk_guide = ", ".join(speaker_hints) if speaker_hints else default_spk.get(category_hint, "화자 A / 화자 B")
+    labels = _clean_speaker_labels(speaker_hints) or _clean_speaker_labels(
+        default_spk.get(category_hint, "").split(" / "))
+    spk_guide = ", ".join(labels) or "화자 A, 화자 B"
     # Smaller chunks for timed scripts: the model keeps every time anchor far more reliably.
     chunks = split_chunks(pre_cleaned, max_chars=2500 if timed is not None else 4500)
+    # One chunk sees the whole talk anyway; the shared sheet only matters when chunks run apart.
+    profiles = _speaker_profiles(pre_cleaned, labels, category_hint) if len(chunks) > 1 else ""
     clock = r"\d{1,2}:\d{2}(?::\d{2})?"
     source_stamps = re.compile(rf"\[({clock})\]")
 
     def _refine_one(idx_chunk: tuple[int, str]) -> tuple[int, str]:
         idx, ch = idx_chunk
+        before = chunks[idx - 1][-500:] if idx else ""
         relevant_pairs = [f"{wrong}→{right}" for wrong, right in corrections.items()
                           if _glossary_mention(wrong).search(ch)]
         corr_preview = ", ".join(relevant_pairs[:25])
         stamps = source_stamps.findall(ch)
         if stamps:
             speaker_rule = (
-                "1. **화자 구분**: 문맥·존댓말/반말·질문/답변 흐름으로 화자가 바뀔 때마다(`**강사**`, `**질문자**`, `**코치**`, `**나**`, `**담당자**`, `**고객**` 등) "
+                "1. **화자 구분**: 문맥·존댓말/반말·질문/답변 흐름으로 화자가 바뀔 때마다 "
                 "반드시 새 줄에 `**화자명** [MM:SS]` 헤더를 달고 다음 줄부터 발화를 이어 써라(원문에 실제 나온 시각만 사용할 것).\n"
             )
             ts_rule = ("4. **타임스탬프 유지**: 원문의 `[MM:SS]`/`[HH:MM:SS]`는 하나도 빼거나 합치지 말고 원래 순서대로 모두 남겨라. "
@@ -3135,8 +3200,13 @@ def refine_transcript_text(
             ts_rule = "4. **시각 임의 생성 금지**: 원문에 시각 표기가 없으므로 타임스탬프를 붙이지 마라."
         base_prompt = (
             "너는 한국어·기술 전사본 정밀 교정 및 화자·문단 편집기다. 아래 음성 전사 원문을 읽고 **내용을 요약·축약·누락하지 말고 원문 발화의 의미·세부 예시·수치를 모두 보존하면서** 오인식 교정, 대략적 화자 구분, 가독성 개행을 적용하라.\n"
-            f"상황/유형: {category_hint or 'transcript'} | 예상 화자 후보: {spk_guide}\n"
-            f"도메인 용어 사전: {glossary}\n"
+            f"상황/유형: {category_hint or 'transcript'}\n"
+            f"화자 이름은 이것만, 글자 그대로 쓴다: {spk_guide}. 번호·괄호 설명·백틱을 붙이지 마라.\n"
+            + (f"화자 구별 단서(녹음 전체 기준):\n{profiles}\n" if profiles else "")
+            + "화자 판단법: 질문하는 쪽과 답하는 쪽을 먼저 가르고, 자기 경험을 말하는지 회사·제품을 설명하는지로 확인한다. "
+            "한 줄 안에서 질문과 답이 섞이면 줄을 나눠 각자 헤더를 단다. 확신이 없으면 앞 화자를 이어간다.\n"
+            + (f"이 구간 직전 원문(맥락 참고용, 출력하지 마라):\n{before}\n" if before else "")
+            + f"도메인 용어 사전: {glossary}\n"
             + (f"누적 인물·상호·진행 상황 컨텍스트:\n{context_sheet}\n" if context_sheet else "")
             + (f"자주 틀리는 발음 치환표: {corr_preview}\n" if corr_preview else "")
             + "\n출력 형식 및 규칙:\n"
@@ -3144,6 +3214,7 @@ def refine_transcript_text(
             + "2. **문단 개행**: 긴 발화는 반드시 2~4문장마다 빈 줄(`\n\n`)로 문단을 끊어 벽돌 텍스트를 없애라.\n"
             + "3. **오인식 보정 & 추임새 정리**: 기술·고유명사 오인식은 문맥에 맞게 교정하고, 의미 없는 반복 추임새(`어... 어...`, `음...`)만 살짝 다듬되 내용·수치·예시는 절대 생략하지 마라.\n"
             + ts_rule
+            + "\n5. **교정본만 출력**: 머리말, 완료 보고, 구분선(`---`), 다음 작업 안내를 쓰지 마라. 원문의 `Q.` 표기는 지운다."
         )
         for attempt in range(2):
             extra = "\n주의: 절대 요약하지 마라! 입력 원문 분량의 최소 80% 이상을 그대로 살려라." if attempt == 1 else ""
@@ -3159,7 +3230,7 @@ def refine_transcript_text(
                     raise
                 # Timed scripts are already readable: keep this chunk as rendered rather than fail the recording.
                 break
-            cleaned_out = _apply_deterministic_corrections(out.strip(), corrections)
+            cleaned_out = _normalize_speakers(_apply_deterministic_corrections(out.strip(), corrections), labels)
             if not stamps:
                 cleaned_out = re.sub(rf"(?m)^(\*\*[^*\n]+\*\*)?[ \t]*\[?{clock}\]?(?:[ \t]*[:：])?(?=[ \t]|$)",
                                      r"\1", cleaned_out)
