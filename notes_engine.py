@@ -3044,6 +3044,10 @@ def _tidy_timed_reply(text: str, clock: str, source: list[str] | None = None) ->
     if source is None:
         return re.sub(rf"\[({clock})\]([ \t]*\[\1\])+", r"[\1]", text)
     left = {stamp: source.count(stamp) for stamp in source}
+    # A source time the model wrote bare mid-line ("… 블록체인을 15:46 금융업 …") goes back on its own line.
+    for stamp in left:
+        if f"[{stamp}]" not in text:
+            text = re.sub(rf"(?<![\[\d:])[ \t]*{re.escape(stamp)}(?![\]\d:])[ \t]*", f"\n[{stamp}] ", text, count=1)
 
     def keep(match: re.Match) -> str:
         if left.get(match[1], 0) > 0:
@@ -3052,6 +3056,21 @@ def _tidy_timed_reply(text: str, clock: str, source: list[str] | None = None) ->
         return ""
     text = re.sub(rf"[ \t]*\[({clock})\]", keep, text)
     return re.sub(r"(?m)^[ \t]+", "", text)
+
+
+def _drop_context_echo(text: str, before: str, chunk: str) -> str:
+    """The model sometimes writes out the previous chunk's tail it was only given for context.
+    Drop paragraphs whose words come from that tail and not from this chunk."""
+    flat = lambda t: re.sub(r"\*\*[^*\n]+\*\*|\[\d{1,2}:\d{2}(?::\d{2})?\]|[\s\W]", "", t)
+    prev, own = flat(before), flat(chunk)
+    kept = []
+    for para in re.split(r"\n{2,}", text):
+        body = flat(para)
+        probe = body[:24]
+        if len(probe) >= 16 and probe in prev and probe not in own:
+            continue
+        kept.append(para)
+    return "\n\n".join(kept)
 
 
 def _stamps_kept(source: list[str], output: list[str], *, strict: bool) -> bool:
@@ -3079,18 +3098,50 @@ def _drop_hallucinated_segments(segments: list) -> list:
         if not isinstance(seg, dict):
             return False
         text = str(seg.get("text") or "").strip()
-        if re.search(r"(?:용어|명사)\s*(?:및|와|,)?\s*고유\s*명사|직전\s*발화", text):
+        if re.search(r"(?:용어|명사)\s*(?:및|와|,)?\s*고유\s*명사|직전\s*발화(?!\s*[:：])", text):
             return True
         items = [item.strip(" .\t") for item in re.split(r"[,，、]", text) if item.strip(" .\t")]
         if len(items) < 3 or any(len(item.split()) > 2 for item in items):
             return False
         # Or the prompt garbled into letter soup: 'Mnemaus, ESP, Bf, Fx, FxO, Lf, ...'
-        if len(items) >= 8 and sum(1 for item in items if len(item) <= 4 and item.isascii()) * 10 >= len(items) * 7:
+        if len(items) >= 8 and sum(1 for item in items if len(item) <= 4 and item.isascii() and re.search(r"[A-Za-z]", item)) * 10 >= len(items) * 7:
             return True
         known = sum(1 for item in items if item.lower()[:3] in terms)
         return known * 2 >= len(items)
 
-    kept = [seg for seg in segments if not noise(seg) and not echo(seg)]
+    # Stock lines Whisper hallucinates over silence (YouTube outros, a looping 'public transport' phrase).
+    stock = re.compile(r"[^.?!]*(?:시청\s*해\s*주셔서|구독\s*(?:과|,)?\s*좋아요|이 영상은|한국어 자막|자막은 설정|"
+                       r"제작\s*지원|대중교통기)[^.?!]*[.?!]?\s*")
+
+    def unsure(seg) -> bool:
+        return isinstance(seg, dict) and isinstance(seg.get("no_speech_prob"), (int, float)) and seg["no_speech_prob"] > 0.45
+
+    hits, out = [], []
+    for seg in segments:
+        if noise(seg) or echo(seg):
+            hits.append(seg.get("start", 0) if isinstance(seg, dict) else 0)
+            continue
+        # '직전 발화: "real words"' is the prompt read back in front of real speech: keep the speech.
+        if isinstance(seg, dict) and re.match(r"\s*직전\s*발화\s*[:：]", str(seg.get("text") or "")):
+            rest = re.sub(r"^\s*직전\s*발화\s*[:：]\s*[\"“]?", "", str(seg["text"])).strip()
+            if len(rest) < 4:
+                continue
+            seg = {**seg, "text": rest}
+        if unsure(seg) and stock.search(str(seg.get("text") or "")):
+            hits.append(seg.get("start", 0))
+            rest = stock.sub("", str(seg["text"])).strip()
+            if not rest:
+                continue
+            seg = {**seg, "text": rest}
+        out.append(seg)
+    # Uncertain lines sitting between two invented ones (within 90 s) are invented too:
+    # 'Mnemosyne, ...' / '이는 우리의 기술이 필요합니다.' / '시청해주셔서 ...'.
+    # ponytail: fixed 90 s window; widen if long silent intros keep leaking.
+    def boxed(seg) -> bool:
+        t = seg.get("start", 0) if isinstance(seg, dict) else 0
+        return (unsure(seg) and any(h < t for h in hits) and any(h > t for h in hits)
+                and min(h for h in hits if h > t) - max(h for h in hits if h < t) <= 90)
+    kept = [seg for seg in out if not boxed(seg)]
     return kept or segments
 
 
@@ -3267,6 +3318,8 @@ def refine_transcript_text(
             if not stamps:
                 cleaned_out = re.sub(rf"(?m)^(\*\*[^*\n]+\*\*)?[ \t]*\[?{clock}\]?(?:[ \t]*[:：])?(?=[ \t]|$)",
                                      r"\1", cleaned_out)
+            if before:
+                cleaned_out = _drop_context_echo(cleaned_out, before, ch)
             if timed is not None and stamps:
                 cleaned_out = _tidy_timed_reply(cleaned_out, clock, stamps)
             if not _stamps_kept(stamps, source_stamps.findall(cleaned_out), strict=timed is None):

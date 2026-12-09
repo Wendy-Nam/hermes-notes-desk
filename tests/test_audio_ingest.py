@@ -261,3 +261,27 @@ class PromptEchoTest(unittest.TestCase):
         with patch.object(ne, "_prompt_terms", return_value={"mne", "omn", "bul", "jev", "lor", "mcp", "pla"}):
             kept = ne._drop_hallucinated_segments(segs)
         self.assertEqual([seg["start"] for seg in kept], [78])
+
+    def test_silent_intro_stock_lines_and_lines_between_them_are_dropped(self):
+        segs = [
+            {"start": 0, "text": "한국어 자막은 설정에서 선택하실 수 있습니다.", "no_speech_prob": 0.64, "avg_logprob": -0.3},
+            {"start": 30, "text": "이곳은 한국의 한 대중교통기구의 한 대중교통기구가 되었습니다.", "no_speech_prob": 0.61, "avg_logprob": -0.3},
+            {"start": 60, "text": "이는 우리의 기술이 필요합니다.", "no_speech_prob": 0.62, "avg_logprob": -0.7},
+            {"start": 90, "text": "시청해주셔서 감사합니다. 네, 여보세요.", "no_speech_prob": 0.79, "avg_logprob": -0.6},
+            {"start": 100, "text": "직전 발화: \"기본 브라우저는 어사이드예요.\"", "no_speech_prob": 0.04, "avg_logprob": -0.5},
+            {"start": 110, "text": "1, 2, 7, 6, 6, 7, 0, 4", "no_speech_prob": 0.0, "avg_logprob": -0.5},
+            {"start": 120, "text": "구독료를 일단 바로 말씀드리자면", "no_speech_prob": 0.56, "avg_logprob": -0.3},
+        ]
+        with patch.object(ne, "_prompt_terms", return_value=set()):
+            kept = ne._drop_hallucinated_segments(segs)
+        self.assertEqual([seg["text"] for seg in kept],
+                         ["네, 여보세요.", "기본 브라우저는 어사이드예요.\"", "1, 2, 7, 6, 6, 7, 0, 4", "구독료를 일단 바로 말씀드리자면"])
+
+    def test_refine_tidy_puts_bare_times_back_and_drops_context_echo(self):
+        clock = r"\d{1,2}:\d{2}(?::\d{2})?"
+        self.assertEqual(ne._tidy_timed_reply("[15:21] 블록체인을 15:46 금융업 관련.", clock, ["15:21", "15:46"]),
+                         "[15:21] 블록체인을\n[15:46] 금융업 관련.")
+        before = "[15:21] 지금은 취업 준비를 같이 병행하고 있는 상태입니다."
+        out = "지금은 취업 준비를 같이 병행하고 있는 상태입니다.\n\n[15:46] 금융업 관련돼서는 깊진 않다고 생각합니다."
+        self.assertEqual(ne._drop_context_echo(out, before, "[15:46] 금융업 관련돼서는 깊진 않다고 생각합니다."),
+                         "[15:46] 금융업 관련돼서는 깊진 않다고 생각합니다.")
