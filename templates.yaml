@@ -54,7 +54,7 @@ transcript_templates:
       핵심 주제와 실제 결론 또는 남은 질문을 우선한다. 별도의 표·목차·체크리스트·시각자료를 붙이지 않는다.
 
   timeline:
-    name: "타임라인 요약"
+    name: "구간별 타임라인"
     picker_hint: "시간별 색인: 누를 위치를 빠르게 찾기"
     icon: ""
     tier: "detail"
@@ -66,7 +66,7 @@ transcript_templates:
       각 구간에서 새로 확인된 사실·결론과 그 근거(수치·사례·전환 이유)만 적는다. 후반부의 수정·취소가 앞부분보다 우선한다. 마지막 구간까지 다루고 같은 내용을 별도 표에 반복하지 않는다.
 
   lecture:
-    name: "강의 해설"
+    name: "강의 복습 노트"
     picker_hint: "내가 들은 강의: 순서대로 개념·실습 해설"
     icon: ""
     tier: "detail"
@@ -80,8 +80,8 @@ transcript_templates:
       비교 대상이 여러 개라면 무엇이 달라지고 어떤 조건에서 선택이 바뀌는지 정리한다. 복습 문제가 도움이 되면 설명을 적용해 답할 수 있는 짧은 질문과 근거 있는 해설을 접이식으로 붙인다. 시간은 제공된 원문 시점만 대괄호로 인용하고 시점이 없으면 생략한다.
 
   coaching_in:
-    name: "코칭 기록"
-    picker_hint: "내가 받은 코칭: 피드백과 실천 과제"
+    name: "멘토링 기록"
+    picker_hint: "내가 받은 멘토링: 피드백과 실천 과제"
     icon: ""
     tier: "detail"
     description: "멘토링·코칭 전용: 고민 초점, 관찰 사실과 코치 해석 분리, Before/After 화법, 실제 합의한 실천 과제를 정리합니다."
@@ -92,7 +92,7 @@ transcript_templates:
       짧은 대화·단일 조언이라면 소제목을 늘리지 말고 핵심 피드백과 실행할 1~2가지만 간결히 남긴다.
 
   tutoring_out:
-    name: "수업 일지"
+    name: "내 수업 일지"
     picker_hint: "내가 가르친 수업: 다룬 내용, 수강생 진도, 다음 수업"
     icon: ""
     tier: "detail"
@@ -106,7 +106,7 @@ transcript_templates:
       마지막 “## 다음 수업”에는 앞에서 확인한 필요와 연결해 먼저 살펴볼 일과 확인 방법을 적는다. 실제로 합의한 과제만 체크박스로 쓰고 교사가 고려해 볼 활동은 ‘수업 제안’으로 표시한다. 과제나 기한을 새로 만들지 않는다. 짧은 상담은 필요한 항목만 간결하게 정리한다.
 
   sales:
-    name: "세일즈콜 / 고객 상담"
+    name: "영업 상담 노트"
     picker_hint: "고객 현황, 딜 상태, 반론과 후속 연락"
     icon: ""
     tier: "detail"
@@ -162,7 +162,7 @@ study_templates:
   easy: *easy_note
 
   study_guide:
-    name: "교재"
+    name: "자습 교재"
     picker_hint: "난이도별 개념 해설과 연습 문제"
     icon: ""
     tier: "detail"
@@ -190,7 +190,7 @@ study_templates:
       ## 한계와 실무 시사점에서는 결론이 유효한 적용 범위와 독자의 의사결정을 바꿀 수 있는 제약을 짚고, 주요 수치 옆에 원문 위치([p.N] 등)를 붙인다.
 
   executive:
-    name: "핵심 요약"
+    name: "의사결정 브리프"
     picker_hint: "핵심 주장과 근거를 한 장에"
     icon: ""
     tier: "detail"
@@ -214,7 +214,7 @@ study_templates:
       ## 실패 점검 및 다음 단계에서는 막히거나 실패했을 때 먼저 확인할 변수와, 어떤 검증 결과가 나오면 확장할지 기준을 적는다. 자료에 없는 비용·소요 기간·성과 수치를 단정하지 않는다.
 
   lecture_outline:
-    name: "강의안"
+    name: "발표·수업 설계안"
     picker_hint: "시간 배분과 설명 순서를 담은 강의안"
     icon: ""
     tier: "detail"

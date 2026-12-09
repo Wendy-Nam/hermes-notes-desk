@@ -1788,9 +1788,9 @@
       <select id="chatSearchCategory" class="btn btn-sm" aria-label="검색할 노트 분류" hidden>
         <option value="">전체</option>
         <option value="lecture">강의</option>
-        <option value="coaching_in">코칭</option>
-        <option value="tutoring_out">수업</option>
-        <option value="sales">세일즈</option>
+        <option value="coaching_in">멘토링</option>
+        <option value="tutoring_out">내 수업</option>
+        <option value="sales">영업</option>
         <option value="meeting">회의</option>
         <option value="memo">기타</option>
         <option value="study">자료</option>
@@ -2057,8 +2057,8 @@ const mobileLayout = window.matchMedia("(max-width: 920px)");
 const sidebarPreferenceKey = "notes-desk.sidebar-collapsed";
 
 const CAT_NAMES = {
-  lecture: "강의", coaching_in: "코칭", tutoring_out: "수업",
-  sales: "세일즈", meeting: "회의", memo: "기타", study: "교재"
+  lecture: "강의", coaching_in: "멘토링", tutoring_out: "내 수업",
+  sales: "영업", meeting: "회의", memo: "기타", study: "자료"
 };
 const MATERIAL_TYPES = {
   document: "문서", slides: "슬라이드", pdf: "PDF", text: "텍스트", video: "영상",
@@ -2901,8 +2901,8 @@ function viewLabel(key) {
   if (state.detail?.meta?.kind === "study") {
     if (key === "raw") return state.detail.meta.source_method === "gemini_video" ? "시청 노트" : "원본";
     if (key === "video_summary") return "영상 요약";
-    if (key === "executive") return "핵심 요약";
-    if (key === "study_guide" || base === "study_guide") return `교재 (${VIEW_LEVELS[level || "standard"]})`;
+    if (key === "executive") return "의사결정 브리프";
+    if (key === "study_guide" || base === "study_guide") return `자습 교재 (${VIEW_LEVELS[level || "standard"]})`;
   }
   if (Object.hasOwn(PROTECTED_VIEWS, key)) return PROTECTED_VIEWS[key];
   if (templateDefinition(key)) return templateDefinition(key).name || key;
@@ -3367,7 +3367,7 @@ function autoResizeTitle(el) {
 
 function renderDocHeaderHtml(meta) {
   const cats = [
-    ["lecture", "강의·세미나"], ["coaching_in", "코칭(받기)"], ["tutoring_out", "수업"],
+    ["lecture", "강의·세미나"], ["coaching_in", "멘토링"], ["tutoring_out", "내 수업"],
     ["sales", CAT_NAMES.sales], ["meeting", CAT_NAMES.meeting], ["memo", CAT_NAMES.memo], ["study", "학습·자료"]
   ];
   const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");
