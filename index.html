@@ -1050,7 +1050,9 @@
   .meeting-app-editor[open] > summary { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
   .meeting-app-editor + .meeting-app-editor { margin-top: 2px; }
   /* Not connected yet: the only useful action is opening 연결 설정. */
-  .meeting-app[data-connection-state="disconnected"]:not([data-meeting-provider="readray"]) .connection-actions { display: none; }
+  /* Disconnected cards show only how to connect: no sync controls. */
+  .meeting-app[data-connection-state="disconnected"] :is([data-meeting-toggle], [data-meeting-sync]) { display: none; }
+  .meeting-app[data-connection-state="disconnected"] .connection-actions:not(:has([data-meeting-authorize])) { display: none; }
   .meeting-app-editor > summary {
     display: flex; align-items: center; justify-content: space-between; padding: 4px 0 0;
     color: var(--muted); font-size: var(--text-sm); font-weight: 650; cursor: pointer; list-style: none;
@@ -6830,7 +6832,6 @@ function plaudSettingsMarkup() {
     </div>
     <p class="meeting-app-status" data-plaud-state></p>
     <p class="meeting-app-sub" data-plaud-sub></p>
-    <p class="meeting-app-sub" data-plaud-auth></p>
     <div class="connection-actions"><button type="button" class="btn btn-sm" data-plaud-sync disabled>지금 동기화</button></div>
     <details class="meeting-app-editor"><summary>수집 설정</summary>
       <form>
@@ -6841,6 +6842,7 @@ function plaudSettingsMarkup() {
       </form>
     </details>
     <details class="meeting-app-editor" data-plaud-token-editor><summary>로그인 토큰 교체</summary>
+      <p class="meeting-app-sub" data-plaud-auth></p>
       <form data-plaud-token-form autocomplete="off">
         <div class="field"><label for="plaudToken">tokens-mcp.json 내용</label>
           <textarea id="plaudToken" name="token" rows="4" spellcheck="false" required
@@ -7369,7 +7371,7 @@ const connectionGroups = [
     ["NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID", "Docs 연결 계정 ID"],
     ["NOTES_DESK_COMPOSIO_USER_ID", "Composio 사용자 ID"],
   ]},
-  {key: "youtube", title: "크롤링", hint: "Apify: SNS 게시물·웹 리서치·YouTube 자막 (건당 약 $0.01). Firecrawl: 일반 웹페이지 본문.", fields: [
+  {key: "youtube", title: "크롤링", hint: "Firecrawl: 웹 검색·웹페이지 · Apify: SNS·유튜브 자막", fields: [
     ["APIFY_API_TOKEN", "Apify API 토큰", "secret"],
     ["FIRECRAWL_API_KEY", "Firecrawl API 키", "secret"],
   ]},
@@ -7484,10 +7486,9 @@ const connectionSettingGroups = new Set(["model", "hermes", "embedding", "transc
 function connectionYoutubeMarkup(data) {
   const {title, hint, fields} = connectionGroups.find(({key}) => key === "youtube");
   return `<section class="ai-subpanel" data-ai-panel="youtube" hidden>
-    <div class="settings-card-head"><h4>${title}</h4></div>
+    <div class="settings-card-head"><h4>${title}</h4><span class="settings-note">${hint}</span></div>
     <div class="settings-fields-inset">
-      <p class="form-note">${hint}</p>
-      <div class="settings-editor-grid connection-fields">${fields.map(field => connectionFieldMarkup(field, data)).join("")}</div>
+      <div class="settings-editor-grid">${fields.map(field => connectionFieldMarkup(field, data)).join("")}</div>
     </div>
   </section>`;
 }
