@@ -5859,7 +5859,7 @@ async function previewCitation(trigger) {
 function pagePassage(raw, page, line) {
   const pages = String(raw || "").split(/^##\s*\[p\.(\d+)\]\s*$/m);
   const at = pages.findIndex((part, idx) => idx % 2 === 1 && part === String(page));
-  if (at < 0) return "";
+  if (at < 0) return null;
   // Korean words carry particles ("목적" vs "목적은"), so a word matches when one starts with the other.
   const query = [...new Set((line.match(/[가-힣A-Za-z0-9]{2,}/g) || []).map(word => word.toLowerCase()))];
   const sentences = pages[at + 1].split(/(?<=[.!?。])\s+|\n+/).map(text => text.trim()).filter(text => text.length > 8);
@@ -5874,11 +5874,15 @@ function pagePassage(raw, page, line) {
     const score = [...set].reduce((sum, q) => sum + 1 / df.get(q), 0) / Math.pow(sentences[idx].length, 0.15);
     if (score > bestScore) { best = idx; bestScore = score; }
   });
-  // One sentence, plus the next only when the first is too short to stand alone.
+  return {sentences, best, matched: bestScore > 0};
+}
+
+// One sentence, plus the next only when the first is too short to stand alone.
+function passageAt(sentences, best) {
   return sentences.slice(best, best + (sentences[best]?.length < 60 ? 2 : 1)).join(" ").slice(0, 400);
 }
 
-function previewPage(badge) {
+async function previewPage(badge) {
   const detail = state.detail;
   // The words this badge backs: the text between the previous badge (or the block's start) and this one.
   // Headings count too, so "## 목적 [p.4]" compares against "목적", not an empty line.
@@ -5890,10 +5894,21 @@ function previewPage(badge) {
   range.setEndBefore(badge);
   let line = range.toString().replace(/p\.\d+(?:–\d+)?/g, " ");
   if (line.replace(/\s/g, "").length < 6) line = (block.innerText || "").replace(/p\.\d+(?:–\d+)?/g, " ");
-  const passage = detail && pagePassage(detail.raw_text, badge.dataset.page, line);
-  if (!passage) return toast(`원문에서 p.${badge.dataset.page}를 찾지 못했습니다.`);
+  const found = detail && pagePassage(detail.raw_text, badge.dataset.page, line);
+  if (!found?.sentences.length) return toast(`원문에서 p.${badge.dataset.page}를 찾지 못했습니다.`);
+  let best = found.best;
+  if (!found.matched) {
+    // No shared words (a Korean note on an English page): ask the server which sentence is closest in meaning.
+    try {
+      const res = await reqJson("/api/closest-passage", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({line, sentences: found.sentences})});
+      if (Number.isInteger(res.index)) best = res.index;
+    } catch (_) {
+      // Keep the first sentence when meaning search is unavailable.
+    }
+  }
   citationTargets.set(badge, {item_id: state.currentId, title: `원문 p.${badge.dataset.page}`, section_hint: `p.${badge.dataset.page}`,
-    citation_snippet: passage, view_key: "raw", page: Number(badge.dataset.page)});
+    citation_snippet: passageAt(found.sentences, best), view_key: "raw", page: Number(badge.dataset.page)});
   previewCitation(badge);
 }
 

@@ -1288,6 +1288,16 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.connection_settings(probe=True)
         if path == "/api/settings/connections/models":
             return self.connection_settings(discover=True)
+        if path == "/api/closest-passage":
+            # A page badge whose note line shares no words with the page (a Korean note on an English
+            # PDF): pick the page sentence closest in meaning.
+            try:
+                body = self.read_json_body(limit=256 * 1024)
+                line = str(body.get("line") or "")[:1000]
+                sentences = [str(s)[:600] for s in (body.get("sentences") or [])][:200]
+            except (ValueError, AttributeError):
+                return self.send_json(400, {"ok": False, "error": "잘못된 요청입니다."})
+            return self.send_json(200, {"ok": True, "index": ne.closest_by_meaning(line, sentences)})
         edit_proposal = re.fullmatch(r"/api/items/([^/]+)/edit-proposals(?:/(apply|undo))?", path)
         if edit_proposal:
             return self.note_edit_proposal(unquote(edit_proposal[1]), apply=edit_proposal[2] == "apply",

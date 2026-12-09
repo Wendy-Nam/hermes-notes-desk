@@ -5949,6 +5949,22 @@ def _request_embeddings(request: urllib.request.Request, timeout: int) -> dict:
         raise RuntimeError("임베딩 모델 API 응답을 읽을 수 없습니다.") from None
 
 
+def closest_by_meaning(query: str, texts: list[str]) -> int | None:
+    """Index of the text closest in meaning to query (works across languages), or None without embeddings."""
+    if not query.strip() or not texts:
+        return None
+    # One interactive call (short timeout, no retries): the query and the candidates together.
+    vectors, _ = embed_texts([query, *texts], task_type="RETRIEVAL_QUERY")
+    if len(vectors) != len(texts) + 1:
+        return None
+    def unit(v):
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / n for x in v]
+    q = unit(vectors[0])
+    scores = [sum(a * b for a, b in zip(q, unit(v))) for v in vectors[1:]]
+    return max(range(len(scores)), key=scores.__getitem__)
+
+
 def embed_texts(
     texts: list[str],
     *,
