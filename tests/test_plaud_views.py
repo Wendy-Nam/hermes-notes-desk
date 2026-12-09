@@ -249,6 +249,9 @@ class PlaudCoreViewsTest(unittest.TestCase):
         good = "**면접관** [00:51]\n하루는 어떻게 보내세요?\n\n**지원자** [01:20]\n크레밋 제품을 봤어요."
         with patch.object(engine, "llm_chat", return_value=(good, "fixture")):
             self.assertEqual(engine.refine_transcript_text("", segments), good)
+        clock = r"\d{1,2}:\d{2}(?::\d{2})?"
+        self.assertEqual(engine._tidy_timed_reply("규칙대로 정리했습니다.\n\n[00:51] **질문자** [00:51] 안녕\n[01:20] [01:20] 네", clock),
+                         "**질문자** [00:51] 안녕\n[01:20] 네")
         self.assertTrue(engine._stamps_kept(["00:01", "00:05", "00:09", "00:12", "00:20"], ["00:01", "00:05", "00:09", "00:20"], strict=False))
         self.assertFalse(engine._stamps_kept(["00:01", "00:05"], ["00:05", "00:01"], strict=False))
         self.assertFalse(engine._stamps_kept(["00:01", "00:05"], ["00:01", "00:03"], strict=False))

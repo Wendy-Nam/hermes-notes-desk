@@ -3033,6 +3033,16 @@ def _paragraph_fallback(text: str) -> str:
     return "\n\n".join(out_blocks)
 
 
+def _tidy_timed_reply(text: str, clock: str) -> str:
+    """Undo the model's usual slips on timed scripts: a preamble before the first line, and a time anchor
+    written twice around a speaker label ("[00:51] **질문자** [00:51]") or back to back."""
+    first = re.search(rf"(?m)^(?:\*\*[^*\n]+\*\*[ \t]*)?\[{clock}\]", text)
+    if first:
+        text = text[first.start():]
+    text = re.sub(rf"\[({clock})\][ \t]*(\*\*[^*\n]+\*\*)[ \t]*\[\1\]", r"\2 [\1]", text)
+    return re.sub(rf"\[({clock})\]([ \t]*\[\1\])+", r"[\1]", text)
+
+
 def _stamps_kept(source: list[str], output: list[str], *, strict: bool) -> bool:
     """Time anchors in a refined chunk: never invented or reordered. Timed scripts may merge a few (80% kept)."""
     if strict or not source:
@@ -3141,6 +3151,8 @@ def refine_transcript_text(
             if not stamps:
                 cleaned_out = re.sub(rf"(?m)^(\*\*[^*\n]+\*\*)?[ \t]*\[?{clock}\]?(?:[ \t]*[:：])?(?=[ \t]|$)",
                                      r"\1", cleaned_out)
+            if timed is not None and stamps:
+                cleaned_out = _tidy_timed_reply(cleaned_out, clock)
             if not _stamps_kept(stamps, source_stamps.findall(cleaned_out), strict=timed is None):
                 continue
             if len(cleaned_out) >= int(len(ch) * 0.62):
