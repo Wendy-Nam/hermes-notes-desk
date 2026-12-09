@@ -4203,7 +4203,8 @@ def _one_line(text: str, limit: int = 140) -> str:
                      if not re.match(r"\s*(#|>\s*\[!|---)", ln))
     plain = re.sub(r"[#>*_`|\[\]]+", " ", body)
     plain = re.sub(r"\s+", " ", plain).strip()
-    sentence = re.split(r"(?<=[.!?])\s", plain, maxsplit=1)[0]
+    plain = re.sub(r"^\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.\s*[—-]?\s*", "", plain)  # Google snippet date prefix
+    sentence = re.split(r"(?<=[^\d\s][.!?])\s", plain, maxsplit=1)[0]
     return sentence[:limit].rstrip() + ("…" if len(sentence) > limit else "")
 
 
@@ -4293,13 +4294,207 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None, 
     return {"ok": True, "item_id": rollup_id, "md_path": str(md_path), "model": used_model}
 
 
-def add_rollup_sources(rollup_id: str, add_ids: list[str]) -> dict[str, Any]:
-    meta = load_meta(rollup_id)
-    if meta.get("source_type") != "series_rollup":
-        raise ValueError("통합 노트에만 자료를 추가할 수 있습니다.")
-    ids = [s["id"] for s in meta.get("sources", []) if isinstance(s, dict) and s.get("id")]
-    ids += [i for i in add_ids if i not in ids and i != rollup_id]
-    return generate_series_rollup(meta.get("series") or meta.get("title", ""), ids, rollup_id=rollup_id)
+# ---------------------------------------------------------------------------
+# Notebooks (NotebookLM-style): sources on the left, grounded chat, studio outputs
+# ---------------------------------------------------------------------------
+
+NOTEBOOK_RE = re.compile(r"nb_[0-9a-f]{10}\Z")
+_NOTEBOOK_ITEM_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._-]{1,120}\Z")
+
+
+def _item_exists(item_id: str) -> bool:
+    return bool(_NOTEBOOK_ITEM_RE.fullmatch(str(item_id))) and item_available(str(item_id))
+STUDIO_KINDS = {
+    "briefing": ("브리핑 문서", "모든 자료를 종합한 브리핑 문서를 쓴다. 첫 줄 '## 핵심 요약' 아래 결론을 3~5문장으로 쓰고, 이어 주제별 핵심 내용, 자료 간 일치·충돌, 시사점을 정리한다."),
+    "study_guide": ("학습 가이드", "학습 가이드를 쓴다. 핵심 개념 설명, 용어 사전(표), 단답형 퀴즈 10문항과 정답, 서술형 질문 5개를 담는다."),
+    "faq": ("자주 묻는 질문", "자료를 처음 보는 사람이 물을 만한 질문 10~15개와 자료에 근거한 답을 '### Q.' 형식으로 쓴다."),
+    "timeline": ("타임라인", "자료에 나온 사건·결정·발표를 날짜순 표(날짜 | 사건 | 근거)로 정리하고, 아래에 등장인물·조직을 한 줄씩 소개한다. 날짜가 없으면 순서만 쓴다."),
+    "mindmap": ("마인드맵", "자료 전체를 하나의 Mermaid mindmap으로 그린다. 루트는 주제, 2~3단계까지 핵심 개념만 쓴다. 코드 블록 아래에 가지별 한 줄 설명을 붙인다."),
+}
+
+
+def _notebook_dir() -> Path:
+    path = STATE_DIR / "notebooks"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _notebook_path(notebook_id: str) -> Path:
+    if not NOTEBOOK_RE.fullmatch(notebook_id or ""):
+        raise ValueError("노트북을 찾을 수 없습니다.")
+    return _notebook_dir() / f"{notebook_id}.json"
+
+
+@contextmanager
+def _notebook_lock(notebook_id: str):
+    path = _notebook_path(notebook_id).with_suffix(".lock")
+    with path.open("a") as lock:
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _notebook_read(notebook_id: str) -> dict[str, Any]:
+    path = _notebook_path(notebook_id)
+    if not path.is_file():
+        raise ValueError("노트북을 찾을 수 없습니다.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _notebook_write(nb: dict[str, Any]) -> None:
+    nb["updated_at"] = datetime.now(KST).isoformat(timespec="seconds")
+    path = _notebook_path(nb["id"])
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(nb, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def notebook_list() -> list[dict[str, Any]]:
+    out = []
+    for path in _notebook_dir().glob("nb_*.json"):
+        try:
+            nb = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.append({"id": nb["id"], "title": nb.get("title", ""), "emoji": nb.get("emoji", ""),
+                    "source_count": len(nb.get("sources", [])), "updated_at": nb.get("updated_at", "")})
+    return sorted(out, key=lambda nb: nb["updated_at"], reverse=True)
+
+
+def notebook_create(title: str = "", source_ids: list[str] | None = None) -> dict[str, Any]:
+    nb = {"id": "nb_" + os.urandom(5).hex(), "title": (title or "제목 없는 노트북").strip()[:120],
+          "created_at": datetime.now(KST).isoformat(timespec="seconds"), "sources": [], "outputs": [], "chat": []}
+    _notebook_write(nb)
+    if source_ids:
+        return notebook_update(nb["id"], add_ids=source_ids)
+    return notebook_get(nb["id"])
+
+
+def _notebook_source(item_id: str) -> dict[str, Any] | None:
+    if not _item_exists(item_id):
+        return None
+    meta = load_meta(item_id)
+    _, summary = _rollup_source_text(item_id, meta.get("category", ""))
+    return {"id": item_id, "title": meta.get("title", item_id), "summary": summary,
+            "type": meta.get("source_type") or meta.get("kind") or "",
+            "ref": meta.get("source_ref") or "", "views": sorted(p.stem for p in (ITEMS_DIR / item_id / "views").glob("*.md"))}
+
+
+def notebook_get(notebook_id: str) -> dict[str, Any]:
+    nb = _notebook_read(notebook_id)
+    sources = []
+    for entry in nb.get("sources", []):
+        source = _notebook_source(entry["id"])
+        if source:
+            sources.append({**source, "summary": entry.get("summary") or source["summary"]})
+    return {**nb, "sources": sources}
+
+
+def notebook_update(notebook_id: str, *, title: str | None = None, emoji: str | None = None,
+                    add_ids: list[str] | None = None, remove_ids: list[str] | None = None,
+                    remove_output: str | None = None) -> dict[str, Any]:
+    with _notebook_lock(notebook_id):
+        nb = _notebook_read(notebook_id)
+        if title is not None and title.strip():
+            nb["title"] = title.strip()[:120]
+        if emoji is not None:
+            nb["emoji"] = emoji[:4]
+        have = {s["id"] for s in nb["sources"]}
+        for item_id in add_ids or []:
+            if item_id not in have and _item_exists(item_id):
+                _, summary = _rollup_source_text(item_id, load_meta(item_id).get("category", ""))
+                nb["sources"].append({"id": item_id, "summary": summary})
+                have.add(item_id)
+        if remove_ids:
+            nb["sources"] = [s for s in nb["sources"] if s["id"] not in set(remove_ids)]
+        if remove_output:
+            nb["outputs"] = [o for o in nb["outputs"] if o.get("id") != remove_output]
+        _notebook_write(nb)
+    return notebook_get(notebook_id)
+
+
+def notebook_delete(notebook_id: str) -> dict[str, Any]:
+    path = _notebook_path(notebook_id)
+    path.unlink(missing_ok=True)
+    path.with_suffix(".lock").unlink(missing_ok=True)
+    return {"ok": True}
+
+
+def _notebook_context(nb: dict[str, Any], source_ids: list[str] | None, budget: int = 60000) -> tuple[list[dict], str]:
+    """Selected sources numbered [S1].. and their text, trimmed evenly to fit the model budget."""
+    chosen = [s for s in nb["sources"] if not source_ids or s["id"] in source_ids]
+    if not chosen:
+        raise ValueError("왼쪽에서 자료를 하나 이상 선택해 주세요.")
+    texts = []
+    for s in chosen:
+        meta = load_meta(s["id"])
+        text, _ = _rollup_source_text(s["id"], meta.get("category", ""))
+        texts.append((meta.get("title", s["id"]), text))
+    share = max(2000, budget // len(texts))
+    blocks = [f"[S{i}] {title}\n{text[:share]}" for i, (title, text) in enumerate(texts, 1)]
+    numbered = [{"n": i, "id": s["id"], "title": t} for i, (s, (t, _)) in enumerate(zip(chosen, texts), 1)]
+    return numbered, "\n\n---\n\n".join(blocks)
+
+
+def notebook_ask(notebook_id: str, question: str, source_ids: list[str] | None = None) -> dict[str, Any]:
+    q = (question or "").strip()
+    if not q:
+        raise ValueError("질문을 입력해 주세요.")
+    nb = _notebook_read(notebook_id)
+    numbered, context = _notebook_context(nb, source_ids)
+    history = [m for m in nb.get("chat", [])[-8:] if m.get("role") in ("user", "assistant")]
+    sys_msg = (
+        "너는 사용자가 노트북에 넣은 자료만 근거로 답하는 리서치 도우미다. 자료는 [S1], [S2] …로 번호가 붙어 있다.\n"
+        "1. 첫 문장부터 답한다. 질문에 맞는 길이와 형식(짧은 답, 불릿, 표)을 고른다.\n"
+        "2. 주장마다 끝에 근거 자료 번호를 [S1]처럼 붙인다. 여러 개면 [S1][S3].\n"
+        "3. 자료에 없는 내용은 '자료에서 확인되지 않음'이라고 말하고 추측하지 않는다.\n"
+        "4. 자료끼리 다르게 말하면 차이를 밝힌다."
+    )
+    answer, model = llm_chat(
+        [{"role": "system", "content": _tutor_persona_prompt(load_tutor_persona()) + sys_msg},
+         *[{"role": m["role"], "content": m["content"]} for m in history],
+         {"role": "user", "content": f"<sources>\n{context}\n</sources>\n\n질문: {q}"}],
+        tier="detail", max_tokens=3000, temperature=0.3,
+    )
+    now = datetime.now(KST).isoformat(timespec="seconds")
+    reply = {"role": "assistant", "content": answer.strip(), "citations": numbered, "at": now}
+    with _notebook_lock(notebook_id):
+        nb = _notebook_read(notebook_id)
+        nb["chat"] = (nb.get("chat", []) + [{"role": "user", "content": q, "at": now}, reply])[-60:]
+        _notebook_write(nb)
+    return {"ok": True, "message": reply, "model": model}
+
+
+def notebook_clear_chat(notebook_id: str) -> dict[str, Any]:
+    with _notebook_lock(notebook_id):
+        nb = _notebook_read(notebook_id)
+        nb["chat"] = []
+        _notebook_write(nb)
+    return {"ok": True}
+
+
+def notebook_studio(notebook_id: str, kind: str, source_ids: list[str] | None = None) -> dict[str, Any]:
+    if kind not in STUDIO_KINDS:
+        raise ValueError("만들 수 없는 형식입니다.")
+    label, instruction = STUDIO_KINDS[kind]
+    nb = _notebook_read(notebook_id)
+    numbered, context = _notebook_context(nb, source_ids)
+    sys_msg = (
+        f"아래 자료([S1]…)만 근거로 한국어 {label}을(를) 마크다운으로 쓴다. {instruction} "
+        "인사나 작업 예고 없이 바로 본문을 시작한다. 주장마다 근거 자료를 [S1]처럼 표시하고, 자료에 없는 수치나 사실은 만들지 않는다."
+    )
+    out, model = llm_chat(
+        [{"role": "system", "content": sys_msg},
+         {"role": "user", "content": f"노트북: {nb.get('title', '')}\n\n{context}"}],
+        tier="detail", max_tokens=7000,
+    )
+    output = {"id": os.urandom(4).hex(), "kind": kind, "title": label, "markdown": out.strip(),
+              "citations": numbered, "created_at": datetime.now(KST).isoformat(timespec="seconds")}
+    with _notebook_lock(notebook_id):
+        nb = _notebook_read(notebook_id)
+        nb["outputs"] = [output] + nb.get("outputs", [])
+        _notebook_write(nb)
+    return {"ok": True, "output": output, "model": model}
 
 
 def web_search(query: str, limit: int = 8) -> list[dict[str, str]]:
