@@ -255,6 +255,7 @@ class PromptEchoTest(unittest.TestCase):
         segs = [
             {"start": 0, "end": 40, "text": "신경전형이 인기있는 용어 및 고유명사. Mnemosyne, OmniRoute, BukForge, Jev, Plaud."},
             {"start": 48, "end": 70, "text": "Mnemosyne, OmniRoute, BulkForge, Jel, LoRA, MCP."},
+            {"start": 70, "end": 78, "text": "Mnemaus, ESP, Bf, Fx, FxO, Lf, Fx, F., Fb5, F7, FxF, E, V, D..."},
             {"start": 78, "end": 90, "text": "안녕하세요. 남서아입니다. 사과, 배, 포도 다 좋아해요."},
         ]
         with patch.object(ne, "_prompt_terms", return_value={"mne", "omn", "bul", "jev", "lor", "mcp", "pla"}):

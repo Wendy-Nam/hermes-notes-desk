@@ -3084,6 +3084,9 @@ def _drop_hallucinated_segments(segments: list) -> list:
         items = [item.strip(" .\t") for item in re.split(r"[,，、]", text) if item.strip(" .\t")]
         if len(items) < 3 or any(len(item.split()) > 2 for item in items):
             return False
+        # Or the prompt garbled into letter soup: 'Mnemaus, ESP, Bf, Fx, FxO, Lf, ...'
+        if len(items) >= 8 and sum(1 for item in items if len(item) <= 4 and item.isascii()) * 10 >= len(items) * 7:
+            return True
         known = sum(1 for item in items if item.lower()[:3] in terms)
         return known * 2 >= len(items)
 
