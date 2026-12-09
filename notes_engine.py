@@ -4664,7 +4664,8 @@ def web_search(query: str, page: int = 0, limit: int = 10, _on_preview=None) -> 
             rows.pop()
         _on_preview(json.dumps(rows, ensure_ascii=False))
 
-    fast = [lambda: _web_search_hermes(query, page, limit)]
+    # Twice the rows asked for: JEV keeps the best `limit` and drops the unrelated ones.
+    fast = [lambda: _web_search_hermes(query, page, limit * 2)]
     if firecrawl:
         fast.append(lambda: _web_search_firecrawl(query, page, limit, firecrawl))
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(fast)) as pool:
@@ -4686,7 +4687,7 @@ def web_search(query: str, page: int = 0, limit: int = 10, _on_preview=None) -> 
             raise ValueError("웹 검색을 쓰려면 설정 → 외부 연동 → 크롤링에 Firecrawl 키나 Apify 토큰을 넣어 주세요.")
         raise ValueError("웹 검색 결과를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.")
     related = list(dict.fromkeys(_tidy_related(q) for q in related))
-    return {"results": rerank_web_results(query, results[:limit]), "related": related}
+    return {"results": rerank_web_results(query, results, limit), "related": related}
 
 
 # ---------------------------------------------------------------------------

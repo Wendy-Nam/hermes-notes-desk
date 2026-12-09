@@ -69,7 +69,8 @@ class RollupSourcesTests(unittest.TestCase):
             self.assertEqual(notes_jev.rerank_web_results("q", rows), rows)
         scores = {"r0": {"noul": 0.1}, "r1": {"noul": 0.9}}
         with patch.object(notes_jev, "_ask_answers", return_value=scores):
-            self.assertEqual([r["title"] for r in notes_jev.rerank_web_results("q", rows)], ["b", "a", "c"])
+            # "a" scored below the floor: unrelated, dropped. "c" was not scored, so it stays at the bottom.
+            self.assertEqual([r["title"] for r in notes_jev.rerank_web_results("q", rows)], ["b", "c"])
 
 
 if __name__ == "__main__":
