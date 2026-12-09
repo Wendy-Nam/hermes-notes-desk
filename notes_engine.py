@@ -4493,40 +4493,98 @@ def _web_search_apify(query: str, page: int, token: str) -> tuple[list[dict[str,
     return rows, related
 
 
-def web_search(query: str, page: int = 0, limit: int = 10) -> dict[str, list]:
+def _web_search_hermes(query: str, page: int, limit: int) -> list[dict[str, str]]:
+    """Hermes's own web search (its managed backend, a few seconds). Only exists inside the Hermes container."""
+    hermes = Path("/opt/hermes")
+    if not (hermes / "tools" / "web_tools.py").is_file():
+        return []
+    if str(hermes) not in sys.path:
+        sys.path.insert(0, str(hermes))
+    from tools.web_tools import web_search_tool  # type: ignore[import-not-found]
+    # ponytail: no page cursor here either, so ask for more and slice.
+    data = json.loads(web_search_tool(query, limit=min((page + 1) * limit, 40)) or "{}")
+    rows = (data.get("data") or {}).get("web") if isinstance(data, dict) else None
+    return [r for r in rows or [] if isinstance(r, dict)][page * limit:]
+
+
+def _snippet(text: str) -> str:
+    """One readable line from a result description: markdown links and images become their words."""
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text or "")
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    return _one_line(text, 200)
+
+
+def _tidy_related(query: str) -> str:
+    """Google's related searches split Korean words into syllables ('컨 시언 스 파트너스'). Glue lone syllables back."""
+    words = query.split()
+    out: list[str] = []
+    for i, word in enumerate(words):
+        lone = lambda w: len(w) == 1 and "가" <= w <= "힣"
+        if out and (lone(word) or lone(words[i - 1])):
+            out[-1] += word
+        else:
+            out.append(word)
+    return " ".join(out)
+
+
+def web_search(query: str, page: int = 0, limit: int = 10, _on_preview=None) -> dict[str, list]:
     """Web results as title, url, one-line summary, plus related searches when the source has them.
-    Firecrawl (a few seconds, needs its key), then Apify Google (20-40 s, needs its token).
-    JEV, when configured, reorders the page by relevance."""
+    Hermes search and Firecrawl answer in seconds; Apify Google (20-40 s) runs only when they found too little.
+    Rows show up through _on_preview as soon as a source answers; JEV, when configured, then reorders them."""
     from notes_jev import rerank_web_results
 
     query, page = query[:200], max(0, min(int(page), 9))
     config = runtime_config()
     firecrawl = config.get("FIRECRAWL_API_KEY", "").strip()
     apify = config.get("APIFY_API_TOKEN", "").strip()
-    rows: list[dict] = []
-    related: list[str] = []
-    attempts = [lambda: _web_search_firecrawl(query, page, limit, firecrawl)] if firecrawl else []
-    if apify:
-        attempts.append(lambda: _web_search_apify(query, page, apify))
-    if not attempts:
-        raise ValueError("웹 검색을 쓰려면 설정 → 외부 연동 → 크롤링에 Firecrawl 키나 Apify 토큰을 넣어 주세요.")
-    for attempt in attempts:
-        try:
-            found = attempt()
-        except (OSError, ValueError):
-            continue
-        rows, related = found if isinstance(found, tuple) else (found, [])
-        if rows:
-            break
     results: list[dict[str, str]] = []
-    for r in rows:
-        url = str(r.get("url") or "")
-        if url.startswith(("https://", "http://")) and len(results) < limit:
+    related: list[str] = []
+    per_site: dict[str, int] = {}
+
+    def add(rows: list[dict]) -> None:
+        seen = {r["url"] for r in results}
+        for r in rows:
+            url = str(r.get("url") or "")
+            site = urllib.parse.urlsplit(url).netloc.removeprefix("www.")
+            # Two per site, so one directory site cannot fill the page with the same facts.
+            if not url.startswith(("https://", "http://")) or url in seen or per_site.get(site, 0) >= 2:
+                continue
+            per_site[site] = per_site.get(site, 0) + 1
+            seen.add(url)
             results.append({"title": " ".join(str(r.get("title") or "").split())[:160] or url, "url": url,
-                            "summary": _one_line(str(r.get("description") or ""), 200)})
+                            "summary": _snippet(str(r.get("description") or r.get("snippet") or ""))})
+
+    def show() -> None:
+        if not _on_preview:
+            return
+        rows = [{"title": r["title"][:70], "url": r["url"][:300], "summary": r["summary"][:60]} for r in results]
+        while rows and len(json.dumps(rows, ensure_ascii=False)) > DRAFT_PREVIEW_CHARS:
+            rows.pop()
+        _on_preview(json.dumps(rows, ensure_ascii=False))
+
+    fast = [lambda: _web_search_hermes(query, page, limit)]
+    if firecrawl:
+        fast.append(lambda: _web_search_firecrawl(query, page, limit, firecrawl))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(fast)) as pool:
+        for done in concurrent.futures.as_completed([pool.submit(f) for f in fast]):
+            try:
+                add(done.result())
+            except Exception:
+                continue
+            show()
+    if len(results) < limit // 2 and apify:
+        try:
+            rows, related = _web_search_apify(query, page, apify)
+            add(rows)
+            show()
+        except (OSError, ValueError):
+            pass
     if not results:
+        if not (firecrawl or apify) and not Path("/opt/hermes/tools/web_tools.py").is_file():
+            raise ValueError("웹 검색을 쓰려면 설정 → 외부 연동 → 크롤링에 Firecrawl 키나 Apify 토큰을 넣어 주세요.")
         raise ValueError("웹 검색 결과를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.")
-    return {"results": rerank_web_results(query, results), "related": related}
+    related = list(dict.fromkeys(_tidy_related(q) for q in related))
+    return {"results": rerank_web_results(query, results[:limit]), "related": related}
 
 
 # ---------------------------------------------------------------------------

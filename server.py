@@ -1410,7 +1410,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                 page = int(body.get("page") or 0)
             except (TypeError, ValueError):
                 page = 0
-            jid = start_job("web_search", lambda: _call_engine(ne.web_search, query, page))
+            jid = start_job("web_search", lambda publish: _call_engine(ne.web_search, query, page, _on_preview=publish),
+                            preview_owner=self.tutor_owner())
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/ingest/url":

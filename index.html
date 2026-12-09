@@ -9460,10 +9460,22 @@ async function runDiscoverSearch(query, page = 0) {
   status.setAttribute("aria-busy", "true");
   try {
     const r = await postJson("/api/research/search", {query: scope ? `${query} ${scope}` : query, page});
-    const res = await pollJob(r.job_id, "웹 리서치");
-    const seen = new Set(research.results.map(item => item.url));
-    const fresh = (res?.results || []).filter(item => !seen.has(item.url)).map(item => ({...item, on: false}));
-    research.results = page ? [...research.results, ...fresh] : [...fresh, ...research.results];
+    // Rows show as soon as one source answers; the final list (reordered by relevance) replaces them.
+    const base = research.results;
+    const seen = new Set(base.map(item => item.url));
+    let fresh = [];
+    const place = rows => {
+      const ticked = new Set(fresh.filter(item => item.on).map(item => item.url));
+      fresh = rows.filter(item => !seen.has(item.url)).map(item => ({...item, on: ticked.has(item.url)}));
+      research.results = page ? [...base, ...fresh] : [...fresh, ...base];
+      renderDiscoverResults();
+    };
+    const res = await pollJob(r.job_id, "웹 리서치", reqJson, null, job => {
+      if (!job.preview_text) return;
+      try { place(JSON.parse(job.preview_text)); } catch { return; }
+      status.textContent = `${fresh.length}개 찾음 · 더 찾고 관련도순으로 정리하는 중…`;
+    });
+    place(res?.results || []);
     Object.assign(research, {query, page, related: res?.related || research.related});
     status.textContent = fresh.length ? `${fresh.length}개를 새로 찾았습니다. 넣을 자료를 체크하세요.` : "새로 찾은 자료가 없습니다. 다른 표현으로 찾아 보세요.";
   } catch (e) {

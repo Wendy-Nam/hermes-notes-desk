@@ -13,5 +13,10 @@ class SpeakerLabelTest(unittest.TestCase):
         self.assertEqual(out, "\n**면접관** [12:26]\n저희 공고는?\n**지원자** [57:36] 내년에는 **중요**")
 
 
+    def test_related_search_syllables_are_glued(self):
+        self.assertEqual(engine._tidy_related("컨 시언 스 파트너스 기업 정보"), "컨시언스파트너스 기업 정보")
+        self.assertEqual(engine._tidy_related("릴리스 AI 사용법"), "릴리스 AI 사용법")
+
+
 if __name__ == "__main__":
     unittest.main()
