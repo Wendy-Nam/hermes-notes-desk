@@ -4305,7 +4305,7 @@ _NOTEBOOK_ITEM_RE = re.compile(r"(?!\.{1,2}$)[a-zA-Z0-9._-]{1,120}\Z")
 def _item_exists(item_id: str) -> bool:
     return bool(_NOTEBOOK_ITEM_RE.fullmatch(str(item_id))) and item_available(str(item_id))
 STUDIO_KINDS = {
-    "briefing": ("브리핑 문서", "모든 자료를 종합한 브리핑 문서를 쓴다. 첫 줄 '## 핵심 요약' 아래 결론을 3~5문장으로 쓰고, 이어 주제별 핵심 내용, 자료 간 일치·충돌, 시사점을 정리한다."),
+    "briefing": ("통합 노트", "모든 자료를 종합한 통합 노트를 쓴다. 첫 줄 '## 핵심 요약' 아래 결론을 3~5문장으로 쓰고, 이어 주제별 핵심 내용, 자료 간 일치·충돌, 시사점을 정리한다."),
     "study_guide": ("학습 가이드", "학습 가이드를 쓴다. 핵심 개념 설명, 용어 사전(표), 단답형 퀴즈 10문항과 정답, 서술형 질문 5개를 담는다."),
     "faq": ("자주 묻는 질문", "자료를 처음 보는 사람이 물을 만한 질문 10~15개와 자료에 근거한 답을 '### Q.' 형식으로 쓴다."),
     "timeline": ("타임라인", "자료에 나온 사건·결정·발표를 날짜순 표(날짜 | 사건 | 근거)로 정리하고, 아래에 등장인물·조직을 한 줄씩 소개한다. 날짜가 없으면 순서만 쓴다."),
@@ -4363,7 +4363,7 @@ def notebook_list() -> list[dict[str, Any]]:
 
 def notebook_create(title: str = "", source_ids: list[str] | None = None) -> dict[str, Any]:
     nb = {"id": "nb_" + os.urandom(5).hex(), "title": (title or "제목 없는 통합").strip()[:120],
-          "created_at": datetime.now(KST).isoformat(timespec="seconds"), "sources": [], "outputs": [], "chat": []}
+          "created_at": datetime.now(KST).isoformat(timespec="seconds"), "sources": [], "outputs": []}
     _notebook_write(nb)
     if source_ids:
         return notebook_update(nb["id"], add_ids=source_ids)
@@ -4434,43 +4434,6 @@ def _notebook_context(nb: dict[str, Any], source_ids: list[str] | None, budget: 
     blocks = [f"[S{i}] {title}\n{text[:share]}" for i, (title, text) in enumerate(texts, 1)]
     numbered = [{"n": i, "id": s["id"], "title": t} for i, (s, (t, _)) in enumerate(zip(chosen, texts), 1)]
     return numbered, "\n\n---\n\n".join(blocks)
-
-
-def notebook_ask(notebook_id: str, question: str, source_ids: list[str] | None = None) -> dict[str, Any]:
-    q = (question or "").strip()
-    if not q:
-        raise ValueError("질문을 입력해 주세요.")
-    nb = _notebook_read(notebook_id)
-    numbered, context = _notebook_context(nb, source_ids)
-    history = [m for m in nb.get("chat", [])[-8:] if m.get("role") in ("user", "assistant")]
-    sys_msg = (
-        "너는 사용자가 통합에 넣은 자료만 근거로 답하는 리서치 도우미다. 자료는 [S1], [S2] …로 번호가 붙어 있다.\n"
-        "1. 첫 문장부터 답한다. 질문에 맞는 길이와 형식(짧은 답, 불릿, 표)을 고른다.\n"
-        "2. 주장마다 끝에 근거 자료 번호를 [S1]처럼 붙인다. 여러 개면 [S1][S3].\n"
-        "3. 자료에 없는 내용은 '자료에서 확인되지 않음'이라고 말하고 추측하지 않는다.\n"
-        "4. 자료끼리 다르게 말하면 차이를 밝힌다."
-    )
-    answer, model = llm_chat(
-        [{"role": "system", "content": _tutor_persona_prompt(load_tutor_persona()) + sys_msg},
-         *[{"role": m["role"], "content": m["content"]} for m in history],
-         {"role": "user", "content": f"<sources>\n{context}\n</sources>\n\n질문: {q}"}],
-        tier="detail", max_tokens=3000, temperature=0.3,
-    )
-    now = datetime.now(KST).isoformat(timespec="seconds")
-    reply = {"role": "assistant", "content": answer.strip(), "citations": numbered, "at": now}
-    with _notebook_lock(notebook_id):
-        nb = _notebook_read(notebook_id)
-        nb["chat"] = (nb.get("chat", []) + [{"role": "user", "content": q, "at": now}, reply])[-60:]
-        _notebook_write(nb)
-    return {"ok": True, "message": reply, "model": model}
-
-
-def notebook_clear_chat(notebook_id: str) -> dict[str, Any]:
-    with _notebook_lock(notebook_id):
-        nb = _notebook_read(notebook_id)
-        nb["chat"] = []
-        _notebook_write(nb)
-    return {"ok": True}
 
 
 def notebook_studio(notebook_id: str, kind: str, source_ids: list[str] | None = None) -> dict[str, Any]:

@@ -379,7 +379,6 @@
   .nb-title { flex: 1; min-width: 0; border: 0; background: transparent; font: 700 var(--text-heading)/1.3 inherit; color: var(--ink-strong); padding: 4px 6px; border-radius: 8px; }
   .nb-title:hover, .nb-title:focus { background: var(--surface); outline: 1px solid var(--rule-strong); }
   .nb-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
-  .nb-chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rule); }
   .nb-sources { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 22px; border-bottom: 1px solid var(--rule); align-items: center; }
   .nb-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 4px 4px 4px 10px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--surface); font-size: 13px; color: var(--ink); cursor: pointer; }
   .nb-chip b { color: var(--accent); font-weight: 700; }
@@ -387,22 +386,10 @@
   .nb-chip .x { border: 0; background: none; color: var(--soft); cursor: pointer; padding: 0 6px; font-size: 15px; line-height: 1; }
   .nb-chip .x:hover { color: var(--ink-strong); }
   .nb-hint { color: var(--muted); font-size: 13px; }
-  .nb-messages { flex: 1; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 16px; }
   .nb-empty { margin: auto; max-width: 460px; text-align: center; color: var(--muted); }
   .nb-empty h3 { color: var(--ink-strong); margin: 0 0 8px; }
-  .nb-guide { background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; padding: 18px 20px; }
-  .nb-guide h4 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
-  .nb-guide ul { margin: 8px 0 0; padding-left: 18px; }
-  .nb-msg { max-width: 760px; }
-  .nb-msg.user { align-self: flex-end; background: var(--ink-strong); color: #fff; padding: 10px 14px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
-  .nb-msg.assistant { background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 18px; line-height: 1.7; }
-  .nb-msg.assistant p:first-child { margin-top: 0; } .nb-msg.assistant p:last-child { margin-bottom: 0; }
   .nb-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; margin: 0 1px; border-radius: 999px; border: 0; background: var(--accent-tint); color: var(--accent); font: 700 11px/1 inherit; cursor: pointer; vertical-align: 1px; }
   .nb-cite:hover { background: var(--accent); color: #fff; }
-  .nb-suggest { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
-  .nb-suggest button { border: 1px solid var(--rule-strong); background: var(--surface); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-  .nb-ask { display: flex; gap: 8px; padding: 14px 22px 18px; }
-  .nb-ask textarea { flex: 1; min-height: 46px; max-height: 160px; resize: none; border: 1px solid var(--rule-strong); border-radius: 14px; padding: 12px 14px; font: inherit; background: var(--surface); }
   .nb-studio { overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
   .nb-studio h3 { margin: 0; font-size: 15px; color: var(--ink-strong); }
   .nb-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -414,11 +401,6 @@
   .nb-outputs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .nb-outputs button.open { width: 100%; display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); font: inherit; cursor: pointer; }
   .nb-outputs small { color: var(--soft); white-space: nowrap; }
-  .nb-viewer { position: fixed; inset: 6vh 8vw; z-index: 60; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 16px; box-shadow: 0 24px 60px rgba(0,0,0,.2); }
-  .nb-viewer[hidden] { display: none; }
-  .nb-viewer header { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--rule); }
-  .nb-viewer header h3 { flex: 1; margin: 0; }
-  .nb-viewer .reader-content { flex: 1; overflow-y: auto; padding: 24px 32px; }
   .nb-home { flex: 1; overflow-y: auto; padding: 32px; }
   .nb-home h2 { margin: 0 0 18px; color: var(--ink-strong); }
   .nb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
@@ -449,9 +431,19 @@
   .item-card.in-notebook { box-shadow: inset 3px 0 0 var(--accent); }
   .notebook-open .item-card input[type=checkbox] { opacity: 1; }
   /* Keep chat readable on wide screens; the notebook has its own chat, so hide the tutor bubble. */
-  .nb-messages, .nb-ask, .nb-sources { padding-inline: max(22px, calc((100% - 800px) / 2)); }
-  .notebook-open .chat-fab { display: none; }
-  @media (max-width: 1100px) { .nb-body { grid-template-columns: 1fr; } .nb-studio { border-top: 1px solid var(--rule); max-height: 40vh; } .nb-chat { border-right: 0; } }
+  .nb-main { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--rule); }
+  .nb-sources { padding-inline: max(22px, calc((100% - 840px) / 2)); }
+  .nb-doc { flex: 1; overflow-y: auto; padding: 24px max(22px, calc((100% - 840px) / 2)) 48px; }
+  .nb-paper { background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; padding: 28px 36px; box-shadow: 0 1px 2px rgba(20,24,38,.04), 0 12px 32px rgba(20,24,38,.035); }
+  .nb-paper-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--rule); }
+  .nb-paper-head h2 { flex: 1; margin: 0; font-size: 22px; color: var(--ink-strong); }
+  .nb-paper .reader-content { line-height: 1.76; }
+  .nb-guide-list { margin: 0 0 22px; padding-left: 20px; display: grid; gap: 14px; }
+  .nb-guide-list p { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .nb-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 650; color: var(--ink-strong); cursor: pointer; text-align: left; }
+  .nb-link:hover { color: var(--link); text-decoration: underline; }
+  .nb-outputs button.open.active { border-color: var(--accent); background: var(--accent-tint); }
+  @media (max-width: 1100px) { .nb-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; } .nb-studio { border-top: 1px solid var(--rule); max-height: 38vh; } .nb-main { border-right: 0; } .nb-paper { padding: 22px 20px; } }
   .split-source {
     width: 0; overflow: hidden; visibility: hidden; border-right: 0 solid var(--rule);
     background: #FAF9F6; transition: width 180ms var(--ease); display: flex; flex-direction: column;
@@ -2007,9 +1999,9 @@
 
 <!-- Ingest Modal -->
 <dialog class="modal nb-discover" id="nbDiscover" aria-labelledby="nbDiscoverTitle">
-  <header><h2 id="nbDiscoverTitle">자료 찾기</h2>
+  <header><h2 id="nbDiscoverTitle">웹 리서치</h2>
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-  <p class="lead">조사할 주제를 쓰면 웹에서 자료를 찾아 한 줄로 요약해 보여 줍니다. 고른 자료는 노트로 가져와 이 통합에 넣습니다.</p>
+  <p class="lead">조사할 주제를 쓰면 웹에서 자료를 찾아 한 줄로 요약해 보여 줍니다. 고른 자료를 노트로 가져와 하나의 통합 노트로 정리합니다.</p>
   <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="예: 2026 B2B 세일즈 AI 에이전트 도입 사례" aria-label="조사할 주제" />
     <button type="submit" class="btn btn-primary btn-sm">찾기</button></form>
   <ul class="nb-results" id="nbResults"></ul>
@@ -2028,6 +2020,7 @@
       <button type="button" data-source="audio" aria-pressed="false">녹음</button>
       <button type="button" data-source="file" aria-pressed="true">문서</button>
       <button type="button" data-source="url" aria-pressed="false">링크</button>
+      <button type="button" onclick="closeIngestModal(); openDiscover()">웹 리서치</button>
     </div>
     <div id="ingestAudioField" hidden>
       <button class="dropzone" type="button" id="audioDropZone" onclick="document.getElementById('audioInput').click()">
@@ -9298,9 +9291,9 @@ async function uploadVideo(file) {
 // notebook is open, ticking a note adds it and unticking removes it.
 // ---------------------------------------------------------------------------
 // var, not const: prepareWorkspaceMode and the list renderer can run before this line.
-var notebook = {data: null, lastId: "", busy: new Set(), results: [], importing: false};
+var notebook = {data: null, lastId: "", busy: new Set(), results: [], importing: false, outputId: ""};
 const NB_TOOLS = [
-  ["briefing", "브리핑 문서", "결론과 핵심을 한 문서로"],
+  ["briefing", "통합 노트", "자료 전체를 한 문서로"],
   ["study_guide", "학습 가이드", "개념·용어·퀴즈"],
   ["faq", "자주 묻는 질문", "질문과 답 10~15개"],
   ["timeline", "타임라인", "날짜순 사건 표"],
@@ -9344,7 +9337,7 @@ async function openNotebookHome() {
   let list = [];
   try { list = (await reqJson("/api/notebooks")).notebooks || []; } catch (e) { pane.innerHTML = `<div class="nb-home"><p>${escapeHtml(e.message)}</p></div>`; return; }
   pane.innerHTML = `<div class="nb-home"><h2>통합</h2>
-    <p class="nb-hint" style="margin:-8px 0 20px">여러 자료를 하나로 모아 자료에 근거해 묻고, 브리핑·학습 가이드·FAQ를 만듭니다. 자료는 왼쪽 목록에서 체크해 넣습니다.</p>
+    <p class="nb-hint" style="margin:-8px 0 20px">여러 자료를 하나로 모아 통합 노트·학습 가이드·FAQ·타임라인을 만듭니다. 자료는 왼쪽 목록에서 체크해 넣습니다.</p>
     <div class="nb-grid"><button type="button" class="nb-card new" id="nbNew">+ 새 통합</button>
     ${list.map(nb => `<button type="button" class="nb-card" data-nb="${nb.id}"><strong>${escapeHtml(nb.title)}</strong>
       <small>자료 ${nb.source_count}개 · ${escapeHtml((nb.updated_at || "").slice(0, 10))}</small></button>`).join("")}</div></div>`;
@@ -9402,47 +9395,35 @@ function renderNotebook() {
     <header class="nb-head">
       <button type="button" class="btn btn-ghost btn-sm" id="nbHome" aria-label="통합 목록">←</button>
       <input class="nb-title" id="nbTitle" value="${escapeHtml(nb.title)}" aria-label="통합 제목" maxlength="120" />
-      <button type="button" class="btn btn-primary btn-sm" id="nbDiscoverBtn">+ 자료 찾기</button>
-      <div class="menu-wrap"><button type="button" class="btn btn-ghost btn-sm" id="nbMore" aria-label="통합 메뉴">⋯</button></div>
+      <button type="button" class="btn btn-primary btn-sm" id="nbDiscoverBtn">+ 웹 리서치</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="nbDelete">삭제</button>
     </header>
     <div class="nb-body">
-      <section class="nb-chat" aria-label="자료 기반 대화">
+      <section class="nb-main" aria-label="통합 노트">
         <div class="nb-sources" id="nbSources"></div>
-        <div class="nb-messages" id="nbMessages" aria-live="polite"></div>
-        <form class="nb-ask" id="nbAsk">
-          <textarea id="nbQuestion" rows="1" placeholder="${nb.sources.length ? `자료 ${nb.sources.length}개에 대해 질문하세요` : "먼저 자료를 넣어 주세요"}" aria-label="질문"></textarea>
-          <button type="submit" class="btn btn-primary">보내기</button>
-        </form>
+        <div class="nb-doc" id="nbDoc"></div>
       </section>
-      <aside class="nb-studio" aria-label="스튜디오">
-        <h3>스튜디오</h3>
+      <aside class="nb-studio" aria-label="만들기">
+        <h3>만들기</h3>
         <div class="nb-tools">${NB_TOOLS.map(([kind, label, hint]) => `<button type="button" class="nb-tool" data-kind="${kind}" ${notebook.busy.has(kind) ? "disabled" : ""}>
           <strong>${notebook.busy.has(kind) ? "만드는 중…" : label}</strong><small>${hint}</small></button>`).join("")}</div>
         <h3>만든 노트</h3>
         <ul class="nb-outputs" id="nbOutputs"></ul>
       </aside>
-    </div>
-    <div class="nb-viewer" id="nbViewer" hidden></div>`;
+    </div>`;
   pane.querySelector("#nbHome").onclick = openNotebookHome;
   pane.querySelector("#nbTitle").onchange = async event => {
     notebook.data = (await nbJson(`/api/notebooks/${nb.id}`, {title: event.target.value})).notebook;
   };
   pane.querySelector("#nbDiscoverBtn").onclick = openDiscover;
-  pane.querySelector("#nbMore").onclick = async () => {
-    const action = prompt("1: 대화 지우기  2: 통합 삭제", "");
-    if (action === "1") { await nbJson(`/api/notebooks/${nb.id}/clear-chat`); openNotebook(nb.id); }
-    if (action === "2" && confirm(`'${nb.title}' 통합을 삭제할까요? 자료 노트는 그대로 남습니다.`)) {
-      await nbJson(`/api/notebooks/${nb.id}/delete`);
-      openNotebookHome();
-    }
+  pane.querySelector("#nbDelete").onclick = async () => {
+    if (!confirm(`'${nb.title}' 통합을 삭제할까요? 자료 노트는 그대로 남습니다.`)) return;
+    await nbJson(`/api/notebooks/${nb.id}/delete`);
+    openNotebookHome();
   };
-  const question = pane.querySelector("#nbQuestion");
-  question.oninput = () => { question.style.height = "auto"; question.style.height = `${Math.min(question.scrollHeight, 160)}px`; };
-  question.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); askNotebook(); } };
-  pane.querySelector("#nbAsk").onsubmit = event => { event.preventDefault(); askNotebook(); };
   for (const tool of pane.querySelectorAll(".nb-tool")) tool.onclick = () => runStudio(tool.dataset.kind);
   renderNotebookSources();
-  renderNotebookMessages();
+  renderNotebookDoc();
   renderNotebookOutputs();
 }
 
@@ -9453,8 +9434,7 @@ function renderNotebookSources() {
   box.innerHTML = nb.sources.length
     ? nb.sources.map((src, i) => `<span class="nb-chip" data-id="${escapeHtml(src.id)}" title="${escapeHtml(src.summary || src.title)}">
         <b>${i + 1}</b><span>${escapeHtml(src.title)}</span><button type="button" class="x" aria-label="${escapeHtml(src.title)} 빼기">×</button></span>`).join("")
-      + '<span class="nb-hint">왼쪽 목록에서 체크해 자료를 더 넣을 수 있습니다</span>'
-    : '<span class="nb-hint">왼쪽 목록에서 노트를 체크하거나 <b>+ 자료 찾기</b>로 웹 자료를 가져오세요.</span>';
+    : '<span class="nb-hint">왼쪽 목록에서 노트를 체크하거나 <b>+ 웹 리서치</b>로 웹 자료를 가져오세요.</span>';
   for (const chip of box.querySelectorAll(".nb-chip")) {
     chip.onclick = event => {
       if (event.target.closest(".x")) notebookToggleSource(chip.dataset.id, false);
@@ -9463,52 +9443,51 @@ function renderNotebookSources() {
   }
 }
 
-function renderNotebookMessages() {
+// Center: the chosen output, or a guide to the sources until something is made.
+function renderNotebookDoc() {
   const nb = notebook.data;
-  const box = document.getElementById("nbMessages");
+  const box = document.getElementById("nbDoc");
   if (!box) return;
-  if (!nb.chat.length) {
-    box.innerHTML = nb.sources.length ? `<div class="nb-guide"><h4>자료 안내</h4>
-        <ul>${nb.sources.map((src, i) => `<li><button type="button" class="nb-cite" data-source="${escapeHtml(src.id)}">${i + 1}</button> <strong>${escapeHtml(src.title)}</strong> — ${escapeHtml(src.summary || "")}</li>`).join("")}</ul>
-        <div class="nb-suggest">${["전체 내용을 다섯 줄로 요약해 줘", "자료끼리 다르게 말하는 부분은?", "핵심 용어를 정리해 줘"].map(q => `<button type="button">${q}</button>`).join("")}</div></div>`
-      : '<div class="nb-empty"><h3>자료를 넣어 시작하세요</h3><p>왼쪽 목록에서 노트를 체크하면 이 통합의 자료가 됩니다. 웹에서 새 자료를 찾으려면 위의 <b>+ 자료 찾기</b>를 누르세요.</p></div>';
-    for (const button of box.querySelectorAll(".nb-suggest button")) button.onclick = () => askNotebook(button.textContent);
-  } else {
-    box.innerHTML = nb.chat.map(msg => msg.role === "user"
-      ? `<div class="nb-msg user">${escapeHtml(msg.content)}</div>`
-      : `<div class="nb-msg assistant">${nbMarkdown(msg.content, msg.citations)}</div>`).join("");
+  const out = nb.outputs.find(item => item.id === notebook.outputId) || nb.outputs[0];
+  if (out) {
+    notebook.outputId = out.id;
+    box.innerHTML = `<article class="nb-paper">
+      <div class="nb-paper-head"><h2>${escapeHtml(out.title)}</h2>
+        <span class="nb-hint">${escapeHtml((out.created_at || "").slice(0, 16).replace("T", " "))} · 자료 ${out.citations?.length || 0}개</span>
+        <button type="button" class="btn btn-sm" data-copy>복사</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-remove>삭제</button></div>
+      <div class="reader-content">${nbMarkdown(out.markdown, out.citations)}</div></article>`;
+    bindCitations(box);
+    renderMermaidBlocks(box).catch(() => {});
+    box.querySelector("[data-copy]").onclick = () => navigator.clipboard.writeText(out.markdown).then(() => toast("복사했습니다."));
+    box.querySelector("[data-remove]").onclick = async () => {
+      notebook.data = (await nbJson(`/api/notebooks/${nb.id}`, {remove_output: out.id})).notebook;
+      notebook.outputId = "";
+      renderNotebookDoc();
+      renderNotebookOutputs();
+    };
+    return;
   }
-  bindCitations(box);
-  box.scrollTop = box.scrollHeight;
+  box.innerHTML = nb.sources.length
+    ? `<article class="nb-paper"><div class="nb-paper-head"><h2>자료 ${nb.sources.length}개</h2></div>
+        <ol class="nb-guide-list">${nb.sources.map(src => `<li><button type="button" class="nb-link" data-source="${escapeHtml(src.id)}">${escapeHtml(src.title)}</button>
+          <p>${escapeHtml(src.summary || "")}</p></li>`).join("")}</ol>
+        <button type="button" class="btn btn-primary" id="nbMakeFirst"${notebook.busy.has("briefing") ? " disabled" : ""}>${notebook.busy.has("briefing") ? "통합 노트 만드는 중…" : "통합 노트 만들기"}</button></article>`
+    : '<div class="nb-empty"><h3>자료를 넣어 시작하세요</h3><p>왼쪽 목록에서 노트를 체크하면 이 통합의 자료가 됩니다. 웹에서 새 자료를 찾으려면 위의 <b>+ 웹 리서치</b>를 누르세요.</p></div>';
+  for (const link of box.querySelectorAll("[data-source]")) link.onclick = () => openItem(link.dataset.source);
+  box.querySelector("#nbMakeFirst")?.addEventListener("click", () => runStudio("briefing"));
 }
 
 function renderNotebookOutputs() {
   const list = document.getElementById("nbOutputs");
   if (!list) return;
   const outputs = notebook.data.outputs || [];
-  list.innerHTML = outputs.length ? outputs.map(out => `<li><button type="button" class="open" data-out="${out.id}">
+  list.innerHTML = outputs.length ? outputs.map(out => `<li><button type="button" class="open${out.id === notebook.outputId ? " active" : ""}" data-out="${out.id}">
       <span>${escapeHtml(out.title)}</span><small>${escapeHtml((out.created_at || "").slice(5, 16).replace("T", " "))}</small></button></li>`).join("")
-    : '<li class="nb-hint">위 버튼을 누르면 선택한 자료로 노트를 만듭니다.</li>';
-  for (const button of list.querySelectorAll("[data-out]")) button.onclick = () => showNotebookOutput(button.dataset.out);
-}
-
-function showNotebookOutput(outputId) {
-  const out = notebook.data.outputs.find(item => item.id === outputId);
-  const viewer = document.getElementById("nbViewer");
-  if (!out || !viewer) return;
-  viewer.innerHTML = `<header><h3>${escapeHtml(out.title)}</h3>
-      <button type="button" class="btn btn-sm" data-copy>복사</button>
-      <button type="button" class="btn btn-ghost btn-sm" data-delete>삭제</button>
-      <button type="button" class="icon-btn" data-close aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-    <div class="reader-content">${nbMarkdown(out.markdown, out.citations)}</div>`;
-  viewer.hidden = false;
-  bindCitations(viewer);
-  renderMermaidBlocks(viewer).catch(() => {});
-  viewer.querySelector("[data-close]").onclick = () => { viewer.hidden = true; };
-  viewer.querySelector("[data-copy]").onclick = () => navigator.clipboard.writeText(out.markdown).then(() => toast("복사했습니다."));
-  viewer.querySelector("[data-delete]").onclick = async () => {
-    notebook.data = (await nbJson(`/api/notebooks/${notebook.data.id}`, {remove_output: out.id})).notebook;
-    viewer.hidden = true;
+    : '<li class="nb-hint">만든 노트가 여기에 쌓입니다.</li>';
+  for (const button of list.querySelectorAll("[data-out]")) button.onclick = () => {
+    notebook.outputId = button.dataset.out;
+    renderNotebookDoc();
     renderNotebookOutputs();
   };
 }
@@ -9523,33 +9502,7 @@ async function notebookToggleSource(id, on) {
   }
   renderItemList();
   renderNotebookSources();
-  if (!notebook.data.chat.length) renderNotebookMessages();
-  const question = document.getElementById("nbQuestion");
-  if (question) question.placeholder = notebook.data.sources.length ? `자료 ${notebook.data.sources.length}개에 대해 질문하세요` : "먼저 자료를 넣어 주세요";
-}
-
-async function askNotebook(text) {
-  const nb = notebook.data;
-  const input = document.getElementById("nbQuestion");
-  const question = (text || input.value).trim();
-  if (!question || !nb) return;
-  if (!nb.sources.length) return toast("먼저 자료를 넣어 주세요.");
-  input.value = "";
-  input.style.height = "auto";
-  nb.chat.push({role: "user", content: question});
-  renderNotebookMessages();
-  const box = document.getElementById("nbMessages");
-  box.insertAdjacentHTML("beforeend", '<div class="nb-msg assistant nb-hint" id="nbThinking">자료를 읽고 답을 쓰는 중…</div>');
-  box.scrollTop = box.scrollHeight;
-  try {
-    const r = await nbJson(`/api/notebooks/${nb.id}/ask`, {question});
-    const res = await pollJob(r.job_id, "답변 작성", reqJson, null, null, 6 * 60 * 1000);
-    if (notebook.data?.id !== nb.id) return;
-    if (res?.message) nb.chat.push(res.message);
-  } catch (e) {
-    nb.chat.push({role: "assistant", content: `답을 만들지 못했습니다. ${e.message}`, citations: []});
-  }
-  if (notebook.data?.id === nb.id) renderNotebookMessages();
+  if (!notebook.data.outputs.length) renderNotebookDoc();
 }
 
 async function runStudio(kind) {
@@ -9562,9 +9515,9 @@ async function runStudio(kind) {
     const res = await pollJob(r.job_id, NB_TOOLS.find(tool => tool[0] === kind)[1] + " 만들기", reqJson, null, null, 11 * 60 * 1000);
     if (notebook.data?.id === nb.id && res?.output) {
       notebook.data.outputs.unshift(res.output);
+      notebook.outputId = res.output.id;
       notebook.busy.delete(kind);
       renderNotebook();
-      showNotebookOutput(res.output.id);
       return;
     }
   } catch (e) {
@@ -9621,7 +9574,7 @@ document.getElementById("nbSearchForm").addEventListener("submit", async event =
   document.getElementById("nbResults").innerHTML = "";
   try {
     const r = await nbJson("/api/research/search", {query});
-    const res = await pollJob(r.job_id, "자료 찾기");
+    const res = await pollJob(r.job_id, "웹 리서치");
     notebook.results = (res?.results || []).map((item, i) => ({...item, on: i < 5}));
     status.textContent = notebook.results.length ? "넣을 자료를 고르세요. 처음 5개를 미리 골라 두었습니다." : "찾은 자료가 없습니다. 다른 표현으로 찾아 보세요.";
   } catch (e) {
@@ -9631,8 +9584,8 @@ document.getElementById("nbSearchForm").addEventListener("submit", async event =
 });
 
 document.getElementById("nbImportBtn").addEventListener("click", async () => {
-  const nbId = notebook.data?.id;
-  if (!nbId || notebook.importing) return;
+  if (notebook.importing) return;
+  let nbId = notebook.data?.id;
   const linkBox = document.getElementById("nbLinks");
   const typed = linkBox.value.split(/\s+/).filter(line => /^https?:\/\//.test(line))
     .map(url => ({url, title: url, summary: "", on: true}));
@@ -9640,6 +9593,12 @@ document.getElementById("nbImportBtn").addEventListener("click", async () => {
   linkBox.value = "";
   const queue = notebook.results.filter(item => item.on && !item.state);
   if (!queue.length) return;
+  if (!nbId) {
+    // Started from + 추가 → 웹 리서치: the research becomes a new 통합 named after the query.
+    const title = document.getElementById("nbQuery").value.trim() || "웹 리서치";
+    nbId = (await nbJson("/api/notebooks", {title})).notebook.id;
+    await openNotebook(nbId);
+  }
   notebook.importing = true;
   const status = document.getElementById("nbDiscoverStatus");
   const button = document.getElementById("nbImportBtn");
@@ -9657,7 +9616,7 @@ document.getElementById("nbImportBtn").addEventListener("click", async () => {
         const res = await pollJob(r.job_id, "자료 가져오기", reqJson, null, null, 11 * 60 * 1000);
         if (!res?.item_id) throw new Error("no item");
         const updated = (await nbJson(`/api/notebooks/${nbId}`, {add_ids: [res.item_id]})).notebook;
-        if (notebook.data?.id === nbId) { notebook.data = updated; renderNotebookSources(); if (!updated.chat.length) renderNotebookMessages(); }
+        if (notebook.data?.id === nbId) { notebook.data = updated; renderNotebookSources(); if (!updated.outputs.length) renderNotebookDoc(); }
         item.state = "done";
         done++;
       } catch {
@@ -9674,6 +9633,10 @@ document.getElementById("nbImportBtn").addEventListener("click", async () => {
   toast(status.textContent, 5000);
   await loadItems({quiet: true});
   updateDiscoverCount();
+  if (done && notebook.data?.id === nbId) {
+    document.getElementById("nbDiscover").close();
+    runStudio("briefing");
+  }
 });
 
 async function uploadFilesAsRollup(files) {

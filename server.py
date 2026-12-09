@@ -1410,23 +1410,17 @@ class NotesHandler(BaseHTTPRequestHandler):
         if path == "/api/notebooks":
             ids = [str(i) for i in (body.get("source_ids") or []) if isinstance(i, str)][:100]
             return self.send_json(200, {"ok": True, "notebook": ne.notebook_create(str(body.get("title") or ""), ids)})
-        nb_post = re.fullmatch(r"/api/notebooks/(nb_[0-9a-f]{10})(?:/(ask|studio|delete|clear-chat))?", path)
+        nb_post = re.fullmatch(r"/api/notebooks/(nb_[0-9a-f]{10})(?:/(studio|delete))?", path)
         if nb_post:
             nb_id, action = nb_post[1], nb_post[2]
             selected = [str(i) for i in (body.get("source_ids") or []) if isinstance(i, str)][:100] or None
             try:
-                if action == "ask":
-                    question = str(body.get("question") or "")[:4000]
-                    jid = start_job("notebook_ask", lambda: _call_engine(ne.notebook_ask, nb_id, question, selected))
-                    return self.send_json(202, {"ok": True, "job_id": jid})
                 if action == "studio":
                     kind = str(body.get("kind") or "")
                     jid = start_job("notebook_studio", lambda: _call_engine(ne.notebook_studio, nb_id, kind, selected))
                     return self.send_json(202, {"ok": True, "job_id": jid})
                 if action == "delete":
                     return self.send_json(200, ne.notebook_delete(nb_id))
-                if action == "clear-chat":
-                    return self.send_json(200, ne.notebook_clear_chat(nb_id))
                 str_list = lambda key: [str(i) for i in (body.get(key) or []) if isinstance(i, str)][:100]
                 return self.send_json(200, {"ok": True, "notebook": ne.notebook_update(
                     nb_id, title=body.get("title") if isinstance(body.get("title"), str) else None,

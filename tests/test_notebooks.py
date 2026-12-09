@@ -32,16 +32,16 @@ class NotebookTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in nb["sources"]], ["b"])
         self.assertEqual(ne.notebook_list()[0]["source_count"], 1)
 
-    def test_ask_numbers_sources_and_saves_chat(self):
+    def test_studio_numbers_sources_and_saves_output(self):
         nb = ne.notebook_create("T", ["a", "b"])
-        with patch.object(ne, "llm_chat", return_value=("답 [S2]", "m")) as chat, \
-             patch.object(ne, "_tutor_persona_prompt", return_value=""), patch.object(ne, "load_tutor_persona", return_value={}):
-            res = ne.notebook_ask(nb["id"], "질문")
+        with patch.object(ne, "llm_chat", return_value=("본문 [S2]", "m")) as chat:
+            res = ne.notebook_studio(nb["id"], "briefing")
         prompt = chat.call_args[0][0][-1]["content"]
         self.assertIn("[S1] A\ntext of a", prompt)
         self.assertIn("[S2] B\ntext of b", prompt)
-        self.assertEqual(res["message"]["citations"][1], {"n": 2, "id": "b", "title": "B"})
-        self.assertEqual(len(ne.notebook_get(nb["id"])["chat"]), 2)
+        self.assertEqual(res["output"]["title"], "통합 노트")
+        self.assertEqual(res["output"]["citations"][1], {"n": 2, "id": "b", "title": "B"})
+        self.assertEqual(len(ne.notebook_get(nb["id"])["outputs"]), 1)
 
     def test_studio_needs_sources_and_valid_kind(self):
         nb = ne.notebook_create("T")
