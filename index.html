@@ -1297,10 +1297,11 @@
   .ingest-head, .ingest-footer { display: flex; align-items: center; }
   .ingest-head { justify-content: space-between; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
   .ingest-head h2 { margin: 0; color: var(--ink-strong); font-size: var(--text-heading); }
-  .ingest-form { display: grid; gap: 20px; padding: 20px 22px; }
+  .ingest-modal[open] { display: flex; flex-direction: column; overflow: hidden; }
+  .ingest-form { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 0; }
   .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
-  .ingest-source { display: flex; gap: 3px; width: fit-content; padding: 3px; border-radius: 9px; background: var(--stone); }
-  .ingest-source button { min-width: 64px; padding: 6px 15px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+  .ingest-source { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
+  .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
   .ingest-form .dropzone:hover { background: var(--accent-tint); }
@@ -1309,11 +1310,15 @@
   .ingest-form .field { min-width: 0; margin: 0; }
   .ingest-form .field > small { display: block; margin-top: 5px; }
   .ingest-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .ingest-ai { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--rule); }
-  .ingest-ai > label { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+  .ingest-ai { display: grid; gap: 12px; }
+  .ingest-ai .settings-switch-row small { margin-left: 6px; }
+  .ingest-more { border-top: 1px solid var(--rule); padding-top: 12px; }
+  .ingest-more > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .ingest-more[open] > summary { margin-bottom: 12px; color: var(--ink); }
+  .ingest-ai > label { padding: 0; font-size: 14px; }
   .ingest-ai input { margin: 0; accent-color: var(--accent); }
   .ingest-ai small { color: var(--muted); line-height: 1.5; }
-  .ingest-footer { justify-content: flex-end; gap: 8px; }
+  .ingest-footer { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; margin: auto -22px 0; padding: 14px 22px; border-top: 1px solid var(--rule); background: var(--surface); }
   .ingest-footer button { min-height: 37px; padding-inline: 16px; }
   .ingest-footer button:disabled { opacity: .48; cursor: default; }
   .recording-progress { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); }
@@ -1420,7 +1425,8 @@
     .modal { padding: 18px 16px; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 14px; }
     .generation-dialog, .template-dialog, .ingest-modal { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 20px); border-radius: 16px; }
     .ingest-head { padding: 14px 16px; }
-    .ingest-form { padding: 16px; gap: 16px; }
+    .ingest-form { padding: 16px 16px 0; gap: 16px; }
+    .ingest-footer { margin-inline: -16px; padding-inline: 16px; }
     .ingest-meta { grid-template-columns: 1fr; gap: 12px; }
     .settings-pane-heading { flex-wrap: wrap; gap: 8px; }
     .settings-subcard-row { flex-wrap: wrap; }
@@ -1990,7 +1996,7 @@
 
 <dialog class="modal ingest-modal" id="ingestModal" aria-labelledby="ingestHeading">
   <div class="ingest-head">
-    <h2 id="ingestHeading">추가</h2>
+    <h2 id="ingestHeading">자료 추가</h2>
     <button type="button" class="icon-btn" onclick="closeIngestModal()" aria-label="추가 닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </div>
   <form class="ingest-form" id="ingestForm">
@@ -2030,13 +2036,9 @@
       <progress id="recordingProgressBar" aria-label="녹음 처리 중"></progress>
       <p id="recordingProgressMessage" role="status" aria-live="polite"></p>
     </div>
-    <div class="ingest-meta" id="ingestMeta">
-      <div class="field"><label for="ingestTitle">제목 <small>선택</small></label><input id="ingestTitle" placeholder="자동 감지"/></div>
-      <div class="field"><label for="ingestSeries">시리즈 태그 <small>선택</small></label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
-    </div>
     <div class="ingest-ai" id="ingestAi">
-      <label><input type="checkbox" id="ingestGenerateNotes" aria-describedby="ingestAiHint"/> AI 요약 교재도 생성</label>
-      <small id="ingestAiHint">AI 요약은 서버에 연결된 AI 모델을 사용합니다. 선택을 끄면 원문만 가져옵니다.</small>
+      <label class="settings-switch-row"><span>AI 교재도 만들기 <small id="ingestAiHint">끄면 원문만 저장</small></span>
+        <input type="checkbox" role="switch" class="settings-switch" id="ingestGenerateNotes" aria-describedby="ingestAiHint"/></label>
       <div class="field" id="ingestDifficultyField" hidden>
         <label for="ingestDiff">교재 난이도</label>
         <select id="ingestDiff" disabled>
@@ -2044,6 +2046,13 @@
         </select>
       </div>
     </div>
+    <details class="ingest-more" id="ingestMeta">
+      <summary>제목·시리즈 직접 정하기</summary>
+      <div class="ingest-meta">
+        <div class="field"><label for="ingestTitle">제목</label><input id="ingestTitle" placeholder="비우면 자동"/></div>
+        <div class="field"><label for="ingestSeries">시리즈</label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
+      </div>
+    </details>
     <div class="ingest-footer"><button class="btn" type="button" id="ingestClose" onclick="closeIngestModal()">취소</button><button class="btn" type="button" id="ingestGeminiVideo" hidden disabled onclick="submitUrlIngest({analyzeVideo: true})">Gemini 시청 노트</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
   </form>
 </dialog>
