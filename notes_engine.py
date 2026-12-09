@@ -7127,6 +7127,7 @@ _SCOPE_FILLER = frozenset({
     "걍", "그냥", "더", "좀", "좀더", "전체", "전체를", "전부", "모두", "제대로", "자세히", "다시",
     "찾아줘", "찾아서", "찾아", "정리해줘", "정리", "알려줘", "보여줘", "해줘", "쪽", "쪽의", "쪽만",
     "사례", "사례만", "사례들", "관련", "관련해서", "관련해서는", "이런", "것도",
+    "최근", "예전", "예전것", "까지", "싹다", "싹", "내용", "내용도", "포함", "포함해줘", "포함해달라구", "달라구",
 })
 # "더 찾아줘", "전체를", "쭉 찾아서": the user wants breadth, so the tutor reads more passages.
 _WIDE_ASK_RE = re.compile(r"더\s*찾|전체|전부|모두|쭉|다\s*찾|빠짐없이|모든|상세히|자세히|길게")
@@ -7188,6 +7189,57 @@ def _scope_note(scope: dict[str, Any]) -> str:
     return " / ".join(parts)
 
 
+def _session_digests(question: str, hits: list[dict], limit: int = 12, chars: int = 6000) -> list[dict]:
+    """For 'find everything' asks: read each matched session whole (its script, else its source, else its
+    fullest note) in parts, and keep every part that bears on the question. Notes and passages are
+    summaries; this pass is what catches the smaller points they dropped.
+    ponytail: one fast-model call per 12k chars (about 4 per hour of talk); cache per question if it gets slow."""
+    from notes_jev import filter_relevant
+
+    items: list[dict] = []
+    for hit in hits:
+        if len(items) < 16 and all(i["item_id"] != hit["item_id"] for i in items):
+            items.append(hit)
+    # JEV, when configured, drops sessions that only share words with the question before any are read.
+    items = filter_relevant(question, items)[:limit]
+    prompt = (
+        "너는 기록 분석가다. 아래는 한 세션 기록의 일부다. 질문과 관련된 내용을 이 부분에서 빠짐없이 뽑아라: "
+        "누가 어떤 문제·병목을 말했는지, 어떤 조언·해결책·도구·결정이 나왔는지, 수치·사례·결과. "
+        "`[MM:SS]`나 `[p.N]`이 있으면 그대로 붙인다. 불릿으로 쓰고, 해석하지 말고 기록에 있는 것만 쓴다. "
+        "관련 내용이 없으면 `관련 없음`만 쓴다.\n질문: " + question[:600]
+    )
+    jobs: list[tuple[int, int, str]] = []
+    for n, hit in enumerate(items):
+        d = item_dir(hit["item_id"])
+        text = _read_transcript(d / "refined.md") if (d / "refined.md").is_file() else ""
+        text = text or (_read_transcript(d / "raw.txt") if (d / "raw.txt").is_file() else "")
+        if not text:
+            views = sorted((d / "views").glob("*.md"), key=lambda f: f.stat().st_size, reverse=True)
+            text = views[0].read_text(encoding="utf-8", errors="replace") if views else ""
+        jobs += [(n, k, part) for k, part in enumerate(split_chunks(text, max_chars=12000)) if part.strip()]
+
+    def extract(job: tuple[int, int, str]) -> tuple[int, int, str]:
+        n, k, part = job
+        try:
+            out, _ = llm_chat([{"role": "system", "content": prompt}, {"role": "user", "content": part}],
+                              tier="fast", max_tokens=1200, temperature=0.1)
+        except Exception:
+            return n, k, ""
+        out = out.strip()
+        return n, k, "" if not out or out.startswith("관련 없음") else out
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        parts = sorted(pool.map(extract, jobs))
+    digests = []
+    for n, hit in enumerate(items):
+        text = "\n".join(out for m, _, out in parts if m == n and out)
+        if text:
+            script = (item_dir(hit["item_id"]) / "refined.md").is_file()
+            digests.append({**hit, "text": text[:chars], "section_hint": "세션 전체 분석", "view_key": "refined" if script else "raw",
+                            "citation_snippet": _one_line(text, 200), "evidence_label": "", "timestamp": ""})
+    return digests or _whole_note_hits(hits)
+
+
 def _whole_note_hits(hits: list[dict], limit: int = 8, chars: int = 6000) -> list[dict]:
     """For 'find everything' asks: each matched note's fullest written view, read whole.
     Passages alone cover a few minutes of an hour-long session; the note covers all of it."""
@@ -7224,19 +7276,11 @@ def rag_ask(
     if wide:
         top_k = max(top_k, 16)
     hits = rag_search(search_query, top_k=top_k, kind=kind, category=category, item_ids=item_ids, scope=scope)
-    if wide and hits:
-        notes = _whole_note_hits(hits)
-        # Then search inside each matched session too, so every session adds its own best passages.
-        seen = {(h["item_id"], h["text"][:80]) for h in hits}
-        extra = []
-        for note in notes:
-            try:
-                found = rag_search(search_query, top_k=2, item_ids=[note["item_id"]], scope=scope)
-            except Exception:
-                continue
-            extra += [h for h in found if (h["item_id"], h["text"][:80]) not in seen]
-            seen.update((h["item_id"], h["text"][:80]) for h in found)
-        hits = notes + hits + extra
+    if wide:
+        # Step 1: cast wide over passages, summaries and notes to find every session that touches the topic.
+        found = rag_search(search_query, top_k=40, kind=kind, category=category, item_ids=item_ids, scope=scope)
+        # Step 2: read each of those sessions in full and pull out everything about the question.
+        hits = _session_digests(q, found or hits) + hits
     person_evidence = _person_evidence_query(search_query)
     if not hits and (hermes is None or person_evidence):
         return {
@@ -7255,7 +7299,7 @@ def rag_ask(
     ctx_blocks = []
     citations = []
     for idx, h in enumerate(hits, 1):
-        passage = h["text"][:6000 if h.get("section_hint") == "노트 전체" else 1200]
+        passage = h["text"][:6000 if h.get("section_hint") in ("노트 전체", "세션 전체 분석") else 1200]
         citation = _rag_passage_citation(h, idx, passage)
         citations.append(citation)
         ctx_blocks.append(
@@ -7282,7 +7326,7 @@ def rag_ask(
     scope_line = f"\n검색 범위 조건: {note}" if (note := _scope_note(scope)) else ""
     user_msg = f"질문: {q}{scope_line}{selected}\n\n<retrieved_passages>\n" + "\n\n---\n\n".join(ctx_blocks) + "\n</retrieved_passages>"
     if wide:
-        sys_msg += ("\n'노트 전체' 발췌는 한 세션 전체를 정리한 노트다. 세션마다 빠뜨리지 말고 날짜순으로 다루고, "
+        sys_msg += ("\n'세션 전체 분석'·'노트 전체' 발췌는 한 세션 기록 전체에서 이 질문과 관련된 내용을 뽑은 것이다. 세션마다 빠뜨리지 말고 날짜순으로 다루고, "
                     "각 세션의 구체적 문제·제안·결과를 짧은 발췌보다 우선 근거로 쓴다. 분량 제한 없이 상세히 쓴다.")
     if history:
         sys_msg += "\n이전 대화는 질문의 맥락으로 사용하고, 번호를 붙이는 근거는 이번 질문에서 검색된 발췌만 사용한다."
@@ -7303,7 +7347,7 @@ def rag_ask(
             "감정은 당사자가 직접 표현한 내용과 정황상의 해석을 구분한다. 이름만 언급된 발언을 감정의 근거로 쓰지 않는다."
         )
         if wide:
-            instructions += " '노트 전체' 구절은 세션 하나를 통째로 정리한 노트이니, 세션마다 빠뜨리지 말고 날짜순으로 상세히 다룬다."
+            instructions += " '세션 전체 분석'·'노트 전체' 구절은 세션 하나 전체에서 뽑은 내용이니, 세션마다 빠뜨리지 말고 날짜순으로 상세히 다룬다."
         instructions += " 수업·코칭·실무 장면의 구체적 근거를 자기소개·면접 답변보다 우선하고, 매번 같은 답변 틀을 반복하지 않는다." + scope_line
         reference = "\n\n---\n\n".join(ctx_blocks) or "이번 질문과 관련된 노트 근거를 찾지 못했습니다."
         if quote.strip():
