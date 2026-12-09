@@ -55,12 +55,6 @@ class RollupSourcesTests(unittest.TestCase):
             title, text, extra = doc_ingest.extract_web_article("https://x.example")
         self.assertEqual((title, extra["method"]), ("T", "firecrawl"))
 
-    def test_duckduckgo_parser_unwraps_links(self):
-        parser = ne._DuckResults()
-        parser.feed('<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2Fx">제목 <b>A</b></a>'
-                    '<a class="result__snippet">요약 문장</a>')
-        self.assertEqual(parser.rows, [{"title": "제목 A", "url": "https://a.example/x", "description": "요약 문장"}])
-
     def test_web_rerank_orders_by_jev_score_and_keeps_order_without_jev(self):
         import notes_jev
         rows = [{"title": t, "summary": ""} for t in "abc"]

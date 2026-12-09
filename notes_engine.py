@@ -26,7 +26,6 @@ import sys
 import tempfile
 import threading
 import time
-import html.parser
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -4310,47 +4309,6 @@ def _web_search_firecrawl(query: str, page: int, limit: int, key: str) -> list[d
             for r in (rows or []) if isinstance(r, dict)][page * limit:]
 
 
-class _DuckResults(html.parser.HTMLParser):
-    """Reads html.duckduckgo.com result links and snippets."""
-
-    def __init__(self):
-        super().__init__()
-        self.rows: list[dict[str, str]] = []
-        self._field = ""
-
-    def handle_starttag(self, tag, attrs):
-        cls = dict(attrs).get("class") or ""
-        if tag == "a" and "result__a" in cls:
-            href = dict(attrs).get("href") or ""
-            target = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg", [href])[0]
-            self.rows.append({"title": "", "url": target, "description": ""})
-            self._field = "title"
-        elif "result__snippet" in cls and self.rows:
-            self._field = "description"
-
-    def handle_endtag(self, tag):
-        if tag in ("a", "td", "div"):
-            self._field = ""
-
-    def handle_data(self, data):
-        if self._field and self.rows:
-            self.rows[-1][self._field] += data
-
-
-def _web_search_duckduckgo(query: str, page: int, limit: int) -> list[dict[str, str]]:
-    # No key needed. ponytail: HTML scrape; Apify is the fallback when DuckDuckGo blocks the host.
-    body = urllib.parse.urlencode({"q": query, "kl": "kr-kr", "s": page * 30}).encode()
-    request = urllib.request.Request("https://html.duckduckgo.com/html/", data=body, method="POST",
-                                     headers={"User-Agent": "Mozilla/5.0 (notes-desk)"})
-    with urllib.request.urlopen(request, timeout=15) as response:
-        parser = _DuckResults()
-        parser.feed(response.read(4 * 1024 * 1024).decode("utf-8", "ignore"))
-    rows = [r for r in parser.rows if "duckduckgo.com" not in urllib.parse.urlparse(r["url"]).netloc]
-    if not rows:
-        raise ValueError("no results")
-    return rows[:limit]
-
-
 def _web_search_apify(query: str, page: int, token: str) -> tuple[list[dict[str, str]], list[str]]:
     # The actor takes a Google search URL in place of a query; start= gives the next page.
     google = "https://www.google.com/search?" + urllib.parse.urlencode(
@@ -4378,7 +4336,7 @@ def _web_search_apify(query: str, page: int, token: str) -> tuple[list[dict[str,
 
 def web_search(query: str, page: int = 0, limit: int = 10) -> dict[str, list]:
     """Web results as title, url, one-line summary, plus related searches when the source has them.
-    Firecrawl (fast, needs its key), then DuckDuckGo (no key), then Apify Google (slow, needs its token).
+    Firecrawl (a few seconds, needs its key), then Apify Google (20-40 s, needs its token).
     JEV, when configured, reorders the page by relevance."""
     from notes_jev import rerank_web_results
 
@@ -4388,10 +4346,11 @@ def web_search(query: str, page: int = 0, limit: int = 10) -> dict[str, list]:
     apify = config.get("APIFY_API_TOKEN", "").strip()
     rows: list[dict] = []
     related: list[str] = []
-    attempts = ([lambda: _web_search_firecrawl(query, page, limit, firecrawl)] if firecrawl else []) + [
-        lambda: _web_search_duckduckgo(query, page, limit)]
+    attempts = [lambda: _web_search_firecrawl(query, page, limit, firecrawl)] if firecrawl else []
     if apify:
         attempts.append(lambda: _web_search_apify(query, page, apify))
+    if not attempts:
+        raise ValueError("웹 검색을 쓰려면 설정 → 외부 연동 → 크롤링에 Firecrawl 키나 Apify 토큰을 넣어 주세요.")
     for attempt in attempts:
         try:
             found = attempt()
