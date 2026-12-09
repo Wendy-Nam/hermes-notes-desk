@@ -248,3 +248,15 @@ class VaultFolderGuardTest(unittest.TestCase):
                 patch.object(plaud_sync, "INBOX_DIR", live), \
                 patch.object(plaud_sync, "AUDIO_DIR", os.path.join(live, "missing")):
             plaud_sync._require_live_vault_dirs()
+
+
+class PromptEchoTest(unittest.TestCase):
+    def test_glossary_prompt_read_back_over_silence_is_dropped(self):
+        segs = [
+            {"start": 0, "end": 40, "text": "신경전형이 인기있는 용어 및 고유명사. Mnemosyne, OmniRoute, BukForge, Jev, Plaud."},
+            {"start": 48, "end": 70, "text": "Mnemosyne, OmniRoute, BulkForge, Jel, LoRA, MCP."},
+            {"start": 78, "end": 90, "text": "안녕하세요. 남서아입니다. 사과, 배, 포도 다 좋아해요."},
+        ]
+        with patch.object(ne, "_prompt_terms", return_value={"mne", "omn", "bul", "jev", "lor", "mcp", "pla"}):
+            kept = ne._drop_hallucinated_segments(segs)
+        self.assertEqual([seg["start"] for seg in kept], [78])

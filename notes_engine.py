@@ -3072,8 +3072,36 @@ def _drop_hallucinated_segments(segments: list) -> list:
         logprob, no_speech = seg.get("avg_logprob"), seg.get("no_speech_prob")
         return (isinstance(logprob, (int, float)) and isinstance(no_speech, (int, float))
                 and logprob < -1.5 and no_speech > 0.3)
-    kept = [seg for seg in segments if not noise(seg)]
+    terms = _prompt_terms()
+
+    def echo(seg) -> bool:
+        """Over silence Whisper reads back its own prompt: '핵심 용어 및 고유명사: A, B, C.' or just 'A, B, C.'"""
+        if not isinstance(seg, dict):
+            return False
+        text = str(seg.get("text") or "").strip()
+        if re.search(r"(?:용어|명사)\s*(?:및|와|,)?\s*고유\s*명사|직전\s*발화", text):
+            return True
+        items = [item.strip(" .\t") for item in re.split(r"[,，、]", text) if item.strip(" .\t")]
+        if len(items) < 3 or any(len(item.split()) > 2 for item in items):
+            return False
+        known = sum(1 for item in items if item.lower()[:3] in terms)
+        return known * 2 >= len(items)
+
+    kept = [seg for seg in segments if not noise(seg) and not echo(seg)]
     return kept or segments
+
+
+def _prompt_terms() -> set[str]:
+    """First three letters of every glossary word, lowercased: enough to catch Whisper's misspelt echoes ('Jel' for 'Jev')."""
+    try:
+        g = load_glossary()
+    except Exception:
+        return set()
+    learned = g.get("learned") or {}
+    words = [*(g.get("local_terms") or []), *(g.get("base_terms") or []), *(g.get("corrections") or {}).values()]
+    for section, key in (("people", "name"), ("organizations", "name"), ("terms", "term")):
+        words += [row.get(key) for row in learned.get(section) or [] if isinstance(row, dict)]
+    return {str(word).strip().lower()[:3] for word in words if word and len(str(word).strip()) >= 2}
 
 
 def _clean_speaker_labels(hints: list[str] | None) -> list[str]:
