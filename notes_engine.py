@@ -3033,14 +3033,25 @@ def _paragraph_fallback(text: str) -> str:
     return "\n\n".join(out_blocks)
 
 
-def _tidy_timed_reply(text: str, clock: str) -> str:
-    """Undo the model's usual slips on timed scripts: a preamble before the first line, and a time anchor
-    written twice around a speaker label ("[00:51] **질문자** [00:51]") or back to back."""
+def _tidy_timed_reply(text: str, clock: str, source: list[str] | None = None) -> str:
+    """Undo the model's usual slips on timed scripts: a preamble before the first line, a time anchor
+    written twice ("[00:51] **질문자** [00:51]"), and times it made up when splitting a segment by speaker.
+    Only times from the source survive, each at most as often as it appears there."""
     first = re.search(rf"(?m)^(?:\*\*[^*\n]+\*\*[ \t]*)?\[{clock}\]", text)
     if first:
         text = text[first.start():]
     text = re.sub(rf"\[({clock})\][ \t]*(\*\*[^*\n]+\*\*)[ \t]*\[\1\]", r"\2 [\1]", text)
-    return re.sub(rf"\[({clock})\]([ \t]*\[\1\])+", r"[\1]", text)
+    if source is None:
+        return re.sub(rf"\[({clock})\]([ \t]*\[\1\])+", r"[\1]", text)
+    left = {stamp: source.count(stamp) for stamp in source}
+
+    def keep(match: re.Match) -> str:
+        if left.get(match[1], 0) > 0:
+            left[match[1]] -= 1
+            return match[0]
+        return ""
+    text = re.sub(rf"[ \t]*\[({clock})\]", keep, text)
+    return re.sub(r"(?m)^[ \t]+", "", text)
 
 
 def _stamps_kept(source: list[str], output: list[str], *, strict: bool) -> bool:
@@ -3114,7 +3125,8 @@ def refine_transcript_text(
                 "반드시 새 줄에 `**화자명** [MM:SS]` 헤더를 달고 다음 줄부터 발화를 이어 써라(원문에 실제 나온 시각만 사용할 것).\n"
             )
             ts_rule = ("4. **타임스탬프 유지**: 원문의 `[MM:SS]`/`[HH:MM:SS]`는 하나도 빼거나 합치지 말고 원래 순서대로 모두 남겨라. "
-                       "같은 화자가 이어 말하면 헤더 없이 `[MM:SS] 발화` 줄로 계속 쓴다. 없는 시각을 `[00:00]`으로 리셋하거나 새로 지어내지 마라.")
+                       "같은 화자가 이어 말하면 헤더 없이 `[MM:SS] 발화` 줄로 계속 쓴다. 한 줄 안에서 화자가 바뀌어 원문 시각이 없으면 시각 없이 `**화자명**` 헤더만 단다. "
+                       "없는 시각을 `[00:00]`으로 리셋하거나 새로 지어내지 마라.")
         else:
             speaker_rule = (
                 "1. **화자 구분**: 문맥·존댓말/반말·질문/답변 흐름으로 화자가 바뀔 때마다 새 줄에 `**화자명**` 헤더만 달고 다음 줄부터 발화를 이어 써라. "
@@ -3152,7 +3164,7 @@ def refine_transcript_text(
                 cleaned_out = re.sub(rf"(?m)^(\*\*[^*\n]+\*\*)?[ \t]*\[?{clock}\]?(?:[ \t]*[:：])?(?=[ \t]|$)",
                                      r"\1", cleaned_out)
             if timed is not None and stamps:
-                cleaned_out = _tidy_timed_reply(cleaned_out, clock)
+                cleaned_out = _tidy_timed_reply(cleaned_out, clock, stamps)
             if not _stamps_kept(stamps, source_stamps.findall(cleaned_out), strict=timed is None):
                 continue
             if len(cleaned_out) >= int(len(ch) * 0.62):

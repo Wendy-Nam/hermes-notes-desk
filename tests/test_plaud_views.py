@@ -252,6 +252,8 @@ class PlaudCoreViewsTest(unittest.TestCase):
         clock = r"\d{1,2}:\d{2}(?::\d{2})?"
         self.assertEqual(engine._tidy_timed_reply("규칙대로 정리했습니다.\n\n[00:51] **질문자** [00:51] 안녕\n[01:20] [01:20] 네", clock),
                          "**질문자** [00:51] 안녕\n[01:20] 네")
+        self.assertEqual(engine._tidy_timed_reply("**면접관** [00:51] 질문\n**지원자** [00:58] 답\n[00:51] 또", clock, ["00:51"]),
+                         "**면접관** [00:51] 질문\n**지원자** 답\n또")
         self.assertTrue(engine._stamps_kept(["00:01", "00:05", "00:09", "00:12", "00:20"], ["00:01", "00:05", "00:09", "00:20"], strict=False))
         self.assertFalse(engine._stamps_kept(["00:01", "00:05"], ["00:05", "00:01"], strict=False))
         self.assertFalse(engine._stamps_kept(["00:01", "00:05"], ["00:01", "00:03"], strict=False))
