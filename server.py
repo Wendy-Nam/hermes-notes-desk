@@ -238,7 +238,9 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
                 env[key] = os.environ[key]
     env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
     command = ["docker", "exec", "-i", "-u", user, *env_args, container, "python3", "-c", script]
-    timeout = 7200 if func in (doc_ingest.ingest_audio, doc_ingest.ingest_video) or func.__name__ == "run_notes_desk_sync" else 600
+    pdf_upload = func is doc_ingest.ingest_file and bool(args) and Path(args[0]).suffix.lower() == ".pdf"
+    long_job = pdf_upload or func in (doc_ingest.ingest_audio, doc_ingest.ingest_video) or func.__name__ == "run_notes_desk_sync"
+    timeout = 7200 if long_job else 600
     proc = (_stream_container_call(command, payload, timeout, _on_preview) if _on_preview else
             subprocess.run(command, input=payload, text=True, capture_output=True, timeout=timeout))
     if proc.returncode != 0:
@@ -1468,13 +1470,13 @@ class NotesHandler(BaseHTTPRequestHandler):
             if body.get("generate_notes") is False:
                 payload["templates"] = ()
 
-            def _ingest_upload():
+            def _ingest_upload(publish):
                 try:
-                    return _call_engine(doc_ingest.ingest_file, str(_container_path(saved_path)), **payload)
+                    return _call_engine(doc_ingest.ingest_file, str(_container_path(saved_path)), _on_preview=publish, **payload)
                 finally:
                     saved_path.unlink(missing_ok=True)
 
-            jid = start_job("ingest_file", _ingest_upload)
+            jid = start_job("ingest_file", _ingest_upload, preview_owner=self.tutor_owner())
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|regenerate-watch-note|chat|pin-qa|diagram|image|export-pdf|delete)$", path)

@@ -98,7 +98,7 @@ DIFFICULTY_PROMPTS = {
 CATEGORY_LABELS = {
     "lecture": "강의·세미나",
     "coaching_in": "멘토링",
-    "tutoring_out": "코칭·컨설팅",
+    "tutoring_out": "컨설팅",
     "sales": "고객 미팅",
     "meeting": "회의",
     "interview": "면접",
@@ -7298,7 +7298,7 @@ def _rag_scope(question: str, history: list[dict] | None = None) -> tuple[str, d
 
 
 def _scope_note(scope: dict[str, Any]) -> str:
-    names = {"lecture": "강의", "tutoring_out": "코칭·컨설팅", "coaching_in": "멘토링", "meeting": "회의", "sales": "고객 미팅", "interview": "면접", "conversation": "대화", "memo": "기타"}
+    names = {"lecture": "강의", "tutoring_out": "컨설팅", "coaching_in": "멘토링", "meeting": "회의", "sales": "고객 미팅", "interview": "면접", "conversation": "대화", "memo": "기타"}
     parts = []
     if scope.get("exclude"):
         parts.append("제외: " + ", ".join(sorted(scope["exclude"])))

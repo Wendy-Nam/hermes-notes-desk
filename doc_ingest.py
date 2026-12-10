@@ -2,7 +2,7 @@
 """doc_ingest.py — Universal study material ingestor for notes-desk.
 
 Supports:
-  - PDF (pypdf/pdftotext + pdftoppm slide rendering + Vision diagram/table extraction)
+  - PDF (native text + Korean/English OCR + optional Vision diagram/table extraction)
   - PPTX (python-pptx slides, notes, tables)
   - DOCX (python-docx paragraphs, tables)
   - MD / TXT
@@ -39,11 +39,12 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import zipfile
 from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, parse_qs, quote, urljoin, urlsplit
 from urllib.request import Request, urlopen
@@ -57,6 +58,7 @@ import notes_engine as ne  # noqa: E402
 
 _PUBLIC_WEB_MAX = 4 * 1024 * 1024
 _REPO_ARCHIVE_MAX = 32 * 1024 * 1024
+_PDF_SPARSE_TEXT_CHARS = 100
 _YOUTUBE_HOMES = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
                   "youtube-nocookie.com", "www.youtube-nocookie.com", "youtu.be"}
 _YOUTUBE_SERVICES = _YOUTUBE_HOMES | {"youtubei.googleapis.com", "consent.youtube.com", "consent.google.com",
@@ -300,45 +302,201 @@ def _describe_page_image(png_path: Path, page_num: int, text_hint: str = "") -> 
         return ""
 
 
-def extract_pdf(file_path: Path, item_id: str, *, vision_cap: int = 12, preview_cap: int = 24) -> tuple[str, dict[str, Any]]:
+def _pdf_text_key(text: str) -> str:
+    return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
+
+
+def _pdf_native_fallback(file_path: Path, total_pages: int) -> list[str]:
+    tool = shutil.which("pdftotext")
+    if tool:
+        try:
+            result = subprocess.run(
+                [tool, "-enc", "UTF-8", "-layout", str(file_path), "-"],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, encoding="utf-8", errors="replace", timeout=20,
+            )
+            pages = result.stdout.split("\f")
+            if len(pages) == total_pages + 1 and not pages[-1].strip():
+                pages.pop()
+            if len(pages) == total_pages:
+                return [text.strip() for text in pages]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return [""] * total_pages
+
+
+def _pdf_ocr_pages(
+    file_path: Path, targets: list[int], renderer: str | None, report: Callable[[str], None],
+) -> tuple[dict[int, str | None], set[int], str]:
+    from PIL import Image
+
+    if not targets:
+        return {}, set(), ""
+    tesseract = shutil.which("tesseract")
+    if not renderer or not tesseract:
+        return {}, set(), "Poppler와 한국어·영어 Tesseract OCR을 설치해 주세요."
+    env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
+    try:
+        installed = subprocess.run(
+            [tesseract, "--list-langs"], check=True, capture_output=True, text=True, timeout=5, env=env,
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return {}, set(), "Tesseract OCR을 실행하지 못했습니다."
+    if not {"kor", "eng"} <= {line.strip() for line in installed}:
+        return {}, set(), "Tesseract 한국어(kor)·영어(eng) 데이터가 필요합니다."
+
+    report(f"PDF 문자 인식 중 · 0/{len(targets)}쪽")
+    with tempfile.TemporaryDirectory(prefix="notes-pdf-ocr-") as workdir:
+        def recognize(page_num: int) -> tuple[str | None, bool]:
+            prefix = Path(workdir) / f"ocr-{page_num}"
+            image = prefix.with_suffix(".png")
+            try:
+                subprocess.run(
+                    [renderer, "-f", str(page_num), "-l", str(page_num), "-singlefile",
+                     "-scale-to", "2600", "-png", str(file_path), str(prefix)],
+                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=20,
+                )
+                with Image.open(image) as raster:
+                    grayscale = raster.convert("L")
+                    darkest, lightest = grayscale.getextrema()
+                    if darkest >= 230 and lightest - darkest <= 4:
+                        return "", True
+                    histogram = grayscale.histogram()
+                    pixel_count = raster.width * raster.height
+                result = subprocess.run(
+                    [tesseract, str(image), "stdout", "-l", "kor+eng", "--psm", "3",
+                     "-c", "preserve_interword_spaces=1"],
+                    check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                    encoding="utf-8", errors="replace", timeout=35, env=env,
+                )
+                text = unicodedata.normalize("NFC", result.stdout.replace("\f", "").strip())
+                # Blank scans can have tiny dark marks from JPEG compression.
+                # Require very little ink as well as no recognized characters.
+                almost_white = (
+                    sum(histogram[:250]) / pixel_count <= 0.001
+                    and sum(histogram[:215]) / pixel_count <= 0.00002
+                )
+                return text, almost_white and not _pdf_text_key(text)
+            except (OSError, subprocess.SubprocessError):
+                return None, False
+            finally:
+                image.unlink(missing_ok=True)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            last_update = time.monotonic()
+            texts = {}
+            blank_pages = set()
+            for page_num, (text, blank) in zip(targets, pool.map(recognize, targets)):
+                texts[page_num] = text
+                if blank:
+                    blank_pages.add(page_num)
+                if len(texts) == len(targets) or time.monotonic() - last_update >= 5:
+                    report(f"PDF 문자 인식 중 · {len(texts)}/{len(targets)}쪽")
+                    last_update = time.monotonic()
+    return texts, blank_pages, ""
+
+
+def extract_pdf(
+    file_path: Path, item_id: str, *, vision_cap: int = 12, preview_cap: int = 24,
+    on_progress: Callable[[str], None] | None = None,
+) -> tuple[str, dict[str, Any]]:
     import pypdf
 
+    # Poppler treats a filename beginning with a hyphen as an option.
+    file_path = file_path.resolve()
     reader = pypdf.PdfReader(str(file_path))
     total_pages = len(reader.pages)
     page_texts: list[str] = []
-    for i, pg in enumerate(reader.pages, 1):
+    sparse_pages: list[int] = []
+    blank_pages: set[int] = set()
+    for page_num, page in enumerate(reader.pages, 1):
         try:
-            txt = (pg.extract_text() or "").strip()
+            text = (page.extract_text() or "").strip()
         except Exception:
-            txt = ""
-        page_texts.append(txt)
+            text = ""
+        page_texts.append(text)
+        native_key = _pdf_text_key(text)
+        if len(native_key) >= _PDF_SPARSE_TEXT_CHARS:
+            continue
+        try:
+            stream = page.get_contents()
+            content = stream.get_data() if stream is not None else b""
+            resources = page.get("/Resources")
+            # Whole blank pages have no content stream. A short digital title
+            # needs OCR only if it may also contain a scan or embedded figure.
+            if not native_key and not content.strip():
+                blank_pages.add(page_num)
+            elif not native_key or (resources and resources.get_object().get("/XObject")) or re.search(
+                rb"(^|\s)BI(\s|$)", content
+            ):
+                sparse_pages.append(page_num)
+        except Exception:
+            sparse_pages.append(page_num)
 
-    # Render preview PNGs via pdftoppm for Split View & Vision fallback
+    if sparse_pages:
+        fallback = _pdf_native_fallback(file_path, total_pages)
+        for page_num in sparse_pages:
+            idx = page_num - 1
+            if not _pdf_text_key(page_texts[idx]) and _pdf_text_key(fallback[idx]):
+                page_texts[idx] = fallback[idx]
+    targets = [
+        page for page in sparse_pages if len(_pdf_text_key(page_texts[page - 1])) < _PDF_SPARSE_TEXT_CHARS
+    ]
+    renderer = shutil.which("pdftoppm")
+    recognized, blank_scans, setup_warning = _pdf_ocr_pages(file_path, targets, renderer, on_progress or _step)
+    blank_pages.update(blank_scans)
+    ocr_pages: list[int] = []
+    unreadable: list[int] = []
+    for page_num in targets:
+        if page_num in blank_scans:
+            continue
+        idx = page_num - 1
+        text, ocr = page_texts[idx], recognized.get(page_num)
+        native_key, ocr_key = _pdf_text_key(text), _pdf_text_key(ocr or "")
+        if len(ocr_key) >= 2 and any(char.isalpha() for char in ocr_key):
+            if not native_key or native_key in ocr_key:
+                page_texts[idx] = ocr
+            elif ocr_key not in native_key:
+                page_texts[idx] = f"{text}\n\n[이미지 문자 인식]\n{ocr}"
+            else:
+                continue
+            ocr_pages.append(page_num)
+        else:
+            unreadable.append(page_num)
+
+    has_text = any(_pdf_text_key(text) for text in page_texts)
+    error_detail = setup_warning or "스캔 상태를 확인한 뒤 텍스트가 포함된 PDF나 선명한 스캔본을 올려 주세요."
+    if not has_text and (vision_cap <= 0 or len(blank_pages) == total_pages):
+        raise ValueError(f"PDF에서 읽을 수 있는 본문을 찾지 못했습니다. {error_detail}")
+
+    # Preview and Vision limits do not constrain the pages that get OCR.
     pages_dir = ne.item_dir(item_id) / "pages"
-    if shutil.which("pdftoppm") and total_pages > 0:
-        max_render = min(total_pages, preview_cap)
+    max_render = min(total_pages, preview_cap)
+    if renderer and max_render > 0:
         try:
             subprocess.run(
-                [
-                    "pdftoppm", "-png", "-r", "110",
-                    "-f", "1", "-l", str(max_render),
-                    str(file_path), str(pages_dir / "page"),
-                ],
-                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120,
+                [renderer, "-png", "-scale-to", "1400",
+                 "-f", "1", "-l", str(max_render), str(file_path), str(pages_dir / "page")],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45,
             )
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             pass
 
-    rendered = sorted(pages_dir.glob("page*.png"))
+    rendered = {}
+    for image in pages_dir.glob("page-*.png"):
+        match = re.fullmatch(r"page-([0-9]+)\.png", image.name)
+        if match and 1 <= (page_num := int(match[1])) <= max_render:
+            rendered[page_num] = image
     vision_targets = [
-        idx for idx in range(1, total_pages + 1)
-        if len(page_texts[idx - 1]) < 180 and idx <= len(rendered)
+        idx for idx in sorted(rendered) if idx not in blank_pages and len(page_texts[idx - 1]) < 180
     ][:max(0, vision_cap)]
     vision_notes: dict[int, str] = {}
     if vision_targets:
+        (on_progress or _step)("PDF 도표 확인 중")
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(vision_targets))) as pool:
             future_map = {
-                pool.submit(_describe_page_image, rendered[idx - 1], idx, page_texts[idx - 1]): idx
+                pool.submit(_describe_page_image, rendered[idx], idx, page_texts[idx - 1]): idx
                 for idx in vision_targets
             }
             for fut in concurrent.futures.as_completed(future_map):
@@ -350,16 +508,25 @@ def extract_pdf(file_path: Path, item_id: str, *, vision_cap: int = 12, preview_
                 if desc:
                     vision_notes[idx] = desc
 
-    vision_used = len(vision_notes)
-    enriched_blocks: list[str] = []
-    for idx in range(1, total_pages + 1):
-        txt = page_texts[idx - 1]
+    if not has_text and not vision_notes:
+        raise ValueError(f"PDF에서 읽을 수 있는 본문을 찾지 못했습니다. {error_detail}")
+
+    blocks: list[str] = []
+    for idx, text in enumerate(page_texts, 1):
         vdesc = vision_notes.get(idx, "")
         vision_note = f"\n[슬라이드/도표 시각 해설]\n{vdesc}" if vdesc else ""
-        block = f"## [p.{idx}]\n{txt}{vision_note}".strip()
-        enriched_blocks.append(block)
+        blocks.append(f"## [p.{idx}]\n{text}{vision_note}".strip())
 
-    return "\n\n".join(enriched_blocks), {"pages": total_pages, "vision_pages": vision_used, "source_type": "pdf"}
+    metadata = {
+        "pages": total_pages, "vision_pages": len(vision_notes), "source_type": "pdf",
+        "pdf_ocr": {"recognized_pages": ocr_pages, "unreadable_pages": unreadable, "blank_pages": sorted(blank_pages)},
+    }
+    if unreadable:
+        shown = ", ".join(map(str, unreadable[:8])) + (" 외" if len(unreadable) > 8 else "")
+        metadata["warning"] = f"PDF {len(unreadable)}페이지의 본문 일부를 확인하지 못했습니다 ({shown}쪽)."
+        if setup_warning:
+            metadata["warning"] += f" {setup_warning}"
+    return "\n\n".join(blocks), metadata
 
 
 def extract_pptx(file_path: Path) -> tuple[str, dict[str, Any]]:
@@ -1252,6 +1419,7 @@ def ingest_file(
     series: str = "",
     difficulty: str = "standard",
     templates: tuple[str, ...] | None = None,
+    _on_preview: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     ne.ensure_dirs()
     src = Path(file_path)
@@ -1271,7 +1439,9 @@ def ingest_file(
     meta_extra: dict[str, Any] = {}
 
     if ext == ".pdf":
-        raw_text, meta_extra = extract_pdf(src, item_id, vision_cap=12 if selected_templates else 0)
+        raw_text, meta_extra = extract_pdf(
+            src, item_id, vision_cap=12 if selected_templates else 0, on_progress=_on_preview,
+        )
     elif ext == ".pptx":
         raw_text, meta_extra = extract_pptx(src)
     elif ext == ".docx":
@@ -1280,16 +1450,21 @@ def ingest_file(
         raw_text = src.read_text(encoding="utf-8", errors="ignore")
         meta_extra = {"source_type": ext.lstrip(".") or "text"}
 
-    return _finalize_study_item(
-        item_id=item_id,
-        title=title or src.stem,
-        raw_text=raw_text,
-        source_ref=src.name,
-        series=series,
-        difficulty=difficulty,
-        templates=selected_templates,
-        extra=meta_extra,
-    )
+    token = _progress.set(_on_preview) if _on_preview else None
+    try:
+        return _finalize_study_item(
+            item_id=item_id,
+            title=title or src.stem,
+            raw_text=raw_text,
+            source_ref=src.name,
+            series=series,
+            difficulty=difficulty,
+            templates=selected_templates,
+            extra=meta_extra,
+        )
+    finally:
+        if token is not None:
+            _progress.reset(token)
 
 
 def ingest_url(
@@ -1408,6 +1583,8 @@ def _finalize_study_item(
             "md_path": str(md_path),
         }
     )
+    if meta["source_type"] == "pdf":
+        meta["pdf_ocr"] = extra["pdf_ocr"]
     if extra.get("source_type") in ("youtube", "video") and extra.get("method"):
         meta["source_method"] = extra["method"]
         if extra.get("model"):

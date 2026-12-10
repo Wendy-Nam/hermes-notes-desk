@@ -56,6 +56,8 @@ NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
 
 파일 형식과 기능에 따라 노트 생성 환경에 도구를 설치합니다. PDF는 `pypdf`, PPTX는 `python-pptx`, DOCX는 `python-docx`, YouTube 자막은 `yt-dlp`, PDF 슬라이드 렌더링은 Poppler의 `pdftoppm`, PDF 내보내기는 `chromium`을 사용합니다.
 
+Compose 이미지에는 한국어와 영어 스캔 PDF를 위한 로컬 OCR이 포함됩니다. Hermes 호스트 설치 시 PDF를 가져오는 Hermes 컨테이너의 Python 환경에 `pypdf`를 설치하고, 해당 컨테이너 이미지에 Debian 패키지 `poppler-utils tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng`를 포함하세요. 호스트 설치 스크립트가 컨테이너의 OCR 사용 가능 여부를 표시합니다.
+
 노트 목록에서 우클릭하거나 항목 옆의 메뉴를 열고 **삭제**를 선택하세요. 노트 제목을 확인한 뒤 **예**를 누르면 작업공간과 검색에서 제거됩니다. Obsidian 원문과 녹음 파일은 보관되며 동기화를 다시 해도 삭제한 노트는 목록에 돌아오지 않습니다. 사전 항목은 설정의 목록 또는 편집 화면에서 삭제하거나 복원할 수 있습니다. 전사할 때는 직접 등록한 용어와 해당 녹음의 제목·발화에 등장하는 학습 어휘를 사용합니다.
 
 ### 노트에서 템플릿과 도해 만들기
@@ -177,7 +179,7 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 - 템플릿은 원본에 있는 시각이나 쪽수만 인용합니다. 회의·영업 노트에서는 결정과 제안을 구분하고 합의한 일만 체크박스로 정리합니다. **설정**에서 직접 만든 템플릿을 추가할 수 있습니다.
 
 ### 4. 통합 문서·영상·레포 인제스트 (`doc_ingest.py`)
-- **PDF** (`pypdf` + `pdftoppm` + Vision 모델 도표·슬라이드 해설), **PPTX**, **DOCX**, **Markdown**
+- **PDF** (텍스트 추출, 스캔 페이지 로컬 OCR, Vision 모델 도표·슬라이드 해설), **PPTX**, **DOCX**, **Markdown**
 - **YouTube URL**. **+ 추가 → 링크**에서 공개 영상 주소를 붙여 넣습니다. 자막만 가져오려면 Hermes 컨테이너의 Python 환경에 `yt-dlp`를 설치하세요. Compose 이미지에는 포함되어 있습니다. **AI 요약 교재도 생성**을 선택하면 자막을 구할 수 없을 때 설정한 Gemini API 키로 영상을 직접 읽어 시청 노트를 만듭니다. 시청 노트에는 출처와 시점이 표시됩니다. 컨테이너에 설정된 `GEMINI_API_KEY` 또는 Notes Desk의 Gemini 키를 사용하며, 별도 Hermes 스킬 설치는 선택 사항입니다.
 - **GitHub 레포 URL** (README, 디렉토리 구조, `.ipynb` 노트북, 핵심 코드 파싱)
 - **웹 아티클 URL**

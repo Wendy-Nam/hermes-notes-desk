@@ -56,6 +56,8 @@ To transcribe a recording, open **+ 추가** and select **녹음**. Upload a fil
 
 Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube captions, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
 
+The Compose image includes local OCR for scanned PDF pages in Korean and English. For a Hermes host installation, install `pypdf` in the Hermes container’s Python environment and include the Debian packages `poppler-utils tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng` in that container image. The host installer checks OCR availability in the same container that imports PDFs.
+
 
 ### Create a note view or diagram
 
@@ -168,7 +170,7 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
   - **Study Materials**: `study_guide` (template picker with Beginner, Standard, and Deep levels), `paper_report` (research question, evidence, limitations), `executive`, `action_plan`, `lecture_outline`, `comparison`, `recall_cards`
   - **Custom Template Builder** in the web UI (section-by-section prompt builder)
 - **Universal Document & Media Ingestor (`doc_ingest.py`)**
-  - PDF (hybrid text + `pdftoppm` + Vision diagram/table explanation), PPTX, DOCX, Markdown, YouTube (captions, Gemini viewing notes or Whisper transcription), GitHub repositories (`.ipynb` + key source files), and web articles
+  - PDF (embedded text, local OCR for scanned pages, and Vision diagram/table explanations), PPTX, DOCX, Markdown, YouTube (captions, Gemini viewing notes or Whisper transcription), GitHub repositories (`.ipynb` + key source files), and web articles
 - **Editorial Light Web UI (`server.py`, `index.html`)**
   - Tailscale Serve ready (`127.0.0.1:8767` → `/notes`) with HTTP `Range` (`206`) instant audio seeking
   - Timestamp links: select an `[MM:SS]` badge to open **스크립트** and jump to the matching passage and audio position.

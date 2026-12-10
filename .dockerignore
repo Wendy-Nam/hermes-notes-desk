@@ -3,6 +3,7 @@
 !requirements.txt
 !server.py
 !notes_engine.py
+!vault_routes.py
 !connection_settings.py
 !mcp_connections.py
 !meeting_schedule.py

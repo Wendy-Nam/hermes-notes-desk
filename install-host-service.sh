@@ -193,6 +193,17 @@ DOCKER_CONFIG="$DOCKER_CONFIG_DIR" "${RUN_AS_HERMES[@]}" docker --host "unix://$
 YOUTUBE_CHECK='import importlib.util, os, shutil; print("available" if shutil.which("yt-dlp") or os.access("/opt/hermes/.venv/bin/yt-dlp", os.X_OK) or importlib.util.find_spec("yt_dlp") else "optional; configure Gemini for video notes or install yt-dlp here for captions")'
 DOCKER_CONFIG="$DOCKER_CONFIG_DIR" "${RUN_AS_HERMES[@]}" docker --host "unix://$DOCKER_SOCKET" exec -u hermes "$CONTAINER" python3 -B -c "print('YouTube captions (container): ', end=''); $YOUTUBE_CHECK"
 
+# File imports run in the Hermes engine container.
+if DOCKER_CONFIG="$DOCKER_CONFIG_DIR" "${RUN_AS_HERMES[@]}" docker --host "unix://$DOCKER_SOCKET" exec -u hermes "$CONTAINER" sh -c '
+  command -v pdftoppm >/dev/null && python3 -B -c "import pypdf" || exit 1
+  languages=$(tesseract --list-langs) || exit 1
+  printf "%s\n" "$languages" | grep -Fxq kor && printf "%s\n" "$languages" | grep -Fxq eng
+' 2>/dev/null; then
+  printf 'Scanned PDF OCR (container): Korean and English available.\n'
+else
+  printf 'Scanned PDF OCR (optional): install pypdf, poppler-utils, tesseract-ocr, tesseract-ocr-kor and tesseract-ocr-eng in %s.\n' "$CONTAINER" >&2
+fi
+
 printf 'Host data: %s\nContainer data: %s:%s\nApplication: %s\nListen: 127.0.0.1:%s%s\n' \
   "$DATA_DIR" "$CONTAINER" "$CONTAINER_DATA_DIR" "$APP_DIR" "$PORT" "$BASE_PATH"
 if [[ ! -f $STATE_DIR/index.db ]]; then
