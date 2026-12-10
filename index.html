@@ -3454,7 +3454,12 @@ function renderOcrStatus(meta) {
   const retried = pages(ocr.retried_pages).length;
   const review = [...new Set([...pages(ocr.review_pages), ...pages(ocr.unreadable_pages)])].sort((a, b) => a - b);
   if (!retried && !review.length) return "";
-  const counts = retried ? `자동 재인식 ${retried}쪽 · 새 결과 반영 ${pages(ocr.improved_pages).length}쪽` : "";
+  const stages = [];
+  if (retried) stages.push(`자동 재인식 ${retried}쪽 · 로컬 보정 ${pages(ocr.improved_pages).length}쪽`);
+  const gemini = pages(ocr.gemini_attempted_pages).length;
+  if (gemini) stages.push(`Gemini 재인식 ${gemini}쪽 · 반영 ${pages(ocr.gemini_applied_pages).length}쪽`);
+  if (pages(ocr.gemini_failed_pages).length) stages.push(`Gemini 처리 실패 ${pages(ocr.gemini_failed_pages).length}쪽`);
+  const counts = stages.join(" · ");
   if (!review.length) return `<p class="ocr-status">${counts}</p>`;
   const buttons = review.map(n => `<button type="button" class="btn btn-sm" data-ocr-page="${n}">${n}쪽</button>`).join("");
   return `<details class="ocr-status"><summary>${counts ? counts + " · " : ""}확인 권장 ${review.length}쪽</summary><div class="ocr-pages">${buttons}</div></details>`;
@@ -7541,9 +7546,10 @@ const connectionGroups = [
     ["NOTES_DESK_HERMES_MODEL", "Hermes 모델", "text", "hermes-agent"],
     ["NOTES_DESK_HERMES_DISPLAY_NAME", "튜터 표시 이름"],
   ]},
-  {key: "embedding", title: "검색 임베딩", fields: [
+  {key: "embedding", title: "검색 임베딩 · PDF 문자 인식", fields: [
     ["NOTES_DESK_EMBED_PROVIDER", "임베딩 경로", "choice", [["auto", "자동 · Gemini API 우선"], ["openai", "일반 모델 API (OmniRoute 등)"], ["gemini", "Gemini API 직접 연결"]]],
     ["GEMINI_API_KEY", "Gemini API 키", "secret"],
+    ["NOTES_DESK_PDF_GEMINI_OCR", "PDF 확인 권장 페이지", "choice", [["0", "서버 OCR만 사용"], ["1", "확인 권장 페이지만 Gemini로 재인식"]]],
     ["NOTES_DESK_EMBED_MODEL", "Gemini 임베딩 모델"],
     ["OPENAI_EMBEDDING_MODEL", "일반 모델 API의 임베딩 모델"],
   ]},

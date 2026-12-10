@@ -76,10 +76,11 @@ class PdfIngestTest(unittest.TestCase):
                 Path(f"{args[-1]}-1.png").touch()
         return subprocess.CompletedProcess(args, 0, "")
 
-    def extract(self, path, **options):
+    def extract(self, path, *, gemini_ocr=None, **options):
         with (
             patch.dict(os.environ, {"NOTES_DESK_OCR_RUNTIME": str(self.root / "no-runtime")}),
             patch.object(doc_ingest.ne, "item_dir", return_value=self.item),
+            patch.object(doc_ingest, "configured_pdf_ocr", return_value=gemini_ocr),
             patch.object(doc_ingest.shutil, "which", side_effect=lambda name: (
                 name if name in {"tesseract", "pdftoppm"} else None if name == "pdftotext" else _REAL_WHICH(name)
             )),
@@ -250,6 +251,68 @@ class PdfIngestTest(unittest.TestCase):
         self.assertEqual(meta["pdf_ocr"]["retried_pages"], [1])
         self.assertEqual(meta["pdf_ocr"]["improved_pages"], [1])
         self.assertEqual(meta["pdf_ocr"]["unreadable_pages"], [])
+
+    def test_gemini_reads_only_review_pages_and_keeps_uncertain_or_failed_pages_listed(self):
+        source = self.write_pdf(["native", "image", "blank", "image", "mixed", "image"])
+        local = (
+            "Read the application guide before you reserve an appointment. "
+            "Bring your receipt and identification to the front desk. "
+            "The staff will check th0se documents during the appointment."
+        )
+        corrected = local.replace("th0se", "those")
+        originals = {2: "Local OCR already read this page correctly.", 4: local, 5: local, 6: local}
+        local_review = {"retried_pages": [4, 5, 6], "review_pages": [4, 5, 6]}
+        seen = []
+        progress = []
+
+        def gemini_read(image):
+            self.assertTrue(image.is_file())
+            seen.append(image)
+            page = int(image.stem.removeprefix("page-"))
+            if page == 6:
+                raise TimeoutError()
+            return corrected, page == 5
+
+        with patch.object(doc_ingest, "_pdf_ocr_pages", return_value=(originals, set(), "", local_review)):
+            text, meta = self.extract(source, gemini_ocr=gemini_read, vision_cap=0, preview_cap=1, on_progress=progress.append)
+
+        self.assertEqual(sorted(p.stem for p in seen), ["page-4", "page-5", "page-6"])
+        self.assertFalse(any(path.exists() for path in seen))
+        self.assertIn("Native text remains accurate", text)
+        self.assertIn("## [p.2]\nLocal OCR already read this page correctly.", text)
+        self.assertIn(f"## [p.4]\n{corrected}", text)
+        self.assertIn(f"extend past thirty two characters\n\n[이미지 문자 인식]\n{corrected}", text)
+        self.assertIn(f"## [p.6]\n{local}", text)
+        self.assertEqual(meta["pdf_ocr"]["blank_pages"], [3])
+        self.assertEqual(meta["pdf_ocr"]["gemini_attempted_pages"], [4, 5, 6])
+        self.assertEqual(meta["pdf_ocr"]["gemini_applied_pages"], [4, 5])
+        self.assertEqual(meta["pdf_ocr"]["gemini_failed_pages"], [6])
+        self.assertEqual(meta["pdf_ocr"]["review_pages"], [5, 6])
+        self.assertIn("3/3쪽", progress[-1])
+
+    def test_gemini_can_recover_an_unreadable_page_without_requesting_a_diagram_summary(self):
+        source = self.write_pdf(["image"])
+        recovered = "The receipt was printed behind the dark cover."
+        with (
+            patch.object(doc_ingest, "_pdf_ocr_pages", return_value=({1: ""}, set(), "", {"review_pages": [1]})),
+            patch.object(doc_ingest, "_describe_page_image") as describe,
+        ):
+            text, meta = self.extract(source, gemini_ocr=lambda path: (recovered, False), vision_cap=1)
+        describe.assert_not_called()
+        self.assertIn(recovered, text)
+        self.assertEqual(meta["pdf_ocr"]["recognized_pages"], [1])
+        self.assertEqual(meta["pdf_ocr"]["unreadable_pages"], [])
+        self.assertEqual(meta["pdf_ocr"]["review_pages"], [])
+
+    def test_gemini_transcription_with_low_coverage_or_an_inserted_page_heading_is_rejected(self):
+        baseline = (
+            "등록 기간보다 일찍 모든 지원 서류를 준비해 주세요. 제출처가 바뀌었으니 안내문을 확인하세요. "
+            "문의는 담당 창구로 부탁합니다. 마감 기한을 지켜 주시면 담당자가 서류를 검토합니다. "
+        ) * 3
+        self.assertFalse(doc_ingest._gemini_ocr_matches_local(baseline[:40], baseline))
+        self.assertFalse(doc_ingest._gemini_ocr_matches_local("기차 노선 공사 보고와 여름철 요금 변경 안내. " * 12, baseline))
+        self.assertFalse(doc_ingest._gemini_ocr_matches_local(f"## [p.100]\n{baseline}", baseline))
+        self.assertTrue(doc_ingest._gemini_ocr_matches_local(baseline.replace("지원 서류", "신청 서류"), baseline))
 
     def test_flat_colored_divider_skips_retry_but_visible_ink_does_not(self):
         normal_process = self.process

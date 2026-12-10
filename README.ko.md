@@ -58,7 +58,7 @@ NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
 
 Compose 이미지에는 한국어와 영어 스캔 PDF를 위한 로컬 OCR이 포함됩니다. Hermes 호스트 설치 시 PDF를 가져오는 Hermes 컨테이너의 Python 환경에 `pypdf`를 설치하고, 해당 컨테이너 이미지에 Debian 패키지 `poppler-utils tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng`를 포함하세요. 호스트 설치 스크립트가 컨테이너의 OCR 사용 가능 여부를 표시합니다.
 
-PDF를 올리면 인식 품질이 낮아 보이는 쪽만 서버에서 자동으로 다시 읽습니다. 원본 탭에서 재인식 결과를 보고, 확인이 필요한 쪽으로 바로 이동할 수 있습니다.
+PDF를 올리면 인식 품질이 낮아 보이는 쪽만 서버에서 자동으로 다시 읽습니다. 원본 탭에서 재인식 결과를 보고, 확인이 필요한 쪽으로 바로 이동할 수 있습니다. 설정의 AI 연결 고급 옵션에서 **PDF 확인 권장 페이지**를 켜면 로컬 OCR 후에도 확인이 필요한 페이지 이미지만 설정된 Gemini 키로 Google에 전송해 다시 읽습니다. 기본값은 꺼짐(`NOTES_DESK_PDF_GEMINI_OCR=0`)입니다. 원본 탭에서 Gemini 결과를 반영한 쪽수를 볼 수 있습니다.
 
 스캔 문서는 CPU에서 한국어 PP-OCR과 Tesseract를 함께 실행합니다. 문서는 서버에서 처리합니다. Hermes 설치에서는 컨테이너 안에서 Python 3.11 이상을 사용해 Notes Desk 사용자로 `python3 /opt/data/apps/notes-desk/scripts/install_pdf_ocr.py`를 실행하세요. 설치기는 모델을 검증하고 전용 Python 환경을 영구 데이터 폴더에 보관합니다. Compose 이미지를 Tesseract만 포함해 빌드하려면 `--build-arg NOTES_DESK_BUILD_KOREAN_OCR=0`을 사용하세요.
 

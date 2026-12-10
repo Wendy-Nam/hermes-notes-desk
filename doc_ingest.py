@@ -41,6 +41,7 @@ import threading
 import time
 import unicodedata
 import zipfile
+from collections import Counter
 from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -54,6 +55,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import notes_engine as ne  # noqa: E402
+from scripts.gemini_pdf_ocr import configured_pdf_ocr  # noqa: E402
 from scripts.korean_pdf_ocr import (  # noqa: E402
     better_retry_text, correct_regions, korean_pages, merge_page, recognition_needs_retry,
 )
@@ -328,6 +330,14 @@ def _pdf_native_fallback(file_path: Path, total_pages: int) -> list[str]:
     return [""] * total_pages
 
 
+def _render_ocr_page(renderer: str, source: Path, page: int, image: Path) -> None:
+    subprocess.run(
+        [renderer, "-f", str(page), "-l", str(page), "-singlefile",
+         "-scale-to", "2600", "-png", str(source), str(image.with_suffix(""))],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
+    )
+
+
 def _pdf_ocr_pages(
     file_path: Path, targets: list[int], renderer: str | None, report: Callable[[str], None],
 ) -> tuple[dict[int, str | None], set[int], str, dict[str, list[int]]]:
@@ -360,15 +370,9 @@ def _pdf_ocr_pages(
     report(f"PDF 문자 인식 중 · 0/{len(targets)}쪽")
     with tempfile.TemporaryDirectory(prefix="notes-pdf-ocr-") as workdir, korean_pages(ne.DATA_DIR) as read:
         def recognize(page_num: int) -> tuple[str | None, bool, bool, bool, bool]:
-            prefix = Path(workdir) / f"ocr-{page_num}"
-            image = prefix.with_suffix(".png")
+            image = Path(workdir) / f"ocr-{page_num}.png"
             try:
-                subprocess.run(
-                    [renderer, "-f", str(page_num), "-l", str(page_num), "-singlefile",
-                     "-scale-to", "2600", "-png", str(file_path), str(prefix)],
-                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    timeout=20,
-                )
+                _render_ocr_page(renderer, file_path, page_num, image)
                 with Image.open(image) as raster:
                     grayscale = raster.convert("L")
                     darkest, lightest = grayscale.getextrema()
@@ -447,6 +451,64 @@ def _pdf_ocr_pages(
     return texts, blank_pages, "", retry_metadata
 
 
+def _gemini_ocr_matches_local(candidate: str, baseline: str) -> bool:
+    if "\ufffd" in candidate or re.search(r"(?im)^#{1,6}\s*\[p\.\s*\d+\]", candidate):
+        return False
+    candidate_key, baseline_key = _pdf_text_key(candidate), _pdf_text_key(baseline)
+    if len(candidate_key) < 2 or not any(c.isalpha() for c in candidate_key):
+        return False
+    if len(baseline_key) < _PDF_SPARSE_TEXT_CHARS:
+        return True
+    if len(candidate_key) < len(baseline_key) * 0.65:
+        return False
+    # Shared triplets catch truncated or unrelated output while allowing text
+    # corrections and changes to the order of columns and captions.
+    def triplets(key: str) -> Counter[str]:
+        return Counter(key[i:i + 3] for i in range(len(key) - 2))
+
+    matches = sum((triplets(candidate_key) & triplets(baseline_key)).values())
+    return matches >= 0.36 * min(len(candidate_key), len(baseline_key))
+
+
+def _gemini_review_pages(
+    file_path: Path, renderer: str, recognized: dict[int, str | None],
+    metadata: dict[str, list[int]], report: Callable[[str], None],
+) -> None:
+    pages = metadata.get("review_pages", [])
+    read_page = configured_pdf_ocr() if pages else None
+    if read_page is None:
+        return
+    report(f"Gemini 문자 재인식 중 · 0/{len(pages)}쪽")
+    remaining = []
+    with tempfile.TemporaryDirectory(prefix="notes-pdf-gemini-") as workdir:
+        def recognize(page: int) -> tuple[str, bool]:
+            image = Path(workdir) / f"page-{page}.png"
+            try:
+                _render_ocr_page(renderer, file_path, page, image)
+                candidate, uncertain = read_page(image)
+                candidate = unicodedata.normalize("NFC", candidate.strip())
+                if _gemini_ocr_matches_local(candidate, recognized.get(page) or ""):
+                    return candidate, uncertain
+            except (OSError, subprocess.SubprocessError, ValueError, RuntimeError):
+                pass
+            finally:
+                image.unlink(missing_ok=True)
+            return "", True
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(2, len(pages))) as pool:
+            for done, (page, (candidate, uncertain)) in enumerate(zip(pages, pool.map(recognize, pages)), 1):
+                metadata.setdefault("gemini_attempted_pages", []).append(page)
+                if not candidate:
+                    metadata.setdefault("gemini_failed_pages", []).append(page)
+                elif candidate != recognized.get(page):
+                    recognized[page] = candidate
+                    metadata.setdefault("gemini_applied_pages", []).append(page)
+                if uncertain:
+                    remaining.append(page)
+                report(f"Gemini 문자 재인식 중 · {done}/{len(pages)}쪽")
+    metadata["review_pages"] = remaining
+
+
 def extract_pdf(
     file_path: Path, item_id: str, *, vision_cap: int = 12, preview_cap: int = 24,
     on_progress: Callable[[str], None] | None = None,
@@ -497,6 +559,8 @@ def extract_pdf(
     recognized, blank_scans, setup_warning, retry_metadata = _pdf_ocr_pages(
         file_path, targets, renderer, on_progress or _step,
     )
+    if renderer and retry_metadata.get("review_pages"):
+        _gemini_review_pages(file_path, renderer, recognized, retry_metadata, on_progress or _step)
     blank_pages.update(blank_scans)
     ocr_pages: list[int] = []
     unreadable: list[int] = []
@@ -540,8 +604,9 @@ def extract_pdf(
         match = re.fullmatch(r"page-([0-9]+)\.png", image.name)
         if match and 1 <= (page_num := int(match[1])) <= max_render:
             rendered[page_num] = image
+    excluded_vision_pages = blank_pages | set(retry_metadata.get("gemini_attempted_pages", ()))
     vision_targets = [
-        idx for idx in sorted(rendered) if idx not in blank_pages and len(page_texts[idx - 1]) < 180
+        idx for idx in sorted(rendered) if idx not in excluded_vision_pages and len(page_texts[idx - 1]) < 180
     ][:max(0, vision_cap)]
     vision_notes: dict[int, str] = {}
     if vision_targets:
