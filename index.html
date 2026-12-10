@@ -3030,7 +3030,7 @@ function renderViewTabs() {
   // Offer the note that fits this recording's category when it was never made.
   if (meta.kind === "transcript" && !isGoogleMeet(d) && rec && rec !== "timeline" && state.templates?.transcript?.[rec]
       && !viewExists(d, rec) && !pendingViewChanges.has(viewChangeKey(state.currentId, rec))) {
-    box.insertAdjacentHTML("afterbegin", `<span class="view-tab-control"><button type="button" class="vtab vtab-suggest" data-suggest-view="${escapeHtml(rec)}">+ ${escapeHtml(viewLabel(rec))} 만들기</button></span>`);
+    box.insertAdjacentHTML("afterbegin", `<span class="view-tab-control"><button type="button" class="vtab vtab-suggest" data-suggest-view="${escapeHtml(rec)}" aria-label="${escapeHtml(viewLabel(rec))} 만들기">+ ${escapeHtml(viewLabel(rec))}</button></span>`);
   }
   box.scrollLeft = previousScroll;
   if (previousKey) focusViewTab(previousKey, Boolean(previousFocus.dataset.viewMore));
