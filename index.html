@@ -3412,7 +3412,7 @@ function autoResizeTitle(el) {
 
 function renderDocHeaderHtml(meta) {
   const cats = [
-    ["lecture", "강의·세미나"], ["coaching_in", "멘토링"], ["tutoring_out", "컨설팅"],
+    ["lecture", "강의"], ["coaching_in", "멘토링"], ["tutoring_out", "컨설팅"],
     ["sales", CAT_NAMES.sales], ["meeting", CAT_NAMES.meeting], ["interview", CAT_NAMES.interview], ["conversation", CAT_NAMES.conversation], ["memo", CAT_NAMES.memo], ["study", "학습·자료"]
   ];
   const catOpts = cats.map(([v, l]) => `<option value="${v}" ${(meta.category || "memo") === v ? "selected" : ""}>${l}</option>`).join("");

@@ -96,7 +96,7 @@ DIFFICULTY_PROMPTS = {
 }
 
 CATEGORY_LABELS = {
-    "lecture": "강의·세미나",
+    "lecture": "강의",
     "coaching_in": "멘토링",
     "tutoring_out": "컨설팅",
     "sales": "고객 미팅",
