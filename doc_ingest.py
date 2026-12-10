@@ -54,7 +54,9 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import notes_engine as ne  # noqa: E402
-from scripts.korean_pdf_ocr import korean_pages  # noqa: E402
+from scripts.korean_pdf_ocr import (  # noqa: E402
+    better_retry_text, correct_regions, korean_pages, merge_page, recognition_needs_retry,
+)
 
 
 _PUBLIC_WEB_MAX = 4 * 1024 * 1024
@@ -328,27 +330,36 @@ def _pdf_native_fallback(file_path: Path, total_pages: int) -> list[str]:
 
 def _pdf_ocr_pages(
     file_path: Path, targets: list[int], renderer: str | None, report: Callable[[str], None],
-) -> tuple[dict[int, str | None], set[int], str]:
+) -> tuple[dict[int, str | None], set[int], str, dict[str, list[int]]]:
     from PIL import Image
 
     if not targets:
-        return {}, set(), ""
+        return {}, set(), "", {}
     tesseract = shutil.which("tesseract")
     if not renderer or not tesseract:
-        return {}, set(), "Poppler와 한국어·영어 Tesseract OCR을 설치해 주세요."
+        return {}, set(), "Poppler와 한국어·영어 Tesseract OCR을 설치해 주세요.", {}
     env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
     try:
         installed = subprocess.run(
             [tesseract, "--list-langs"], check=True, capture_output=True, text=True, timeout=5, env=env,
         ).stdout.splitlines()
     except (OSError, subprocess.SubprocessError):
-        return {}, set(), "Tesseract OCR을 실행하지 못했습니다."
+        return {}, set(), "Tesseract OCR을 실행하지 못했습니다.", {}
     if not {"kor", "eng"} <= {line.strip() for line in installed}:
-        return {}, set(), "Tesseract 한국어(kor)·영어(eng) 데이터가 필요합니다."
+        return {}, set(), "Tesseract 한국어(kor)·영어(eng) 데이터가 필요합니다.", {}
+
+    def tesseract_page(image: Path, psm: str, *, tsv: bool = False) -> str:
+        result = subprocess.run(
+            [tesseract, str(image), "stdout", "-l", "kor+eng", "--psm", psm,
+             "-c", "preserve_interword_spaces=1", *(["tsv"] if tsv else [])],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            encoding="utf-8", errors="replace", timeout=35, env=env,
+        )
+        return unicodedata.normalize("NFC", result.stdout.replace("\f", "").strip())
 
     report(f"PDF 문자 인식 중 · 0/{len(targets)}쪽")
-    with tempfile.TemporaryDirectory(prefix="notes-pdf-ocr-") as workdir, korean_pages(ne.DATA_DIR) as enhance:
-        def recognize(page_num: int) -> tuple[str | None, bool]:
+    with tempfile.TemporaryDirectory(prefix="notes-pdf-ocr-") as workdir, korean_pages(ne.DATA_DIR) as read:
+        def recognize(page_num: int) -> tuple[str | None, bool, bool, bool, bool]:
             prefix = Path(workdir) / f"ocr-{page_num}"
             image = prefix.with_suffix(".png")
             try:
@@ -362,16 +373,13 @@ def _pdf_ocr_pages(
                     grayscale = raster.convert("L")
                     darkest, lightest = grayscale.getextrema()
                     if darkest >= 230 and lightest - darkest <= 4:
-                        return "", True
+                        return "", True, False, False, False
                     histogram = grayscale.histogram()
                     pixel_count = raster.width * raster.height
-                result = subprocess.run(
-                    [tesseract, str(image), "stdout", "-l", "kor+eng", "--psm", "3",
-                     "-c", "preserve_interword_spaces=1"],
-                    check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                    encoding="utf-8", errors="replace", timeout=35, env=env,
-                )
-                text = unicodedata.normalize("NFC", result.stdout.replace("\f", "").strip())
+                try:
+                    text = tesseract_page(image, "3")
+                except (OSError, subprocess.SubprocessError):
+                    text = ""
                 # Blank scans can have tiny dark marks from JPEG compression.
                 # Require very little ink as well as no recognized characters.
                 almost_white = (
@@ -379,10 +387,45 @@ def _pdf_ocr_pages(
                     and sum(histogram[:215]) / pixel_count <= 0.00002
                 )
                 if almost_white and not _pdf_text_key(text):
-                    return "", True
-                return enhance(image, text), False
+                    return "", True, False, False, False
+                first = read(image)
+                baseline = merge_page(first, text)
+                # Colored dividers often have a white scan margin. Only treat
+                # a nearly flat fill as blank after neither engine found text.
+                if not _pdf_text_key(baseline) and not first.get("texts"):
+                    tone = max(range(256), key=histogram.__getitem__)
+                    low, high = max(0, tone - 12), tone + 13
+                    if (
+                        32 <= tone < 215 and sum(histogram[low:high]) >= 0.95 * pixel_count
+                        and sum(histogram[:low]) <= 0.00005 * pixel_count
+                        and sum(histogram[high:230]) <= 0.01 * pixel_count
+                    ):
+                        return "", True, False, False, False
+                if not recognition_needs_retry(baseline, first):
+                    return baseline, False, False, False, False
+                retry = read(image, retry=True)
+                if retry.get("texts"):
+                    alternate = merge_page(retry, text)
+                    if alternate == text and baseline != text:
+                        return baseline, False, True, False, True
+                else:
+                    try:
+                        alternate = tesseract_page(image, "11")
+                    except (OSError, subprocess.SubprocessError):
+                        alternate = ""
+                if better_retry_text(baseline, first if baseline != text else {}, alternate, retry):
+                    return alternate, False, True, True, recognition_needs_retry(alternate, retry)
+                # Keep a complete Tesseract page if the crop loses part of the
+                # layout, and use aligned word confidences to repair weak spots.
+                if baseline == text and text and retry.get("texts"):
+                    try:
+                        corrected = correct_regions(text, tesseract_page(image, "3", tsv=True), first, retry)
+                    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+                        corrected = text
+                    return corrected, False, True, corrected != baseline, True
+                return baseline, False, True, False, True
             except (OSError, subprocess.SubprocessError):
-                return None, False
+                return None, False, False, False, False
             finally:
                 image.unlink(missing_ok=True)
 
@@ -390,14 +433,18 @@ def _pdf_ocr_pages(
             last_update = time.monotonic()
             texts = {}
             blank_pages = set()
-            for page_num, (text, blank) in zip(targets, pool.map(recognize, targets)):
+            retry_metadata: dict[str, list[int]] = {}
+            for page_num, (text, blank, retried, improved, review) in zip(targets, pool.map(recognize, targets)):
                 texts[page_num] = text
                 if blank:
                     blank_pages.add(page_num)
+                for key, value in (("retried_pages", retried), ("improved_pages", improved), ("review_pages", review)):
+                    if value:
+                        retry_metadata.setdefault(key, []).append(page_num)
                 if len(texts) == len(targets) or time.monotonic() - last_update >= 5:
                     report(f"PDF 문자 인식 중 · {len(texts)}/{len(targets)}쪽")
                     last_update = time.monotonic()
-    return texts, blank_pages, ""
+    return texts, blank_pages, "", retry_metadata
 
 
 def extract_pdf(
@@ -447,7 +494,9 @@ def extract_pdf(
         page for page in sparse_pages if len(_pdf_text_key(page_texts[page - 1])) < _PDF_SPARSE_TEXT_CHARS
     ]
     renderer = shutil.which("pdftoppm")
-    recognized, blank_scans, setup_warning = _pdf_ocr_pages(file_path, targets, renderer, on_progress or _step)
+    recognized, blank_scans, setup_warning, retry_metadata = _pdf_ocr_pages(
+        file_path, targets, renderer, on_progress or _step,
+    )
     blank_pages.update(blank_scans)
     ocr_pages: list[int] = []
     unreadable: list[int] = []
@@ -522,7 +571,10 @@ def extract_pdf(
 
     metadata = {
         "pages": total_pages, "vision_pages": len(vision_notes), "source_type": "pdf",
-        "pdf_ocr": {"recognized_pages": ocr_pages, "unreadable_pages": unreadable, "blank_pages": sorted(blank_pages)},
+        "pdf_ocr": {
+            "recognized_pages": ocr_pages, "unreadable_pages": unreadable,
+            "blank_pages": sorted(blank_pages), **retry_metadata,
+        },
     }
     if unreadable:
         shown = ", ".join(map(str, unreadable[:8])) + (" 외" if len(unreadable) > 8 else "")

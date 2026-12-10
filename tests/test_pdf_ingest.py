@@ -1,7 +1,9 @@
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -76,6 +78,7 @@ class PdfIngestTest(unittest.TestCase):
 
     def extract(self, path, **options):
         with (
+            patch.dict(os.environ, {"NOTES_DESK_OCR_RUNTIME": str(self.root / "no-runtime")}),
             patch.object(doc_ingest.ne, "item_dir", return_value=self.item),
             patch.object(doc_ingest.shutil, "which", side_effect=lambda name: (
                 name if name in {"tesseract", "pdftoppm"} else None if name == "pdftotext" else _REAL_WHICH(name)
@@ -169,6 +172,106 @@ class PdfIngestTest(unittest.TestCase):
         self.assertIn("## [p.2]", text)
         self.assertEqual(meta["pdf_ocr"]["unreadable_pages"], [2])
         self.assertIn("2쪽", meta["warning"])
+
+    def test_low_quality_scan_is_retried_without_reprocessing_good_or_blank_pages(self):
+        good = [
+            "이 안내문은 각 단계에서 준비할 항목을 설명합니다.",
+            "신청에 필요한 서류를 미리 확인해 주세요.",
+            "작성한 신청서는 정해진 날짜까지 제출하세요.",
+            "문의 사항은 담당 부서에 전달해 주세요.",
+        ]
+        damaged = [good[0], "신청에 필요한 94083가나다를 미리 확인해 주세요.", *good[2:]]
+        alternate_fallback = [*damaged[:2], "작성한 신청서는 이미 담당 부서에 제출했습니다.", damaged[3]]
+        calls = []
+        normal_process = self.process
+
+        def page_result(lines, confidence):
+            return {
+                "boxes": [
+                    [[10, y], [610, y], [610, y + 24], [10, y + 24]]
+                    for y in range(10, 40 * len(lines) + 10, 40)
+                ],
+                "texts": lines,
+                "scores": [confidence] * len(lines),
+            }
+
+        def recognize(image, *, retry=False):
+            page = int(image.stem.removeprefix("ocr-"))
+            calls.append((page, retry))
+            if page == 2:
+                return page_result(good, 0.97)
+            if retry:
+                # A seemingly confident result is not enough if it drops lines.
+                return page_result(good if page == 3 else [good[0]], 0.97)
+            return page_result(damaged, 0.82)
+
+        def process(args, **kwargs):
+            if args[0] == "pdftoppm" and "-singlefile" in args:
+                page = int(Path(args[-1]).stem.removeprefix("ocr-"))
+                Image.new("L", (750, 260), 255 if page == 5 else 175).save(f"{args[-1]}.png")
+                return subprocess.CompletedProcess(args, 0, "")
+            if args[0] == "tesseract" and args[1] != "--list-langs":
+                page = int(Path(args[1]).stem.removeprefix("ocr-"))
+                lines = {2: good, 3: damaged, 4: alternate_fallback}[page]
+                return subprocess.CompletedProcess(args, 0, "\n".join(lines))
+            return normal_process(args, **kwargs)
+
+        self.process = process
+        with patch.object(doc_ingest, "korean_pages", return_value=nullcontext(recognize)):
+            text, meta = self.extract(self.write_pdf(["native", "image", "image", "image", "image"]), vision_cap=0)
+
+        self.assertEqual(sorted(calls), [(2, False), (3, False), (3, True), (4, False), (4, True)])
+        self.assertIn("## [p.3]\n" + "\n".join(good), text)
+        self.assertIn("## [p.4]\n" + "\n".join(damaged), text)
+        self.assertEqual(meta["pdf_ocr"]["recognized_pages"], [2, 3, 4])
+        self.assertEqual(meta["pdf_ocr"]["blank_pages"], [5])
+        self.assertEqual(meta["pdf_ocr"]["retried_pages"], [3, 4])
+        self.assertEqual(meta["pdf_ocr"]["improved_pages"], [3])
+        self.assertIn(4, meta["pdf_ocr"]["review_pages"])
+
+    def test_tesseract_fallback_retries_empty_scan_without_optional_worker(self):
+        normal_process = self.process
+        modes = []
+        recovered = "희미한 글자가 두 번째 문자 인식에서 복구됐습니다."
+
+        def process(args, **kwargs):
+            if args[0] == "tesseract" and args[1] != "--list-langs":
+                psm = args[args.index("--psm") + 1]
+                modes.append(psm)
+                return subprocess.CompletedProcess(args, 0, recovered if psm == "11" else "")
+            return normal_process(args, **kwargs)
+
+        self.process = process
+        with patch.object(doc_ingest, "korean_pages", return_value=nullcontext(lambda image, **kwargs: {})):
+            text, meta = self.extract(self.write_pdf(["image"]), vision_cap=0)
+
+        self.assertEqual(modes, ["3", "11"])
+        self.assertIn(recovered, text)
+        self.assertEqual(meta["pdf_ocr"]["retried_pages"], [1])
+        self.assertEqual(meta["pdf_ocr"]["improved_pages"], [1])
+        self.assertEqual(meta["pdf_ocr"]["unreadable_pages"], [])
+
+    def test_flat_colored_divider_skips_retry_but_visible_ink_does_not(self):
+        normal_process = self.process
+
+        def process(args, **kwargs):
+            if args[0] == "pdftoppm" and "-singlefile" in args:
+                image = Image.new("L", (300, 600), 134)
+                image.paste(255, (0, 0, 10, 600))
+                if args[-1].endswith("ocr-3"):
+                    image.paste(15, (140, 180, 145, 184))
+                image.save(f"{args[-1]}.png")
+                return subprocess.CompletedProcess(args, 0, "")
+            if args[0] == "tesseract" and args[1] != "--list-langs":
+                return subprocess.CompletedProcess(args, 0, "")
+            return normal_process(args, **kwargs)
+
+        self.process = process
+        _, meta = self.extract(self.write_pdf(["native", "image", "image"]), vision_cap=0)
+
+        self.assertEqual(meta["pdf_ocr"]["blank_pages"], [2])
+        self.assertEqual(meta["pdf_ocr"]["unreadable_pages"], [3])
+        self.assertEqual(meta["pdf_ocr"]["retried_pages"], [3])
 
     def test_vision_can_describe_visual_document_without_recognizable_words(self):
         successful_process = self.process

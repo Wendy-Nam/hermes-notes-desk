@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -23,6 +25,7 @@ REC_SHA = "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b"
 _Line = tuple[float, float, float, float, str]
 _PAGE_REFERENCE = re.compile(r"p\.\s*([0-9]{1,4})", re.IGNORECASE)
 _FOLIO = re.compile(r"(?:p\.\s*)?([0-9]{1,4})", re.IGNORECASE)
+_ODD_WORD = re.compile(r"\b\d{5,}[가-힣]{2,}|\b[가-힣]{2,}\d{5,}\b")
 
 
 def _add_reference_spacing(text: str, reference: str, *, preserve_lines: bool = False) -> str:
@@ -185,6 +188,132 @@ def merge_page(result: dict, baseline: str) -> str:
     )
 
 
+def _word_errors(text: str) -> int:
+    return text.count("\ufffd") + len(_ODD_WORD.findall(text))
+
+
+def _mean_confidence(result: dict) -> float:
+    total = sum(len(text) for text in result.get("texts", ()))
+    return sum(len(text) * score for text, score in zip(
+        result.get("texts", ()), result.get("scores", ())
+    )) / total if total else 0.0
+
+
+def recognition_needs_retry(text: str, result: dict) -> bool:
+    """Find empty or visibly noisy results using independent OCR signals."""
+    if not any(char.isalpha() for char in text) or _word_errors(text):
+        return True
+    scores = result.get("scores", ())
+    return len(scores) >= 4 and (
+        _mean_confidence(result) < 0.90
+        or sum(score < 0.78 for score in scores) >= max(2, len(scores) * 0.21)
+    )
+
+
+def better_retry_text(text: str, result: dict, retry_text: str, retry: dict) -> bool:
+    """Require an observable benefit and retain the original page's coverage."""
+    if retry_text == text or not any(char.isalpha() for char in retry_text):
+        return False
+    original_size = sum(char.isalnum() for char in text)
+    if sum(char.isalnum() for char in retry_text) < original_size * 0.90:
+        return False
+    first_errors, retry_errors = _word_errors(text), _word_errors(retry_text)
+    if retry_errors > first_errors:
+        return False
+    if first_errors > retry_errors or not any(char.isalpha() for char in text):
+        return True
+    return bool(result.get("scores") and retry.get("scores") and (
+        _mean_confidence(retry) >= _mean_confidence(result) + 0.015
+    ))
+
+
+def _letter_indices(text: str) -> list[int]:
+    return [index for index, char in enumerate(text) if char.isalnum()]
+
+
+def _line_bounds(box) -> tuple:
+    return (
+        min(point[0] for point in box), min(point[1] for point in box),
+        max(point[0] for point in box), max(point[1] for point in box),
+    )
+
+
+def _overlapping_line(source, candidate) -> bool:
+    left, top, right, bottom = source
+    x1, y1, x2, y2 = candidate
+    return (
+        min(right, x2) - max(left, x1) >= 0.75 * max(right - left, x2 - x1)
+        and min(bottom, y2) - max(top, y1) >= 0.45 * min(bottom - top, y2 - y1)
+    )
+
+
+def _correct_fragments(text: str, words: list[dict], candidate: str, score: float, earlier: str) -> str:
+    source_indices, candidate_indices = _letter_indices(text), _letter_indices(candidate)
+    old = "".join(text[i].lower() for i in source_indices)
+    new = "".join(candidate[i].lower() for i in candidate_indices)
+    corroboration = "".join(c.lower() for c in earlier if c.isalnum())
+    if len(old) < 8 or max(len(old), len(new)) > 500:
+        return text
+    matcher = SequenceMatcher(None, old, new, autojunk=False)
+    if matcher.ratio() < 0.70:
+        return text
+    confidence = [float(word["conf"]) / 100 for word in words for c in word["text"] if c.isalnum()]
+    if len(confidence) != len(old) or len(candidate_indices) != len(new):
+        return text
+    # Confidences from different recognizers are not directly calibrated. Require
+    # agreement across the crop and full render for changes near the threshold.
+    changes = []
+    for tag, start, end, new_start, new_end in matcher.get_opcodes():
+        if tag != "replace" or new_end - new_start > 18 or end - start > 18:
+            continue
+        reported_score = sum(confidence[start:end]) / (end - start)
+        anchor = new[max(0, new_start - 1):new_end + 2]
+        minimum = max(0.88, reported_score + (0.105 if reported_score >= 0.87 else 0.035))
+        if score < minimum or (reported_score >= 0.72 and anchor not in corroboration):
+            continue
+        changes.append((
+            source_indices[start], source_indices[end - 1] + 1,
+            candidate[candidate_indices[new_start]:candidate_indices[new_end - 1] + 1],
+        ))
+    for start, end, replacement in reversed(changes):
+        text = text[:start] + replacement + text[end:]
+    return text
+
+
+def correct_regions(baseline: str, tsv: str, initial: dict, retry: dict) -> str:
+    """Use better-aligned crop readings only for weak words in matching lines."""
+    words_by_line = {}
+    for row in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if row.get("level") == "5" and (row.get("text") or "").strip():
+            key = tuple(row[name] for name in ("block_num", "par_num", "line_num"))
+            words_by_line.setdefault(key, []).append(row)
+    earlier = [(_line_bounds(b), t) for b, t in zip(initial.get("boxes", ()), initial.get("texts", ()))]
+    candidates = [(_line_bounds(b), t, s) for b, t, s in zip(
+        retry.get("boxes", ()), retry.get("texts", ()), retry.get("scores", ()),
+    ) if s >= 0.88]
+    originals = {}
+    for words in words_by_line.values():
+        key = "".join(c for word in words for c in word["text"] if c.isalnum())
+        if key:
+            originals.setdefault(key, []).append(words)
+    corrected = []
+    for text in baseline.split("\n"):
+        matches = originals.get("".join(c for c in text if c.isalnum()), ())
+        if len(matches) == 1:
+            words = matches[0]
+            boxes = [(int(w["left"]), int(w["top"]), int(w["width"]), int(w["height"])) for w in words]
+            source = min(b[0] for b in boxes), min(b[1] for b in boxes), max(
+                b[0] + b[2] for b in boxes
+            ), max(b[1] + b[3] for b in boxes)
+            overlap = [(candidate, score) for box, candidate, score in candidates if _overlapping_line(source, box)]
+            if len(overlap) == 1:
+                candidate, score = overlap[0]
+                previous = next((value for box, value in earlier if _overlapping_line(source, box)), "")
+                text = _correct_fragments(text, words, candidate, score, previous)
+        corrected.append(text)
+    return "\n".join(corrected)
+
+
 def _engine(runtime: Path):
     import rapidocr
     from rapidocr import RapidOCR, LangRec, ModelType, OCRVersion
@@ -215,17 +344,45 @@ def _engine(runtime: Path):
 def _serve(runtime: Path):
     engine = _engine(runtime)
     for line in sys.stdin:
-        img = json.loads(line)
+        request = json.loads(line)
         try:
-            out = engine(img)
-            result = {
-                "boxes": out.boxes.tolist() if out.boxes is not None else [],
-                "texts": list(out.txts or ()),
-                "scores": list(out.scores or ()),
-            }
+            result = _recognize_image(engine, request["path"], request["retry"])
         except Exception:
             result = {}
         print(json.dumps(result, ensure_ascii=False), flush=True)
+
+
+def _recognize_image(engine, path: str, retry: bool) -> dict:
+    if not retry:
+        out = engine(path)
+        return {
+            "boxes": out.boxes.tolist() if out.boxes is not None else [],
+            "texts": list(out.txts or ()),
+            "scores": list(out.scores or ()),
+        }
+
+    import cv2
+
+    image = cv2.imread(path)
+    height = image.shape[0]
+    # Overlapping strips preserve enough detail for small text and illustrations.
+    # Keep each detected line in its closest strip to avoid duplicates.
+    strips = ((0, 42, 0, 36), (30, 72, 36, 66), (60, 100, 66, 101))
+    found = []
+    for start, end, keep_from, keep_before in strips:
+        offset = height * start // 100
+        out = engine(image[offset:height * end // 100])
+        for box, text, score in zip(out.boxes if out.boxes is not None else (), out.txts or (), out.scores or ()):
+            box = [[float(x), float(y) + offset] for x, y in box]
+            left, top, _, bottom = _line_bounds(box)
+            midpoint = 50 * (top + bottom) / height
+            if keep_from <= midpoint < keep_before:
+                found.append((int(top // 15), left, box, text, float(score)))
+    found.sort(key=lambda line: line[:2])
+    return {
+        "boxes": [line[2] for line in found], "texts": [line[3] for line in found],
+        "scores": [line[4] for line in found],
+    }
 
 
 @contextmanager
@@ -234,7 +391,7 @@ def korean_pages(data_dir: Path) -> Iterator:
         os.environ.get("NOTES_DESK_OCR_RUNTIME") or data_dir / "runtime" / RUNTIME
     )
     if not (runtime / "ready").is_file():
-        yield lambda image, baseline: baseline
+        yield lambda image, *, retry=False: {}
         return
     try:
         child = subprocess.Popen(
@@ -252,27 +409,27 @@ def korean_pages(data_dir: Path) -> Iterator:
             env={**os.environ, "OMP_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "1"},
         )
     except OSError:
-        yield lambda image, baseline: baseline
+        yield lambda image, *, retry=False: {}
         return
     lock = threading.Lock()
 
-    def enhance(image, baseline):
+    def recognize(image, *, retry=False):
         with lock:
             if child.poll() is not None:
-                return baseline
+                return {}
             try:
-                child.stdin.write(json.dumps(str(image.resolve())) + "\n")
+                child.stdin.write(json.dumps({"path": str(image.resolve()), "retry": retry}) + "\n")
                 child.stdin.flush()
                 if not select.select([child.stdout], [], [], 45)[0]:
                     raise TimeoutError
-                return merge_page(json.loads(child.stdout.readline()), baseline)
+                return json.loads(child.stdout.readline())
             except (OSError, ValueError, IndexError, TypeError):
                 if child.poll() is None:
                     child.kill()
-                return baseline
+                return {}
 
     try:
-        yield enhance
+        yield recognize
     finally:
         if child.poll() is None:
             child.terminate()

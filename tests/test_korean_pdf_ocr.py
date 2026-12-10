@@ -1,8 +1,10 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.korean_pdf_ocr import korean_pages, merge_page
+from scripts.korean_pdf_ocr import correct_regions, korean_pages, merge_page
 
 
 def result(lines):
@@ -78,6 +80,42 @@ class KoreanPdfOcrTest(unittest.TestCase):
         baseline = line + "\nDo not skip."
         self.assertEqual(merge_page(result([(0, 0, line)]), baseline), baseline)
 
+    def test_region_retry_changes_only_the_aligned_low_confidence_text(self):
+        originals = [
+            "신청서 제출 전 접주 안내를 확인하세요.",
+            "승인서 제출 전 접주 안내를 확인하세요.",
+            "계약서 제출 전 접주 안내를 확인하세요.",
+        ]
+        baseline = "\n\n".join(originals)
+        tsv_rows = [
+            "level\tblock_num\tpar_num\tline_num\tleft\ttop\twidth\theight\tconf\ttext",
+        ]
+        retry = {"boxes": [], "texts": [], "scores": []}
+        for n, text in enumerate(originals, 1):
+            left, top = 20, 50 * n
+            right = left
+            for token in text.split():
+                conf = 45 if token == "접주" and n != 2 else 96
+                width = len(token) * 12
+                tsv_rows.append(f"5\t1\t1\t{n}\t{right}\t{top}\t{width}\t18\t{conf}\t{token}")
+                right += width + 6
+            # A low-confidence word in another part of the scan is not evidence.
+            top += 500 if n == 3 else 0
+            retry["boxes"].append([[left, top], [right, top], [right, top + 18], [left, top + 18]])
+            retry["texts"].append(text.replace("접주", "접수"))
+            retry["scores"].append(0.97)
+
+        expected = [originals[0].replace("접주", "접수"), *originals[1:]]
+        self.assertEqual(
+            correct_regions(baseline, "\n".join(tsv_rows), {}, retry),
+            "\n\n".join(expected),
+        )
+
     def test_optional_runtime_unavailable(self):
-        with tempfile.TemporaryDirectory() as tmp, korean_pages(Path(tmp)) as enhance:
-            self.assertEqual(enhance(Path(tmp) / "page.png", "원문"), "원문")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, {"NOTES_DESK_OCR_RUNTIME": tmp}),
+            korean_pages(Path(tmp)) as read,
+        ):
+            self.assertEqual(read(Path(tmp) / "page.png"), {})
+            self.assertEqual(read(Path(tmp) / "page.png", retry=True), {})

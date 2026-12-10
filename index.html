@@ -159,6 +159,9 @@
   .list-status { padding: 28px 12px; font-size: 13px; }
   .list-status p { white-space: pre-line; overflow-wrap: anywhere; }
   .reader-status { padding: 64px 16px; }
+  .ocr-status { margin: 0 0 1rem; color: var(--soft); font-size: .875rem; }
+  details.ocr-status summary { cursor: pointer; }
+  .ocr-pages { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
   .materials-welcome { padding: clamp(42px, 8vw, 90px) 16px; text-align: center; }
   .materials-welcome h1 { margin: 0 0 10px; font-size: clamp(24px, 4vw, 32px); }
   .materials-welcome p { max-width: 34em; margin: 0 auto 12px; line-height: 1.65; color: var(--muted); }
@@ -3444,6 +3447,19 @@ function renderDocHeaderHtml(meta) {
 }
 
 let readerRenderDone = Promise.resolve();
+function renderOcrStatus(meta) {
+  const ocr = meta.pdf_ocr;
+  if (!ocr || state.activeView !== "raw") return "";
+  const pages = list => Array.isArray(list) ? list.filter(n => Number.isInteger(n) && n > 0) : [];
+  const retried = pages(ocr.retried_pages).length;
+  const review = [...new Set([...pages(ocr.review_pages), ...pages(ocr.unreadable_pages)])].sort((a, b) => a - b);
+  if (!retried && !review.length) return "";
+  const counts = retried ? `자동 재인식 ${retried}쪽 · 새 결과 반영 ${pages(ocr.improved_pages).length}쪽` : "";
+  if (!review.length) return `<p class="ocr-status">${counts}</p>`;
+  const buttons = review.map(n => `<button type="button" class="btn btn-sm" data-ocr-page="${n}">${n}쪽</button>`).join("");
+  return `<details class="ocr-status"><summary>${counts ? counts + " · " : ""}확인 권장 ${review.length}쪽</summary><div class="ocr-pages">${buttons}</div></details>`;
+}
+
 function renderMainContent() {
   readerRenderDone = renderReaderContent();
   return readerRenderDone;
@@ -3500,7 +3516,7 @@ async function renderReaderContent() {
   if (d.views_before_transcript_repair?.includes(state.activeView)) {
     bodyHtml = '<p class="reader-status">스크립트를 복구하기 전에 만든 노트입니다. 최신 발화는 스크립트에서 확인하세요.</p>' + bodyHtml;
   }
-  let html = headerHtml + `<div class="doc-content" tabindex="0" aria-label="노트 본문" aria-haspopup="menu">${bodyHtml}</div>`;
+  let html = headerHtml + renderOcrStatus(meta) + `<div class="doc-content" tabindex="0" aria-label="노트 본문" aria-haspopup="menu">${bodyHtml}</div>`;
 
   if (d.qas && d.qas.length) {
     html += `<section class="studio-section"><h2>노트에 박제한 1:1 튜터 Q&A (${d.qas.length})</h2>` + d.qas.map(q => `
@@ -3550,6 +3566,23 @@ async function renderReaderContent() {
   }
 
   card.innerHTML = html;
+  const ocrPages = card.querySelector(".ocr-pages");
+  if (ocrPages) {
+    const headings = new Map();
+    for (const heading of card.querySelectorAll("#mdRendered h2")) {
+      const page = heading.textContent.trim().match(/^\[?p\.\s*(\d+)\]?$/i);
+      if (page) headings.set(page[1], heading);
+    }
+    for (const button of ocrPages.querySelectorAll("[data-ocr-page]")) {
+      const heading = headings.get(button.dataset.ocrPage);
+      button.disabled = !heading;
+      if (heading) button.onclick = () => {
+        heading.tabIndex = -1;
+        heading.focus({preventScroll: true});
+        heading.scrollIntoView({block: "start"});
+      };
+    }
+  }
   const body = card.querySelector(".doc-content");
   linkRollupCitations(body);
   renderPassageVisuals(body, d.passage_visuals || []);
