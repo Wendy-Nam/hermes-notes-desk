@@ -10,7 +10,7 @@ class SpeakerLabelTest(unittest.TestCase):
                 "**Next Action:**\n`git status` 실행하여 확인.\n`**지원자**` [57:36] 내년에는 **중요**")
         out = engine._normalize_speakers(text, ["면접관", "지원자"])
         self.assertEqual(engine._normalize_speakers("**지원者** 네", ["면접관", "지원자"]), "**지원자** 네")
-        self.assertEqual(out, "\n**면접관** [12:26]\n저희 공고는?\n**지원자** [57:36] 내년에는 **중요**")
+        self.assertEqual(out, "\n**면접관** [12:26]\nQ. 저희 공고는?\n**지원자** [57:36] 내년에는 **중요**")
 
 
     def test_related_search_syllables_are_glued(self):

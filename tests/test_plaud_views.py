@@ -296,6 +296,33 @@ class PlaudCoreViewsTest(unittest.TestCase):
         with patch.object(engine, "llm_chat", side_effect=RuntimeError("down")):
             self.assertNotIn("염력", engine.refine_transcript_text("", segments))
 
+    def test_whisper_question_labels_are_removed_before_refining_and_in_timed_fallback(self):
+        segments = [
+            {"start": 0, "text": "Q. 일정을 잡았어요.", "avg_logprob": -0.6, "no_speech_prob": 0.07},
+            {"start": 10, "text": "Q. AI로 정리해 주세요.", "avg_logprob": -0.6, "no_speech_prob": 0.07},
+            {"start": 26, "text": "A. 그렇게 할게요. C.Q.는 코드 이름입니다.", "avg_logprob": -0.6, "no_speech_prob": 0.07},
+        ]
+        expected = "[00:00] 일정을 잡았어요. AI로 정리해 주세요.\n\n[00:26] 그렇게 할게요. C.Q.는 코드 이름입니다."
+        original = json.dumps(segments)
+        with patch.object(engine, "llm_chat", side_effect=RuntimeError("down")) as model:
+            self.assertEqual(engine.refine_transcript_text("", segments), expected)
+            self.assertEqual(model.call_args.args[0][-1]["content"], expected)
+        self.assertEqual(json.dumps(segments), original)
+        reply = "[00:00] Q. 일정을 잡았어요. Q. AI로 정리해 주세요.\n\n[00:26] A. 그렇게 할게요. C.Q.는 코드 이름입니다."
+        with patch.object(engine, "llm_chat", return_value=(reply, "fixture")):
+            self.assertEqual(engine.refine_transcript_text("", segments), expected)
+
+    def test_intentional_qa_and_an_isolated_acoustic_initial_are_kept(self):
+        content = "Q. 언제 시작하나요?\n\nA. 이번 주에 시작합니다."
+        with patch.object(engine, "llm_chat", return_value=(content, "fixture")):
+            self.assertEqual(engine.refine_transcript_text(content), content)
+        labeled = [{"start": 3, "text": "Q. 첫 질문입니다.", "speaker": "진행자"},
+                   {"start": 8, "text": "Q. 둘째 질문입니다.", "speaker": "진행자"}]
+        self.assertIn("Q. 첫 질문입니다. Q. 둘째 질문입니다.", engine.refine_transcript_text("", labeled))
+        initial = [{"start": 0, "text": "A. 카터가 발표합니다.", "avg_logprob": -0.6, "no_speech_prob": 0.07}]
+        with patch.object(engine, "llm_chat", return_value=("[00:00] A. 카터가 발표합니다.", "fixture")):
+            self.assertEqual(engine.refine_transcript_text("", initial), "[00:00] A. 카터가 발표합니다.")
+
     def test_new_and_repeat_processing_generate_core_only_and_keep_raw(self):
         engine.set_workspace_preferences(recording_detailed_note=True)
         directory = self.note_dir()

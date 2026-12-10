@@ -3354,12 +3354,43 @@ _META_LINE_RE = re.compile(
     r"(?m)^[ \t]*(?:-{3,}|\*{3,}|\*\*Next Action:?\*\*.*|Next Action:.*|`?git [a-z]+`?.*"
     r"|(?:\d+\.\s*)?[^\n]{0,20}(?:교정|정제|검토)[^\n]{0,15}완료[.!]?)[ \t]*\n?")
 
+_QA_LABEL = r"[QA]\.[ \t]+(?=[A-Za-z0-9]*[가-힣])"
+_WHISPER_QA_PREFIX = re.compile(r"^[ \t]*" + _QA_LABEL)
+_REFINED_QA_LABEL = re.compile(
+    r"(?m)(^[ \t]*(?:(?:\*\*[^*\n]+\*\*|\[\d{1,2}:\d{2}(?::\d{2})?\])[ \t]*)*"
+    r"|(?<=[.!?…。！？])(?<![A-Za-z]\.)[ \t]+)" + _QA_LABEL
+)
+
+
+def _is_unlabeled_whisper_segment(segment: Any) -> bool:
+    return (
+        isinstance(segment, dict) and not segment.get("speaker")
+        and isinstance(segment.get("avg_logprob"), (int, float))
+        and isinstance(segment.get("no_speech_prob"), (int, float))
+    )
+
+
+def _without_whisper_qa_labels(segments: list) -> list:
+    # Whisper can label a turn "Q." or "A." before any speaker refinement.
+    # Require a recurring question label so isolated initials stay intact.
+    labels = {
+        index: match
+        for index, segment in enumerate(segments)
+        if _is_unlabeled_whisper_segment(segment) and isinstance(segment.get("text"), str)
+        if (match := _WHISPER_QA_PREFIX.match(segment["text"]))
+    }
+    if sum(match.group().lstrip().startswith("Q.") for match in labels.values()) < 2:
+        return segments
+    return [
+        {**segment, "text": segment["text"][labels[index].end():]} if index in labels else segment
+        for index, segment in enumerate(segments)
+    ]
+
 
 def _normalize_speakers(text: str, labels: list[str]) -> str:
     """Make every speaker header one of the agreed names: drop backticks, numbers and notes in brackets."""
     text = _META_LINE_RE.sub("", text)
     text = re.sub(r"`(\*\*[^*\n]+\*\*)`", r"\1", text)
-    text = re.sub(r"(?m)(^|\*\*[ \t]*|\][ \t]*)Q\.[ \t]+", r"\1", text)
     if not labels:
         return text
 
@@ -3387,9 +3418,11 @@ def refine_transcript_text(
     g = load_glossary()
     corrections = g.get("corrections") or {}
     timed = None
+    whisper = False
     if isinstance(segments, list) and any(isinstance(seg, dict) and str(seg.get("text") or "").strip() for seg in segments):
         segments = _drop_hallucinated_segments(segments)
-        timed = format_segments_transcript(segments, corrections=corrections)
+        whisper = any(_is_unlabeled_whisper_segment(segment) for segment in segments)
+        timed = format_segments_transcript(_without_whisper_qa_labels(segments), corrections=corrections)
         # Provider speaker labels are trusted as they are; Whisper-style segments get the LLM pass below,
         # which may fix words and add speakers but must return every [MM:SS] in order (else that chunk stays as is).
         if any(isinstance(seg, dict) and seg.get("speaker") for seg in segments):
@@ -3454,7 +3487,7 @@ def refine_transcript_text(
             + "2. **문단 개행**: 긴 발화는 반드시 2~4문장마다 빈 줄(`\n\n`)로 문단을 끊어 벽돌 텍스트를 없애라.\n"
             + "3. **오인식 보정 & 추임새 정리**: 기술·고유명사 오인식은 문맥에 맞게 교정하고, 의미 없는 반복 추임새(`어... 어...`, `음...`)만 살짝 다듬되 내용·수치·예시는 절대 생략하지 마라.\n"
             + ts_rule
-            + "\n5. **교정본만 출력**: 머리말, 완료 보고, 구분선(`---`), 다음 작업 안내를 쓰지 마라. 원문의 `Q.` 표기는 지운다."
+            + "\n5. **교정본만 출력**: 머리말, 완료 보고, 구분선(`---`), 다음 작업 안내를 쓰지 마라. 문답용 `Q.`나 `A.` 머리표를 새로 붙이지 마라."
         )
         for attempt in range(2):
             extra = "\n주의: 절대 요약하지 마라! 입력 원문 분량의 최소 80% 이상을 그대로 살려라." if attempt == 1 else ""
@@ -3471,6 +3504,8 @@ def refine_transcript_text(
                 # Timed scripts are already readable: keep this chunk as rendered rather than fail the recording.
                 break
             cleaned_out = _normalize_speakers(_apply_deterministic_corrections(out.strip(), corrections), labels)
+            if whisper and not _REFINED_QA_LABEL.search(ch):
+                cleaned_out = _REFINED_QA_LABEL.sub(r"\1", cleaned_out)
             if not stamps:
                 cleaned_out = re.sub(rf"(?m)^(\*\*[^*\n]+\*\*)?[ \t]*\[?{clock}\]?(?:[ \t]*[:：])?(?=[ \t]|$)",
                                      r"\1", cleaned_out)
@@ -4255,7 +4290,10 @@ def _refine_plaud_core(directory: Path, meta: dict[str, Any], raw: str, segments
             raise ValueError("Empty refined transcript")
         pending = False
     except Exception:
-        refined = _paragraph_fallback(raw)
+        if isinstance(segments, list) and any(_is_unlabeled_whisper_segment(seg) for seg in segments):
+            refined = format_segments_transcript(_without_whisper_qa_labels(segments)) or _paragraph_fallback(raw)
+        else:
+            refined = _paragraph_fallback(raw)
         pending = True
     with closing(get_db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
