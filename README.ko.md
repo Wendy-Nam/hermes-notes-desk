@@ -58,6 +58,8 @@ NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
 
 Compose 이미지에는 한국어와 영어 스캔 PDF를 위한 로컬 OCR이 포함됩니다. Hermes 호스트 설치 시 PDF를 가져오는 Hermes 컨테이너의 Python 환경에 `pypdf`를 설치하고, 해당 컨테이너 이미지에 Debian 패키지 `poppler-utils tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng`를 포함하세요. 호스트 설치 스크립트가 컨테이너의 OCR 사용 가능 여부를 표시합니다.
 
+스캔 문서는 CPU에서 한국어 PP-OCR과 Tesseract를 함께 실행합니다. 문서는 서버에서 처리합니다. Hermes 설치에서는 컨테이너 안에서 Python 3.11 이상을 사용해 Notes Desk 사용자로 `python3 /opt/data/apps/notes-desk/scripts/install_pdf_ocr.py`를 실행하세요. 설치기는 모델을 검증하고 전용 Python 환경을 영구 데이터 폴더에 보관합니다. Compose 이미지를 Tesseract만 포함해 빌드하려면 `--build-arg NOTES_DESK_BUILD_KOREAN_OCR=0`을 사용하세요.
+
 노트 목록에서 우클릭하거나 항목 옆의 메뉴를 열고 **삭제**를 선택하세요. 노트 제목을 확인한 뒤 **예**를 누르면 작업공간과 검색에서 제거됩니다. Obsidian 원문과 녹음 파일은 보관되며 동기화를 다시 해도 삭제한 노트는 목록에 돌아오지 않습니다. 사전 항목은 설정의 목록 또는 편집 화면에서 삭제하거나 복원할 수 있습니다. 전사할 때는 직접 등록한 용어와 해당 녹음의 제목·발화에 등장하는 학습 어휘를 사용합니다.
 
 ### 노트에서 템플릿과 도해 만들기

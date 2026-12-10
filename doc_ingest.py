@@ -54,6 +54,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import notes_engine as ne  # noqa: E402
+from scripts.korean_pdf_ocr import korean_pages  # noqa: E402
 
 
 _PUBLIC_WEB_MAX = 4 * 1024 * 1024
@@ -346,7 +347,7 @@ def _pdf_ocr_pages(
         return {}, set(), "Tesseract 한국어(kor)·영어(eng) 데이터가 필요합니다."
 
     report(f"PDF 문자 인식 중 · 0/{len(targets)}쪽")
-    with tempfile.TemporaryDirectory(prefix="notes-pdf-ocr-") as workdir:
+    with tempfile.TemporaryDirectory(prefix="notes-pdf-ocr-") as workdir, korean_pages(ne.DATA_DIR) as enhance:
         def recognize(page_num: int) -> tuple[str | None, bool]:
             prefix = Path(workdir) / f"ocr-{page_num}"
             image = prefix.with_suffix(".png")
@@ -377,7 +378,9 @@ def _pdf_ocr_pages(
                     sum(histogram[:250]) / pixel_count <= 0.001
                     and sum(histogram[:215]) / pixel_count <= 0.00002
                 )
-                return text, almost_white and not _pdf_text_key(text)
+                if almost_white and not _pdf_text_key(text):
+                    return "", True
+                return enhance(image, text), False
             except (OSError, subprocess.SubprocessError):
                 return None, False
             finally:

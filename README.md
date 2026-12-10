@@ -58,6 +58,8 @@ Optional format tools belong in the environment that runs note generation. Insta
 
 The Compose image includes local OCR for scanned PDF pages in Korean and English. For a Hermes host installation, install `pypdf` in the Hermes container’s Python environment and include the Debian packages `poppler-utils tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng` in that container image. The host installer checks OCR availability in the same container that imports PDFs.
 
+Scanned pages also use the bundled Korean PP-OCR model on CPU. Both engines run locally. To add it to a Hermes installation, run `python3 /opt/data/apps/notes-desk/scripts/install_pdf_ocr.py` as the Notes Desk user inside the Hermes container with Python 3.11 or newer. The installer verifies the models and keeps the separate Python environment under the persistent data mount. Compose builders can omit this model with `--build-arg NOTES_DESK_BUILD_KOREAN_OCR=0` and use Tesseract alone.
+
 
 ### Create a note view or diagram
 

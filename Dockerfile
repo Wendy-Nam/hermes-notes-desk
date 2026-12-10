@@ -1,7 +1,7 @@
 FROM python:3.12-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    chromium ffmpeg tzdata fonts-noto-cjk git poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-kor \
+    chromium ffmpeg libgl1 libglib2.0-0 tzdata fonts-noto-cjk git poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-kor \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt ./
@@ -10,6 +10,9 @@ COPY mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py conn
 COPY index.html templates.yaml glossary.example.yaml persona.example.yaml .diagram-design ./
 COPY assets/ ./assets/
 COPY scripts/ ./scripts/
+ARG NOTES_DESK_BUILD_KOREAN_OCR=1
+ENV NOTES_DESK_OCR_RUNTIME=/opt/notes-desk-pdf-ocr
+RUN if [ "$NOTES_DESK_BUILD_KOREAN_OCR" = 1 ]; then python scripts/install_pdf_ocr.py --runtime "$NOTES_DESK_OCR_RUNTIME"; fi
 RUN useradd --create-home --uid 10001 notes && install -d -o notes -g notes /data /data/config
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 NOTES_DESK_DATA_DIR=/data \
     NOTES_DESK_CONFIG_DIR=/data/config NOTES_DESK_HOST=0.0.0.0 NOTES_DESK_ALLOW_LOCALHOST=0

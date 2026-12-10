@@ -28,3 +28,5 @@
 !scripts/google_meet_sync.py
 !scripts/plaud_sync.py
 !scripts/hermes_job.py
+!scripts/korean_pdf_ocr.py
+!scripts/install_pdf_ocr.py
