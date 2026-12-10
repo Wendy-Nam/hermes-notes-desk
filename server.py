@@ -672,10 +672,10 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(400, {"ok": False, "error": "노트 수정 요청 형식을 확인해 주세요."})
         try:
             if undo:
-                result = _call_engine(ne.undo_note_edit, item_id, data.get("view_key"))
+                result = _call_engine(ne.undo_note_edit, item_id, data.get("view_key"), _defer_embeddings=True)
             elif apply:
                 result = _call_engine(ne.apply_note_edit, item_id, data.get("view_key"),
-                                      data.get("base_hash"), data.get("edits"))
+                                      data.get("base_hash"), data.get("edits"), _defer_embeddings=True)
             else:
                 attempt = os.urandom(16).hex()
                 hermes = self.tutor_hermes_context(owner=self.tutor_owner(), session_id=f"edit-{attempt}", request_id=attempt)
@@ -689,6 +689,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         except (RuntimeError, OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
             self.log_message("Note edit unavailable (%s)", type(error).__name__)
             return self.send_json(503, {"ok": False, "error": "노트 수정 요청을 완료하지 못했습니다. 다시 시도해 주세요."})
+        if (apply or undo) and result.get("ok"):
+            start_job("rag-index", lambda: _call_engine(ne.retry_note_embeddings, item_id))
         return self.send_json(200 if result.get("ok") else result.pop("status", 409), result)
 
     def tutor_owner(self) -> str:
@@ -1210,7 +1212,16 @@ class NotesHandler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"ok": False, "error": "Invalid id"})
             if not ne.item_available(item_id) or not (ne.ITEMS_DIR / item_id / "meta.json").is_file():
                 return self.send_json(404, {"ok": False, "error": "Item not found"})
-            res = _call_engine(ne.save_view_edit, item_id, str(body.get("view_key") or ""), str(body.get("content") or ""))
+            try:
+                res = _call_engine(
+                    ne.save_view_edit, item_id, str(body.get("view_key") or ""),
+                    str(body.get("content") or ""), _defer_embeddings=True,
+                )
+            except (RuntimeError, OSError, sqlite3.Error, subprocess.SubprocessError) as error:
+                self.log_message("Note save unavailable (%s)", type(error).__name__)
+                return self.send_json(503, {"ok": False, "error": "노트를 저장하지 못했습니다. 다시 시도해 주세요."})
+            if res.get("ok"):
+                start_job("rag-index", lambda: _call_engine(ne.retry_note_embeddings, item_id))
             return self.send_json(200 if res.get("ok") else 409, res)
 
         return self.send_json(404, {"ok": False, "error": "Not found"})

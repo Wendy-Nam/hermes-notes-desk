@@ -115,15 +115,21 @@ class RagRetryTest(unittest.TestCase):
             self.assertEqual(engine.index_item_embeddings(item_id)["chunks"], 2)
 
         limited = HTTPError("https://example.test", 429, "Rate limited", {}, None)
-        with patch.object(engine, "embed_texts", side_effect=limited):
-            self.assertTrue(engine.save_view_edit(item_id, "detailed", "Edited detailed note includes updated terminology.")["ok"])
+        with patch.object(engine, "embed_texts", side_effect=limited) as embed:
+            saved = engine.save_view_edit(
+                item_id, "detailed", "Edited detailed note includes updated terminology.", _defer_embeddings=True,
+            )
+            self.assertTrue(saved["ok"])
+            embed.assert_not_called()
             self.assertEqual(engine.rag_status()["pending_refresh_items"], 1)
             with closing(engine.get_db()) as db:
                 self.assertEqual(
                     [row["source_kind"] for row in db.execute("SELECT source_kind FROM rag_chunks WHERE item_id = ?", (item_id,))],
                     ["source"],
                 )
-            self.assertEqual(engine.retry_missing_rag_index()["status"], "rate_limited")
+            self.assertEqual(engine.retry_note_embeddings(item_id)["status"], "rate_limited")
+            self.assertEqual(engine.retry_note_embeddings(item_id)["status"], "deferred")
+            embed.assert_called_once()
 
         with patch.object(engine.time, "time", return_value=10**12), patch.object(
             engine, "embed_texts", side_effect=self.embeddings,

@@ -4551,12 +4551,16 @@ async function saveItemMeta(fields, input = null) {
 
 function displayDuration(value) {
   const text = String(value ?? "").trim();
+  if (!text) return "";
   const clock = /^(?:(\d+):)?(\d+):([0-5]\d)$/.exec(text);
-  if (!clock || (clock[1] && Number(clock[2]) > 59)) return text;
-  const minutes = Number(clock[1] || 0) * 60 + Number(clock[2]);
-  const seconds = Number(clock[3]);
-  if (!seconds) return `${minutes}min`;
-  return minutes ? `${minutes}min ${seconds}s` : `${seconds}s`;
+  const units = /^(?:(\d+)\s*(?:시간|h)\s*)?(?:(\d+)\s*(?:분|min)\s*)?(?:(\d+)\s*(?:초|s))?$/i.exec(text);
+  if ((!clock && !units) || (clock?.[1] && Number(clock[2]) > 59)) return text;
+  const [, h, m, s] = clock || units;
+  const totalSeconds = Number(h || 0) * 3600 + Number(m || 0) * 60 + Number(s || 0);
+  if (totalSeconds < 60) return totalSeconds ? `${totalSeconds}초` : "0분";
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  return [hours && `${hours}시간`, minutes && `${minutes}분`].filter(Boolean).join(" ");
 }
 
 function noteTimingLabel(meta) {
@@ -4651,6 +4655,8 @@ async function saveInlineEdit() {
   const content = editor.value;
   pendingViewChanges.add(key);
   button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "저장 중…";
   try {
     const result = await reqJson(`/api/items/${encodeURIComponent(currentId)}/view`, {
       method: "PUT",
@@ -4666,7 +4672,11 @@ async function saveInlineEdit() {
     toast(`저장하지 못했습니다. ${error.message}`, 6000);
   } finally {
     pendingViewChanges.delete(key);
-    if (button.isConnected) button.disabled = false;
+    if (button.isConnected) {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+      button.textContent = "저장";
+    }
   }
 }
 

@@ -5660,7 +5660,9 @@ def _refresh_note_edit_embeddings(item_id: str) -> None:
         pass
 
 
-def save_view_edit(item_id: str, view_key: str, new_content: str) -> dict[str, Any]:
+def save_view_edit(
+    item_id: str, view_key: str, new_content: str, *, _defer_embeddings: bool = False,
+) -> dict[str, Any]:
     """Persist an edited view and synchronize the matching Obsidian document."""
     try:
         with closing(get_db()) as conn, conn:
@@ -5669,7 +5671,8 @@ def save_view_edit(item_id: str, view_key: str, new_content: str) -> dict[str, A
             result = _store_note_edit(conn, item_id, view_key, path, meta, new_content.rstrip() + "\n")
     except NoteEditError as error:
         return {"ok": False, "error": str(error)}
-    _refresh_note_edit_embeddings(item_id)
+    if not _defer_embeddings:
+        _refresh_note_edit_embeddings(item_id)
     return result
 
 
@@ -5870,7 +5873,9 @@ def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selectio
         return {"ok": False, "status": error.status, "error": str(error)}
 
 
-def apply_note_edit(item_id: str, view_key: str, base_hash: str, edits: list[dict]) -> dict:
+def apply_note_edit(
+    item_id: str, view_key: str, base_hash: str, edits: list[dict], *, _defer_embeddings: bool = False,
+) -> dict:
     try:
         if not isinstance(base_hash, str) or not re.fullmatch(r"[a-f0-9]{64}", base_hash):
             raise NoteEditError(400, "적용할 수정안을 다시 만들어 주세요.")
@@ -5893,7 +5898,8 @@ def apply_note_edit(item_id: str, view_key: str, base_hash: str, edits: list[dic
             result["undo_available"] = True
     except NoteEditError as error:
         return {"ok": False, "status": error.status, "error": str(error)}
-    _refresh_note_edit_embeddings(item_id)
+    if not _defer_embeddings:
+        _refresh_note_edit_embeddings(item_id)
     return result
 
 
@@ -5905,7 +5911,7 @@ def _note_undo_path(item_id: str, view_key: str) -> Path:
     return item_dir(item_id) / ".undo" / f"{view_key}.json"
 
 
-def undo_note_edit(item_id: str, view_key: str) -> dict:
+def undo_note_edit(item_id: str, view_key: str, *, _defer_embeddings: bool = False) -> dict:
     try:
         with closing(get_db()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -5923,7 +5929,8 @@ def undo_note_edit(item_id: str, view_key: str) -> dict:
             undo.unlink(missing_ok=True)
     except NoteEditError as error:
         return {"ok": False, "status": error.status, "error": str(error)}
-    _refresh_note_edit_embeddings(item_id)
+    if not _defer_embeddings:
+        _refresh_note_edit_embeddings(item_id)
     return result
 
 
@@ -6440,8 +6447,16 @@ def retry_missing_rag_index(limit: int = 4) -> dict[str, Any]:
             return _retry_missing_rag_index(conn, result, limit)
 
 
+def retry_note_embeddings(item_id: str) -> dict[str, Any]:
+    """Try one edited note now, leaving the durable queue in place on failure or contention."""
+    with closing(get_db()) as conn:
+        return _retry_missing_rag_index(
+            conn, {"status": "complete", "attempted": 0, "indexed": 0, "skipped": 0}, 1, item_id=item_id,
+        )
+
+
 def _retry_missing_rag_index(
-    conn: sqlite3.Connection, result: dict[str, Any], limit: int,
+    conn: sqlite3.Connection, result: dict[str, Any], limit: int, *, item_id: str | None = None,
 ) -> dict[str, Any]:
     now = time.time()
     provider = conn.execute(
@@ -6464,9 +6479,10 @@ def _retry_missing_rag_index(
               SELECT 1 FROM rag_retry_schedule r
               WHERE r.scope = 'item:' || i.id AND r.retry_after > ?
           )
+          AND (? IS NULL OR i.id = ?)
         ORDER BY d.item_id IS NULL, i.recorded_at, i.id
         """,
-        (now,),
+        (now, item_id, item_id),
     ).fetchall()
     failures = provider["failures"] if provider else 0
     for row in rows:

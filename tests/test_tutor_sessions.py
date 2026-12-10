@@ -191,6 +191,47 @@ class TutorApiTest(unittest.TestCase):
             self.assertIn("나무 튜터", system)
             self.assertIn("친근한 반말을 쓴다.", system)
 
+    def test_manual_save_commits_before_background_embedding_finishes(self):
+        endpoint = f"/api/items/{self.note_id}/view"
+        path = self.note / "views" / "custom_handout.md"
+        edited = "## 보기\n\n수정한 본문은 임베딩이 끝나기 전에 검색할 수 있습니다."
+        started, release, finished = threading.Event(), threading.Event(), threading.Event()
+        retry = engine.retry_note_embeddings
+
+        def background(item_id):
+            try:
+                return retry(item_id)
+            finally:
+                finished.set()
+
+        def embed(texts, **_):
+            started.set()
+            if not release.wait(timeout=10):
+                raise TimeoutError()
+            return [[1.0, 0.0] for _ in texts], "fixture"
+
+        with patch.object(engine, "embed_texts", side_effect=embed), patch.object(
+            engine, "retry_note_embeddings", side_effect=background,
+        ):
+            try:
+                status, result = self.request("PUT", endpoint=endpoint, payload={
+                    "view_key": "custom_handout", "content": edited,
+                })
+                self.assertEqual(status, 200, result)
+                self.assertTrue(started.wait(timeout=3))
+                self.assertFalse(finished.is_set())
+                self.assertEqual(path.read_text(), edited + "\n")
+                with closing(engine.get_db()) as conn:
+                    self.assertIsNotNone(engine._rag_generation(conn, self.note_id))
+                    self.assertIn(edited, conn.execute(
+                        "SELECT views_text FROM items_fts WHERE id = ?", (self.note_id,),
+                    ).fetchone()["views_text"])
+            finally:
+                release.set()
+                self.assertTrue(finished.wait(timeout=3))
+        with closing(engine.get_db()) as conn:
+            self.assertIsNone(engine._rag_generation(conn, self.note_id))
+
     def test_note_edit_preview_and_atomic_apply_are_scoped_to_selected_occurrence(self):
         path = self.note / "views" / "custom_handout.md"
         original = "## 선택한 보기\n\n선택된 도구.\n\n다시 선택된 도구.\n"
