@@ -216,7 +216,7 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
         "except ValueError as e:",
         "    print('__NOTES_VALUE_ERROR__:' + str(e), file=sys.stderr)",
         "    sys.exit(2)",
-        "except ne.VisualImageError as e:",
+        "except (ne.VisualImageError, ne.ModelBalanceError) as e:",
         "    print('__NOTES_RUNTIME_ERROR__:' + str(e), file=sys.stderr)",
         "    sys.exit(2)",
     ))

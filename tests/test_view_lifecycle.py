@@ -89,6 +89,101 @@ class ViewLifecycleTest(unittest.TestCase):
                 engine.llm_chat([], generation_model="flash_lite")
             request.assert_not_called()
 
+    @staticmethod
+    def model_response(content, *, stream=False):
+        if stream:
+            data = [f'data: {json.dumps({"choices": [{"delta": {"content": chunk}}]})}\n\n' for chunk in content]
+            response = io.BytesIO(("".join(data) + "data: [DONE]\n").encode())
+        else:
+            response = io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
+        response.headers = Message()
+        response.headers["Content-Type"] = "text/event-stream" if stream else "application/json"
+        return response
+
+    def test_forwarded_billing_notice_skips_same_model_without_leaking_to_draft(self):
+        warning = ("This request needs about $0.0123 available. That is more than your balance. "
+                   "[Top up](https://enter.pollinations.ai/top-up).")
+        expected = "## 요약\n\n검증된 노트"
+        config = {
+            "LLM_BASE_URL": "https://models.example.test/v1",
+            "NOTES_DESK_FAST_MODEL": "balance-model", "NOTES_DESK_DETAIL_MODEL": "working-model",
+        }
+        previews = []
+        with (
+            patch.object(engine, "runtime_config", return_value=config),
+            patch.object(engine._DIRECT_OPENER, "open", side_effect=[
+                self.model_response([warning[:8], warning[8:45], warning[45:]], stream=True),
+                self.model_response(expected, stream=False),
+            ]) as request,
+            patch.object(engine.time, "sleep") as sleep,
+        ):
+            self.assertEqual(engine.llm_chat([], on_preview=previews.append), (expected, "working-model"))
+            self.assertEqual([json.loads(call.args[0].data)["model"] for call in request.call_args_list],
+                             ["balance-model", "working-model"])
+            self.assertTrue(all(preview == "" for preview in previews))
+            sleep.assert_not_called()
+
+    def test_billing_notice_cannot_replace_saved_summary_but_quoted_notice_can(self):
+        warning = ("This request needs about $0.0123 available. That is more than your balance. "
+                   "[Top up](https://enter.pollinations.ai/top-up).")
+        summary = self.view("brief", "## 요약\n\n기존 메모")
+        options = {"visual": "none", "generation_model": "flash_lite", "_defer_embeddings": True}
+        quoted = "## 요약\n\n원문에서 인용한 안내: " + warning
+        with (
+            patch.object(engine, "runtime_config", return_value={"GEMINI_API_KEY": "fixture"}),
+            patch.object(engine._DIRECT_OPENER, "open", side_effect=[
+                self.model_response(warning), self.model_response(quoted),
+            ]) as request,
+        ):
+            with self.assertRaisesRegex(engine.ModelBalanceError, "잔액이 부족"):
+                engine.generate_view(self.id, "brief", **options)
+            self.assertEqual(summary.read_text(), "## 요약\n\n기존 메모")
+            self.assertEqual(request.call_count, 1)
+            result = engine.generate_view(self.id, "brief", **options)
+            self.assertTrue(result["ok"])
+            self.assertIn(quoted, summary.read_text())
+
+    def test_billing_http_and_stream_error_are_redacted_without_retries(self):
+        refused = HTTPError("https://models.example.test/v1/chat/completions", 402, "provider details", {},
+                            io.BytesIO(b"private account details"))
+        stream = io.BytesIO(b'data: {"error":{"code":"insufficient_credits","message":"private account details"}}\n\n')
+        stream.headers = Message()
+        stream.headers["Content-Type"] = "text/event-stream"
+        for response in (refused, stream):
+            with self.subTest(response=type(response)):
+                open_options = {"side_effect": response} if isinstance(response, HTTPError) else {"return_value": response}
+                with patch.object(engine._DIRECT_OPENER, "open", **open_options) as request:
+                    with self.assertRaisesRegex(engine.ModelBalanceError, "잔액이 부족") as error:
+                        engine.llm_chat([], model="fixture", allow_fallback=False)
+                    self.assertNotIn("private account details", str(error.exception))
+                    self.assertEqual(request.call_count, 1)
+
+    def test_worker_bridge_shows_billing_message_without_a_traceback(self):
+        stream_container_call = server._stream_container_call
+        app = Path(engine.__file__).resolve().parent
+        bootstrap = (
+            f"import sys; sys.path.insert(0, {str(app)!r})\n"
+            "import notes_engine\n"
+            "def fail(*args, _on_preview, **kwargs):\n"
+            "    _on_preview('')\n"
+            "    raise notes_engine.ModelBalanceError(notes_engine._MODEL_BALANCE_MESSAGE)\n"
+            "notes_engine.generate_view = fail\n"
+        )
+
+        def local_worker(command, payload, timeout, on_preview):
+            return stream_container_call([sys.executable, "-c", bootstrap + command[-1]],
+                                         payload, timeout, on_preview)
+
+        previews = []
+        with (
+            patch.object(server, "CONTAINER_NAME", "worker-fixture"),
+            patch.object(server, "_stream_container_call", side_effect=local_worker),
+            self.assertRaises(RuntimeError) as error,
+        ):
+            server._call_engine(engine.generate_view, self.id, "brief", _on_preview=previews.append)
+        self.assertEqual(str(error.exception), engine._MODEL_BALANCE_MESSAGE)
+        self.assertEqual(previews, [""])
+
     def test_flash_lite_context_fallback_keeps_explicit_model(self):
         raw = "Unique source sentence about deployment prerequisites.\n" * 500
         (self.folder / "raw.txt").write_text(raw, encoding="utf-8")

@@ -1463,6 +1463,33 @@ class ModelContextLimit(ValueError):
     """A provider rejected the combined input and output token budget."""
 
 
+class ModelBalanceError(RuntimeError):
+    """The provider requires more credit to complete the request."""
+
+
+_MODEL_BALANCE_MESSAGE = "모델 제공자의 잔액이 부족합니다. AI 연결 설정에서 다른 모델을 선택하거나 제공자 잔액을 확인해 주세요."
+_POLLINATIONS_BALANCE_PREFIX = "this request needs about $"
+
+
+def _pollinations_balance_notice(content: str) -> bool:
+    text = content.lstrip().casefold()
+    return (
+        text.startswith(_POLLINATIONS_BALANCE_PREFIX)
+        and "that is more than your balance." in text
+        and ("https://enter.pollinations.ai/" in text or "if this isn’t your pollinations account" in text
+             or "if this isn't your pollinations account" in text)
+    )
+
+
+def _raise_if_model_balance_error(completion: dict) -> None:
+    error = completion.get("error")
+    if isinstance(error, dict) and (
+        str(error.get("code", "")).casefold() in {"402", "insufficient_balance", "insufficient_credits"}
+        or _pollinations_balance_notice(str(error.get("message", "")))
+    ):
+        raise ModelBalanceError(_MODEL_BALANCE_MESSAGE)
+
+
 def _context_limit_error(code: int, message: str) -> bool:
     return code == 413 or code in (400, 422) and bool(re.search(
         r"context[_ -](?:length|window)|maximum context|input.{0,20}(?:too long|token limit)|too many (?:input )?tokens|prompt.{0,15}too long",
@@ -1490,8 +1517,11 @@ def _read_chat_text(response, on_preview: Callable[[str], None] | None = None) -
         if len(body) > limit:
             raise ValueError("모델 응답이 너무 큽니다.")
         completion = json.loads(body)
+        _raise_if_model_balance_error(completion)
         choice = (completion.get("choices") or [{}])[0]
         content = (choice.get("message") or {}).get("content")
+        if isinstance(content, str) and _pollinations_balance_notice(content):
+            raise ModelBalanceError(_MODEL_BALANCE_MESSAGE)
         return content.strip() if isinstance(content, str) else ""
 
     parts = []
@@ -1505,12 +1535,20 @@ def _read_chat_text(response, on_preview: Callable[[str], None] | None = None) -
         if data == "[DONE]":
             break
         try:
-            choice = (json.loads(data).get("choices") or [{}])[0]
+            completion = json.loads(data)
+            _raise_if_model_balance_error(completion)
+            choice = (completion.get("choices") or [{}])[0]
             content = (choice.get("delta") or choice.get("message") or {}).get("content")
             if isinstance(content, str):
                 parts.append(content)
                 if on_preview and len(preview) < DRAFT_PREVIEW_CHARS:
                     preview = (preview + content).lstrip()[:DRAFT_PREVIEW_CHARS]
+                head = preview.casefold()
+                if head and (
+                    _POLLINATIONS_BALANCE_PREFIX.startswith(head)
+                    or head.startswith(_POLLINATIONS_BALANCE_PREFIX)
+                ):
+                    continue
                 if on_preview and preview != published:
                     now = time.monotonic()
                     if now - last_update >= 0.25:
@@ -1518,9 +1556,12 @@ def _read_chat_text(response, on_preview: Callable[[str], None] | None = None) -
                         published, last_update = preview, now
         except (AttributeError, TypeError, ValueError, IndexError):
             continue
+    text = "".join(parts).strip()
+    if _pollinations_balance_notice(text):
+        raise ModelBalanceError(_MODEL_BALANCE_MESSAGE)
     if on_preview and preview != published:
         on_preview(preview)
-    return "".join(parts).strip()
+    return text
 
 
 def llm_chat(
@@ -1556,6 +1597,7 @@ def llm_chat(
         headers["Authorization"] = f"Bearer {key}"
 
     last_err: Exception | None = None
+    balance_error: ModelBalanceError | None = None
     for m in models:
         payload = json.dumps(
             {
@@ -1578,8 +1620,14 @@ def llm_chat(
             except Exception as e:
                 if on_preview:
                     on_preview("")
+                if isinstance(e, ModelBalanceError):
+                    balance_error = e
+                    break
                 if isinstance(e, urllib.error.HTTPError):
                     try:
+                        if e.code == 402:
+                            balance_error = ModelBalanceError(_MODEL_BALANCE_MESSAGE)
+                            break
                         if detect_context_limit and e.code in (400, 413, 422) and _context_limit_error(
                                 e.code, e.read(8192).decode("utf-8", "replace")):
                             raise ModelContextLimit("모델이 한 번에 읽을 수 있는 분량을 초과했습니다.") from None
@@ -1587,6 +1635,8 @@ def llm_chat(
                         e.close()
                 last_err = e
                 time.sleep(1.5 * (attempt + 1))
+    if balance_error:
+        raise balance_error from None
     if isinstance(last_err, urllib.error.HTTPError):
         raise RuntimeError(f"모델 API 요청에 실패했습니다 (HTTP {last_err.code}).") from None
     raise RuntimeError("모델 API의 응답을 받지 못했습니다. 연결과 모델 설정을 확인해 주세요.") from None
