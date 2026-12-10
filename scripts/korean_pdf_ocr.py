@@ -20,9 +20,12 @@ from statistics import median
 RUNTIME = "rapidocr-3.10.1-ko-v5"
 DET_SHA = "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f"
 REC_SHA = "cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b"
+_Line = tuple[float, float, float, float, str]
+_PAGE_REFERENCE = re.compile(r"p\.\s*([0-9]{1,4})", re.IGNORECASE)
+_FOLIO = re.compile(r"(?:p\.\s*)?([0-9]{1,4})", re.IGNORECASE)
 
 
-def _add_reference_spacing(text: str, reference: str) -> str:
+def _add_reference_spacing(text: str, reference: str, *, preserve_lines: bool = False) -> str:
     """Transfer only word boundaries between matching characters. Never copy recognized words."""
 
     def letters(s):
@@ -39,7 +42,7 @@ def _add_reference_spacing(text: str, reference: str) -> str:
     )
     matches = matcher.get_matching_blocks()
     # Closely aligned passages can reuse the fallback's paragraph and line breaks.
-    same_order = sum(block.size for block in matches) >= 0.97 * max(
+    same_order = not preserve_lines and sum(block.size for block in matches) >= 0.97 * max(
         len(ref), len(current)
     )
     gaps = {}
@@ -63,8 +66,53 @@ def _add_reference_spacing(text: str, reference: str) -> str:
     return "".join(parts) + text[cursor:]
 
 
-def _reading_lines(lines: list[tuple[float, float, float, float, str]]) -> list[str]:
-    """Only split persistent empty gutters between substantial overlapping columns."""
+def _join_references(lines: list[_Line], references: list[_Line]) -> dict[int, _Line]:
+    """Match a trailing reference with a single text line at the same height."""
+    matches = {}
+    for reference in references:
+        left, top, _, bottom, _ = reference
+        center = (top + bottom) / 2
+        candidates = []
+        for i, (_, text_top, right, text_bottom, text) in enumerate(lines):
+            if right >= left or not any(c.isalpha() for c in text):
+                continue
+            offset = abs(center - (text_top + text_bottom) / 2)
+            tolerance = 0.55 * max(bottom - top, text_bottom - text_top)
+            if offset <= tolerance:
+                candidates.append((left - right, offset, i))
+        if candidates:
+            _, _, i = min(candidates)
+            if i not in matches:
+                matches[i] = reference
+    return matches
+
+
+def _with_references(lines: list[_Line], matches: dict[int, _Line]) -> list[_Line]:
+    combined = []
+    for i, line in enumerate(lines):
+        reference = matches.get(i)
+        if reference:
+            line = (*line[:-1], f"{line[-1]} {reference[-1]}")
+        combined.append(line)
+    return combined
+
+
+def _reading_lines(lines: list[_Line]) -> list[str]:
+    """Match aligned folios and read distinct text columns in column order."""
+    # A section's page number may sit close to the next column. Attach explicit
+    # references before measuring gutters so they stay with their own headings.
+    references = [line for line in lines if _PAGE_REFERENCE.fullmatch(line[-1])]
+    if references:
+        ref_set = set(references)
+        body = [line for line in lines if line not in ref_set]
+        matches = _join_references(body, references)
+        paired = set(matches.values())
+        output = iter(_with_references(body, matches))
+        lines = [
+            line if line in ref_set else next(output)
+            for line in lines
+            if line not in paired
+        ]
     if len(lines) >= 12:
         heights = [bottom - top for _, top, _, bottom, _ in lines]
         edges = sorted((left, right) for left, _, right, _, _ in lines)
@@ -79,13 +127,19 @@ def _reading_lines(lines: list[tuple[float, float, float, float, str]]) -> list[
             b = [line for line in lines if line[0] > mid]
             if min(len(a), len(b)) < 5:
                 continue
-            top = max(min(line[1] for line in col) for col in (a, b))
-            bottom = min(max(line[3] for line in col) for col in (a, b))
-            if (
-                bottom - top
-                > (max(line[3] for line in lines) - min(line[1] for line in lines))
-                * 0.6
-            ):
+            numbers = [int(match[1]) for line in b if (match := _FOLIO.fullmatch(line[-1]))]
+            if len(numbers) == len(b):
+                matches = _join_references(a, b)
+                if numbers == sorted(numbers) and len(matches) == len(b):
+                    return [line[-1] for line in _with_references(a, matches)]
+                continue
+            spans = [
+                (min(line[1] for line in col), max(line[3] for line in col))
+                for col in (a, b)
+            ]
+            top = max(span[0] for span in spans)
+            bottom = min(span[1] for span in spans)
+            if bottom - top > 0.6 * min(end - start for start, end in spans):
                 return _reading_lines(a) + [""] + _reading_lines(b)
     return [line[-1] for line in lines]
 
@@ -111,7 +165,8 @@ def merge_page(result: dict, baseline: str) -> str:
         )
         for box, t in zip(boxes, texts)
     ]
-    text = "\n".join(_reading_lines(lines))
+    reading_lines = _reading_lines(lines)
+    text = "\n".join(reading_lines)
     # Keep a substantially more complete fallback rather than silently dropping its lines.
     if sum(c.isalnum() for c in text) < 0.72 * sum(c.isalnum() for c in baseline):
         return baseline
@@ -125,7 +180,9 @@ def merge_page(result: dict, baseline: str) -> str:
         missing = words - Counter(re.findall(r"[a-z]+", text.lower()))
         if sum(missing.values()) >= max(2, sum(words.values()) * 0.05):
             return baseline
-    return _add_reference_spacing(text, baseline)
+    return _add_reference_spacing(
+        text, baseline, preserve_lines=reading_lines != list(texts)
+    )
 
 
 def _engine(runtime: Path):

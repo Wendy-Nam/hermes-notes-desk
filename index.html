@@ -3484,10 +3484,12 @@ async function renderReaderContent() {
           block.trim() ? `<p>${escapeHtml(block)}</p>` : "").join("")}</div>`
       : `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId)}</div>`;
   } else if (state.activeView === "refined") {
-    const audioNotice = !d.has_audio
-      ? `<div class="audio-missing-note">${isGoogleMeet(d) ? "Google Meet 텍스트 전사 · 음성 파일 없음" : "음성 파일 없음 · 텍스트 전용 전사"}</div>`
-      : "";
-    bodyHtml = audioNotice + (isGoogleMeet(d)
+    const notices = [];
+    if (!d.has_audio) notices.push(isGoogleMeet(d) ? "Google Meet 텍스트 전사 · 음성 파일 없음"
+      : meta.plaud_id ? "이 PLAUD 녹음의 음성 파일을 찾을 수 없습니다." : "음성 파일 없음 · 텍스트 전용 전사");
+    const coverage = recordingCoverageNotice(d);
+    if (coverage) notices.push(coverage);
+    bodyHtml = notices.map(text => `<div class="audio-missing-note">${escapeHtml(text)}</div>`).join("") + (isGoogleMeet(d)
       ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, "", true)}</div>`
       : renderFormattedTranscript(currentMarkdownText()));
   } else {
@@ -3495,6 +3497,9 @@ async function renderReaderContent() {
     bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, taskView, true)}</div>`;
   }
 
+  if (d.views_before_transcript_repair?.includes(state.activeView)) {
+    bodyHtml = '<p class="reader-status">스크립트를 복구하기 전에 만든 노트입니다. 최신 발화는 스크립트에서 확인하세요.</p>' + bodyHtml;
+  }
   let html = headerHtml + `<div class="doc-content" tabindex="0" aria-label="노트 본문" aria-haspopup="menu">${bodyHtml}</div>`;
 
   if (d.qas && d.qas.length) {
@@ -4549,14 +4554,38 @@ async function saveItemMeta(fields, input = null) {
   return meta;
 }
 
-function displayDuration(value) {
+function durationSeconds(value) {
   const text = String(value ?? "").trim();
-  if (!text) return "";
+  if (!text) return null;
   const clock = /^(?:(\d+):)?(\d+):([0-5]\d)$/.exec(text);
   const units = /^(?:(\d+)\s*(?:시간|h)\s*)?(?:(\d+)\s*(?:분|min)\s*)?(?:(\d+)\s*(?:초|s))?$/i.exec(text);
-  if ((!clock && !units) || (clock?.[1] && Number(clock[2]) > 59)) return text;
+  if ((!clock && !units) || (clock?.[1] && Number(clock[2]) > 59)) return null;
   const [, h, m, s] = clock || units;
-  const totalSeconds = Number(h || 0) * 3600 + Number(m || 0) * 60 + Number(s || 0);
+  return Number(h || 0) * 3600 + Number(m || 0) * 60 + Number(s || 0);
+}
+
+function recordingCoverageNotice(detail) {
+  if (!detail.meta?.plaud_id && detail.meta?.source_type !== "audio_upload") return "";
+  const segments = detail.segments || [];
+  if (!segments.length) {
+    const clock = /\[\d{1,3}:\d{2}(?::\d{2})?\]/;
+    return clock.test(detail.refined_text || "") && !clock.test(detail.raw_text || "")
+      ? "기존 스크립트의 시각을 대조할 원본 전사 구간이 없습니다." : "";
+  }
+  const total = durationSeconds(detail.meta.duration);
+  const end = segments.reduce((last, seg) => {
+    const at = Number(seg?.end);
+    return Number.isFinite(at) && typeof seg?.text === "string" && seg.text.trim() ? Math.max(last, at) : last;
+  }, 0);
+  if (!total || !end || total - end < 120 || end >= total * 0.75) return "";
+  const last = Math.floor(end);
+  const stamp = `${Math.floor(last / 60)}:${String(last % 60).padStart(2, "0")}`;
+  return `녹음 길이 ${displayDuration(detail.meta.duration)} · 마지막 인식 구간은 ${stamp}에 끝납니다.`;
+}
+
+function displayDuration(value) {
+  const totalSeconds = durationSeconds(value);
+  if (totalSeconds === null) return String(value ?? "").trim();
   if (totalSeconds < 60) return totalSeconds ? `${totalSeconds}초` : "0분";
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor(totalSeconds / 60) % 60;

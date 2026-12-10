@@ -34,6 +34,36 @@ class KoreanPdfOcrTest(unittest.TestCase):
             [word + str(y) for word in ("left", "right") for y in range(1, 7)],
         )
 
+    def test_joins_aligned_page_numbers_to_contents_rows(self):
+        entries = [(5, i * 14, f"Chapter {i}") for i in range(1, 7)]
+        references = [(120, i * 14 + 1, str(i * 5)) for i in range(1, 7)]
+        rows = [(5, 0, "Contents"), *entries, *references]
+        self.assertEqual(
+            merge_page(result(rows), "").splitlines(),
+            ["Contents", *(f"Chapter {i} {i * 5}" for i in range(1, 7))],
+        )
+
+    def test_leaves_misaligned_number_column_unpaired(self):
+        entries = [(5, i * 14, f"Chapter {i}") for i in range(1, 7)]
+        references = [(120, i * 14 + 7, str(i * 5)) for i in range(1, 7)]
+        rows = [*entries, *references]
+        self.assertEqual(merge_page(result(rows), "").splitlines(), [row[2] for row in rows])
+
+    def test_reads_uneven_columns_before_pairing_section_references(self):
+        left = [(5, i * 14, f"Left {i}") for i in range(1, 17)]
+        right = [(150, i * 14, f"Right {i}") for i in range(1, 7)]
+        # The first folio sits well to the right of its heading, but falls
+        # immediately before the next column.
+        refs = [(110, 14, "p.12"), (215, 14, "p.34")]
+        rows = sorted([*left, *right, *refs], key=lambda row: (row[1], row[0]))
+        baseline = "\n".join(
+            ["Left 1 p.12", *(row[2] for row in left[1:]),
+             "Right 1", "p.34", *(row[2] for row in right[1:])]
+        )
+        lines = merge_page(result(rows), baseline).splitlines()
+        self.assertEqual(lines[:2], ["Left 1 p.12", "Left 2"])
+        self.assertEqual(lines[15:19], ["Left 16", "", "Right 1 p.34", "Right 2"])
+
     def test_keeps_a_more_complete_fallback(self):
         self.assertEqual(
             merge_page(

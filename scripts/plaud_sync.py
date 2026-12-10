@@ -25,6 +25,7 @@ import fcntl
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import shutil
@@ -613,8 +614,37 @@ def list_files(tok: dict) -> list[dict]:
 def fmt_dur(ms) -> str:
     if not ms:
         return "?"
-    m = int(ms) // 60000
+    seconds = int(ms) // 1000
+    if seconds < 60:
+        return f"{seconds}초"
+    m = seconds // 60
     return f"{m // 60}시간 {m % 60}분" if m >= 60 else f"{m}분"
+
+
+def _download_recording(url: str, audio_path: str, duration_ms) -> None:
+    directory = os.path.dirname(audio_path)
+    prefix = "." + Path(audio_path).stem + "-"
+    with tempfile.NamedTemporaryFile(mode="wb", dir=directory, prefix=prefix, suffix=".tmp", delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            with urllib.request.urlopen(
+                urllib.request.Request(url, headers={"User-Agent": UA}), timeout=300
+            ) as response:
+                expected_bytes = response.headers.get("Content-Length", "")
+                shutil.copyfileobj(response, file, length=262144)
+            file.flush()
+            if expected_bytes.isdecimal() and file.tell() != int(expected_bytes):
+                raise RuntimeError("PLAUD audio download ended before Content-Length")
+            actual = _probe_duration(file.name)
+            expected = float(duration_ms or 0) / 1000
+            if not math.isfinite(actual) or actual <= 0:
+                raise RuntimeError("Downloaded PLAUD audio is unreadable")
+            if expected > 0 and abs(actual - expected) > max(3.0, expected * 0.015):
+                raise RuntimeError(f"PLAUD audio duration mismatch: {actual:.0f}s downloaded, {expected:.0f}s expected")
+            os.fsync(file.fileno())
+            os.replace(temporary, audio_path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def safe_name(name: str) -> str:
@@ -995,23 +1025,13 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
             meta.setdefault("id", fid)
             if not meta.get("start_at"):
                 meta["start_at"] = f.get("start_at")
+            if not meta.get("duration"):
+                meta["duration"] = f.get("duration")
             url = meta.get("presigned_url") or meta.get("presignedUrl")
             if not url:
                 raise RuntimeError("no presigned_url")
             audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
-            with tempfile.NamedTemporaryFile(mode="wb", dir=AUDIO_DIR, prefix=f".{fid}-", suffix=".tmp", delete=False) as fh:
-                tmp_audio = fh.name
-                try:
-                    with urllib.request.urlopen(
-                            urllib.request.Request(url, headers={"User-Agent": UA}), timeout=300) as r:
-                        shutil.copyfileobj(r, fh, length=262144)
-                    fh.flush()
-                    os.fsync(fh.fileno())
-                    os.chmod(tmp_audio, 0o600)
-                    os.replace(tmp_audio, audio_path)
-                finally:
-                    if os.path.exists(tmp_audio):
-                        os.unlink(tmp_audio)
+            _download_recording(url, audio_path, meta.get("duration"))
             transcript, segments = transcribe_file(audio_path, groq_key(settings), context_hint=str(meta.get("name") or ""), settings=settings)
             if not transcript.strip():
                 raise RuntimeError("empty transcript")

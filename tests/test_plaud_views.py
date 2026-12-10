@@ -1,3 +1,4 @@
+import io
 import json
 import shutil
 import tempfile
@@ -11,6 +12,38 @@ from scripts import plaud_sync
 
 
 class PlaudFileListingTest(unittest.TestCase):
+    def test_short_recordings_keep_their_duration_in_seconds(self):
+        self.assertEqual(plaud_sync.fmt_dur(48260), "48초")
+        self.assertEqual(plaud_sync.fmt_dur(60000), "1분")
+
+    def test_download_keeps_previous_audio_when_provider_duration_disagrees(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "recording.mp3"
+            path.write_bytes(b"original")
+            response = io.BytesIO(b"shortened")
+            response.headers = {"Content-Length": "9"}
+            with (
+                patch.object(plaud_sync.urllib.request, "urlopen", return_value=response),
+                patch.object(plaud_sync, "_probe_duration", return_value=240),
+                self.assertRaisesRegex(RuntimeError, "duration mismatch"),
+            ):
+                plaud_sync._download_recording("https://example.test/media", str(path), 1_200_000)
+            self.assertEqual(path.read_bytes(), b"original")
+            self.assertEqual(list(Path(folder).iterdir()), [path])
+
+    def test_download_publishes_playable_audio_with_small_duration_variance(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "recording.mp3"
+            response = io.BytesIO(b"complete")
+            response.headers = {"Content-Length": "8"}
+            with (
+                patch.object(plaud_sync.urllib.request, "urlopen", return_value=response),
+                patch.object(plaud_sync, "_probe_duration", return_value=1198.5),
+            ):
+                plaud_sync._download_recording("https://example.test/media", str(path), 1_200_000)
+            self.assertEqual(path.read_bytes(), b"complete")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_recording_start_controls_local_day_independently_of_title_and_upload(self):
         self.assertEqual(engine.format_dated_title("새 녹음", "", use_today=False), "새 녹음")
         for stamp in ("2030-01-01T16:30:00", "2030-01-01T16:30:00Z", "2030-01-02T01:30:00+09:00"):

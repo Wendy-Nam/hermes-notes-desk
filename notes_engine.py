@@ -2040,6 +2040,8 @@ def update_item_metadata(item_id: str, changes: dict[str, Any]) -> dict[str, Any
         for key in ("title", "category", "series"):
             if key in changes and changes[key] is not None:
                 value = str(changes[key]).strip()
+                if key == "title" and value and value != meta.get("title"):
+                    meta["title_source"] = "manual"
                 if key == "category" and value != prev_cat:
                     meta["category_source"] = "manual"
                     if meta.get("kind") != "study" and value != "study" and meta.get("recommended_template") in ("", None, prev_cat, "timeline"):
@@ -2804,7 +2806,14 @@ def format_dated_title(title: str, recorded_at: str = "", *, use_today: bool = T
     t = re.sub(r"\s+", " ", t).strip()
     if not t:
         t = "녹음 노트"
-    return f"{day} {t}".strip()[:70]
+    budget = 70 - (len(day) + 1 if day else 0)
+    if len(t) > budget:
+        prefix, opening, subject = t.rpartition(" (")
+        if opening and subject.endswith(")") and len(prefix) + 3 < budget:
+            t = f"{prefix} ({subject[:-1][:budget - len(prefix) - 3].rstrip()})"
+        else:
+            t = (prefix if opening and subject.endswith(")") else t)[:budget].rstrip()
+    return f"{day} {t}".strip()
 
 
 def _safe_note_slug(text: str) -> str:
@@ -2817,15 +2826,102 @@ def _recording_recommended_template(category: str) -> str:
     return category if category in {"lecture", "coaching_in", "tutoring_out", "sales", "meeting", "interview"} else "timeline"
 
 
+def _retained_recording_title(meta: dict, item_id: str) -> str:
+    title = str(meta.get("title") or "").strip()
+    if meta.get("title_source") == "manual":
+        return title
+    # Older sidecars have no title source. Keep meaningful titles that may have been manually edited.
+    return title if title != item_id and not _BARE_TS_RE.fullmatch(title) else ""
+
+
+_DIRECT_SALES_DIALOGUE = re.compile(
+    r"소개서.{0,24}(?:보셨|보시|열람|다운로드).{0,45}(?:연락드|전화드|전화\s*주)"
+    r"|(?:문의|견적|데모|도입.{0,12}상담)"
+    r".{0,32}(?:남겨|남기|신청|요청).{0,44}(?:연락드|전화드|전화\s*주)"
+    r"|(?:고객님|담당자님|님\s*맞으실까요).{0,150}(?:도입|견적|데모|구매|라이선스).{0,28}(?:검토|원하|필요|일정|비용)",
+    re.S,
+)
+_SALES_PRACTICE_FRAMING = re.compile(
+    r"(?:지금부터|오늘은|그럼)\s*.{0,24}(?:역할극|롤\s*플레[이잉]|(?:영업|통화|전화\s*응대)\s*연습)"
+    r"|(?:고객|상담원|담당자)\s*역할을\s*(?:맡아|해\s*주)",
+)
+_RECORDING_ACTIVITIES = {
+    "sales": ("인바운드 콜", "아웃바운드 콜", "후속 통화", "도입 상담", "데모", "견적 협의", "영업 미팅"),
+    "meeting": ("팀 회의", "프로젝트 회의", "운영 회의", "1:1 면담", "커피챗"),
+    "coaching_in": ("멘토링", "코칭"),
+    "tutoring_out": ("컨설팅", "설치 지원", "원격 AS", "과외"),
+    "conversation": ("통화", "대화"),
+    "interview": ("면접",),
+}
+
+
+def _recording_title(classification: dict, category: str, source: str, orig_title: str) -> str:
+    topic = str(classification.get("title") or orig_title or "녹음 노트").strip()[:60]
+    activity = classification.get("activity")
+    if activity not in _RECORDING_ACTIVITIES.get(category, ()):
+        return topic
+
+    def evidenced(key: str, quote_key: str) -> str:
+        value = classification.get(key)
+        quote = classification.get(quote_key)
+        if not isinstance(value, str) or not isinstance(quote, str):
+            return ""
+        value, quote = value.strip(), quote.strip()
+        if not 2 <= len(value) <= 28 or not 8 <= len(quote) <= 120 or value not in quote or quote not in source:
+            return ""
+        if key == "counterpart":
+            # A reference alone is not evidence that the referenced person is on the call.
+            name = re.escape(value.removesuffix("님").strip())
+            confirmed = re.search(
+                rf"(?<!\w){name}\s*님(?:이)?\s*맞(?:으실까요|으세요|나요|습니까|죠)\s*\?", quote,
+            )
+            if confirmed:
+                start = source.index(quote) + confirmed.end()
+                tail = source[start:start + 100]
+                tail = re.sub(r"\*\*[^*]+\*\*|\[\d{1,2}:\d{2}(?::\d{2})?\]", " ", tail)
+                tail = re.sub(r"^\s*[^:\n]{1,16}[:：]", "", tail)
+                if re.match(r"\s*(?:네|예)\s*[,，.]?\s*(?:아니|제가\s*아니|그분|동료)", tail):
+                    return ""
+                if not re.match(r"\s*(?:(?:어|아)\s*[,，.]?\s*)?(?:네|예|저는\s+맞|제가\s+맞|맞습니다)", tail):
+                    return ""
+            elif not re.search(rf"(?:저는|제가|제\s*이름은)\s*{re.escape(value)}\s*(?:입니다|이라고)", quote):
+                return ""
+        elif not re.search(
+            rf"(?:안녕하세요|저희는|저는|여기는|소속은)\s*[,，.]?\s*{re.escape(value)}"
+            r"\s*(?:입니다|이고요|이라고 합니다|[가-힣]{2,5}입니다|에서\s*(?:연락|전화)드)", quote
+        ):
+            return ""
+        return value
+
+    organization = evidenced("organization", "organization_evidence")
+    counterpart = evidenced("counterpart", "counterpart_evidence")
+    counterpart_org = classification.get("counterpart_organization")
+    if (counterpart and isinstance(counterpart_org, str) and 2 <= len(counterpart_org.strip()) <= 28
+            and counterpart_org.strip() != organization
+            and re.search(
+                rf"(?<!\w){re.escape(counterpart_org.strip())}(?:의)?\s+"
+                rf"{re.escape(counterpart.removesuffix('님'))}(?:님)?(?![\w-])",
+                classification["counterpart_evidence"],
+            )):
+        counterpart = f"{counterpart_org.strip()} {counterpart}"
+    subject = " · ".join(part for part in (counterpart, topic) if part and part != organization)
+    if organization:
+        title = f"{organization} - {activity}"
+        return f"{title} ({subject[:max(0, 77 - len(title))]})" if subject and subject != activity else title
+    return f"{activity} - {subject}"[:80] if subject and subject != activity else activity
+
+
 def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transcript") -> dict[str, Any]:
     explicit_sales = _explicit_customer_sales_title(orig_title)
+    internal_or_training = bool(_NON_CUSTOMER_SALES_TITLE_CUE.search(orig_title) or _SALES_PRACTICE_FRAMING.search(text[:2000]))
+    actual_sales = not internal_or_training and bool(_DIRECT_SALES_DIALOGUE.search(text))
     interview = _interview_recording(orig_title, text)
     glossary = load_glossary_prompt(500, context_hint=orig_title)
     ctx_sheet = _dynamic_context_sheet(context_hint=orig_title, text_sample=text[:2000], max_chars=700)
-    sample = text[:5000]
+    sample = text
     if len(text) > 12000:
         mid = len(text) // 2
-        sample += "\n\n---[중반부 발췌]---\n" + text[mid : mid + 3500]
+        sample = text[:5000] + "\n\n---[중반부 발췌]---\n" + text[mid : mid + 3500]
         sample += "\n\n---[후반부 발췌]---\n" + text[-3500:]
 
     sys_prompt = (
@@ -2842,13 +2938,17 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         "- conversation: 업무 목적이 뚜렷하지 않은 일상 대화, 수다, 통화, 가족·친구와의 대화.\n"
         "- memo: 짧은 혼잣말, 음성 메모처럼 위 어디에도 속하지 않는 녹음.\n"
         "제목(title) 작성 규칙:\n"
-        "- 카테고리별 형식: lecture=`[주제/기술명] 강의·실습`, coaching_in=`[멘토/코치명] [주제] 코칭`, tutoring_out=`[상대/고객] [주제] 코칭`, sales=`[고객사/담당자] [도입·데모 주제]`, meeting=`[대상/팀] [핵심 안건]`, interview=`[직무 또는 전형] 면접`, conversation=`[상대] [화제]`, memo=`[핵심 주제]`.\n"
+        "- title에는 실제 대화가 다룬 구체적 안건을 적는다. 대화 당사자 이름, 소속, 통화 유형은 title과 분리한다.\n"
+        "- activity는 실제로 이뤄진 활동만 선택한다. 연락 계기가 불명확하면 먼저 전화했다는 방향을 추측하지 않는다.\n"
+        "- organization은 통화 당사자가 직접 밝힌 조직명만, counterpart는 상대가 직접 소개하거나 확인 질문에 본인이 맞다고 답한 사람만. 사전, 전달받은 연락처, 제3자 언급, 예시나 추측을 근거로 쓰지 않는다. 각각 실제 발언을 글자 그대로 evidence에 적고 근거 없으면 빈 문자열.\n"
+        "- counterpart_organization은 counterpart_evidence에 상대 이름과 붙어서 직접 확인된 소속만 적는다. 내 소속과 상대 소속을 혼동하지 않는다.\n"
         "- 날짜, 시각, 파일 확장자(`.md`), 언더스코어(`_`), 추상적 표현(`녹음`, `회의록`)은 제목에 넣지 말 것(날짜는 자동 부여)."
     )
     user_prompt = (
         f"원본 제목: {orig_title}\n"
         '아래 JSON 스키마로 출력하라:\n'
-        '{"category":"lecture|coaching_in|tutoring_out|sales|meeting|interview|conversation|memo","title":"25자 이내 핵심 한국어 제목","series":"같은 강의/코칭/수업이면 시리즈명(예: LLM 파인튜닝 특강, B2B 세일즈 코칭, 토요 오전반 과외), 아니면 빈 문자열","speakers":["역할 또는 이름(예: 면접관)","역할 또는 이름(예: 지원자)"]}\n\n'
+        '{"category":"lecture|coaching_in|tutoring_out|sales|meeting|interview|conversation|memo","title":"25자 이내 안건","activity":"카테고리에 해당하는 활동 또는 빈 문자열","organization":"","organization_evidence":"","counterpart":"","counterpart_organization":"","counterpart_evidence":"","series":"반복되는 강의·코칭·수업의 시리즈명 또는 빈 문자열","speakers":["실제 화자 역할(예: 면접관)"]}\n'
+        f"활동 선택지: {json.dumps(_RECORDING_ACTIVITIES, ensure_ascii=False)}\n\n"
         f"<content>\n{sample}\n</content>"
     )
     default_speakers = {
@@ -2865,7 +2965,7 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
         raw, _ = llm_chat(
             [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
             tier="fast",
-            max_tokens=450,
+            max_tokens=600,
             temperature=0.1,
         )
         m = re.search(r"\{[\s\S]*\}", raw)
@@ -2876,17 +2976,21 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
                 cat = "memo"
             if interview:
                 cat = "interview"
-            elif explicit_sales and cat in ("meeting", "memo"):
+            elif (actual_sales or explicit_sales) and cat in ("meeting", "memo", "conversation"):
                 cat = "sales"
-            elif not explicit_sales:
+            elif not explicit_sales and cat not in ("conversation", "interview"):
                 cat = choose_category(cat, orig_title, sample)
+            if cat == "sales" and internal_or_training:
+                cat = _guess_category_from_text(sample[:1500], orig_title)
+                if cat == "sales":
+                    cat = "memo"
             spks = _clean_speaker_labels(d.get("speakers") or [])[:4]
             if not spks:
                 spks = ["면접관", "지원자"] if interview else default_speakers.get(cat, ["화자"])
             return {
                 "category": cat,
                 "recommended_template": "interview" if interview else _recording_recommended_template(cat),
-                "title": str(d.get("title") or orig_title or "녹음 노트").strip()[:60],
+                "title": _recording_title(d, cat, sample, orig_title),
                 "series": str(d.get("series") or "").strip()[:50],
                 "speakers": spks,
             }
@@ -2895,8 +2999,10 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
     guessed = _guess_category_from_text(sample[:1500], orig_title)
     if interview:
         guessed = "interview"
-    elif explicit_sales:
+    elif not internal_or_training and (explicit_sales or actual_sales):
         guessed = "sales"
+    elif internal_or_training and guessed == "sales":
+        guessed = "memo"
     return {
         "category": guessed,
         "recommended_template": "interview" if interview else _recording_recommended_template(guessed),
@@ -4084,9 +4190,10 @@ def _load_plaud_segments(directory: Path) -> list[dict[str, Any]] | None:
 def _refine_plaud_core(directory: Path, meta: dict[str, Any], raw: str, segments) -> tuple[str, bool]:
     path = directory / "refined.md"
     item_id = directory.name
-    revision = view_revision(item_id, "refined")
+    with closing(get_db()) as conn:
+        revision, deleted = _view_state(conn, item_id, "refined")
     existing = _read_transcript(path)
-    if revision and existing.strip():
+    if revision or deleted or (existing.strip() and meta.get("transcription_quality")):
         return existing, False
     try:
         refined = refine_transcript_text(
@@ -4098,16 +4205,16 @@ def _refine_plaud_core(directory: Path, meta: dict[str, Any], raw: str, segments
             raise ValueError("Empty refined transcript")
         pending = False
     except Exception:
-        old_refined = _read_transcript(path)
-        if old_refined.strip():
-            return old_refined, True
         refined = _paragraph_fallback(raw)
         pending = True
     with closing(get_db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        if _item_deleted(conn, item_id) or _view_state(conn, item_id, "refined")[0] != revision:
-            current = _read_transcript(path)
-            return current, not current.strip()
+        current = _read_transcript(path)
+        if (_item_deleted(conn, item_id) or _view_state(conn, item_id, "refined") != (revision, False)
+                or current != existing or (current.strip() and load_meta(item_id).get("transcription_quality"))):
+            return current, False
+        if pending and current.strip():
+            return current, True
         _write_note_file(path, refined.encode("utf-8"))
     return refined, pending
 
@@ -4174,8 +4281,11 @@ def process_recording(
                                    or keep_metadata and meta.get("recommended_template") == "interview"))
     rec_tpl = "interview" if interview else _recording_recommended_template(cat)
     speakers = cls.get("speakers") or []
-    dated_title = format_dated_title(orig_title if explicit_title else cls["title"], recorded_at,
-                                     use_today=not bool(source.get("plaud_id")))
+    dated_title = _retained_recording_title(meta, item_id) or format_dated_title(
+        orig_title if explicit_title else cls["title"], recorded_at, use_today=not bool(source.get("plaud_id"))
+    )
+    if explicit_title:
+        meta["title_source"] = "manual"
     cls["title"] = dated_title
 
     meta.update(
@@ -4187,7 +4297,7 @@ def process_recording(
             "speakers": speakers,
             "title": cls["title"],
             "orig_title": orig_title,
-            "series": cls["series"],
+            "series": meta.get("series") or cls["series"],
             "recorded_at": recorded_at,
             "duration": duration,
             "chars": len(ts_raw),
@@ -4204,19 +4314,40 @@ def process_recording(
             meta.pop("refinement_pending", None)
     # Upgrade bare-timestamp Obsidian filename (e.g. 2026-12-05-2026-12-05-17-46-31.md) to YYYY-MM-DD-주제.md
     note_p = Path(meta["md_path"]) if meta.get("md_path") else None
-    if (not meta.get("vault_import_read_only") and note_p is not None and note_p.is_file()
-            and re.search(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}", note_p.stem)):
-        slug = _safe_note_slug(dated_title)
-        new_note_p = note_p.with_name(f"{slug}.md")
-        if new_note_p != note_p and not new_note_p.exists():
-            try:
-                note_p.rename(new_note_p)
-                note_p = new_note_p
-                meta["md_path"] = str(note_p)
-            except Exception:
-                pass
-    save_meta(item_id, meta)
-    index_item(item_id)
+    with closing(get_db()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if _item_deleted(conn, item_id):
+            raise ValueError("삭제된 노트입니다.")
+        current = load_meta(item_id)
+        # The model/refinement can take time. Save using the most recent user metadata.
+        if current.get("transcription_quality"):
+            meta["transcription_quality"] = current["transcription_quality"]
+        if _view_state(conn, item_id, "refined")[0]:
+            meta.pop("refinement_pending", None)
+        retained = _retained_recording_title(current, item_id)
+        if retained:
+            meta["title"] = cls["title"] = retained
+            if current.get("title_source") == "manual":
+                meta["title_source"] = "manual"
+        if current.get("category_locked") or current.get("category_source") == "manual":
+            cat = meta["category"] = current["category"]
+            rec_tpl = meta["recommended_template"] = current.get("recommended_template") or _recording_recommended_template(cat)
+            meta.update({key: current[key] for key in ("category_locked", "category_source") if key in current})
+        if "series" in current:
+            meta["series"] = current["series"]
+        cls["series"] = meta["series"]
+        if (not meta.get("vault_import_read_only") and note_p is not None and note_p.is_file()
+                and re.search(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}", note_p.stem)):
+            new_note_p = note_p.with_name(f"{_safe_note_slug(meta['title'])}.md")
+            if new_note_p != note_p and not new_note_p.exists():
+                try:
+                    note_p.rename(new_note_p)
+                    note_p = new_note_p
+                    meta["md_path"] = str(note_p)
+                except OSError:
+                    pass
+        save_meta(item_id, meta)
+        index_item(item_id, conn=conn)
 
     generated_views: list[str] = []
     if ts_raw.strip():
@@ -4377,11 +4508,14 @@ def backfill_notes(limit: int = 10, min_chars: int = 1, force: bool = False) -> 
             title = str(meta.get("title") or "").strip()
             origin = str(meta.get("orig_title") or title)
             bare_title = not title or bool(_BARE_TS_RE.match(title))
-            if force or not meta.get("speakers") or not re.match(r"^\d{4}-\d{2}-\d{2}\s+\S", title):
+            if force or not meta.get("speakers") or bare_title:
                 classification = classify_and_title(raw, orig_title=origin)
-                meta["title"] = format_dated_title(classification["title"] if bare_title else title,
-                                                       meta.get("recorded_at") or "", use_today=not bool(meta.get("plaud_id")))
-                if meta.get("category") in (None, "", "memo"):
+                if bare_title and meta.get("title_source") != "manual":
+                    meta["title"] = format_dated_title(
+                        classification["title"], meta.get("recorded_at") or "", use_today=not bool(meta.get("plaud_id"))
+                    )
+                if (meta.get("category") in (None, "", "memo")
+                        and not (meta.get("category_locked") or meta.get("category_source") == "manual")):
                     meta["category"] = classification["category"]
                 if not meta.get("series") and classification.get("series"):
                     meta["series"] = classification["series"]
@@ -4395,8 +4529,23 @@ def backfill_notes(limit: int = 10, min_chars: int = 1, force: bool = False) -> 
                 else:
                     meta.pop("refinement_pending", None)
             meta["chars"] = len(raw)
-            save_meta(item_id, meta)
-            index_item(item_id)
+            with closing(get_db()) as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if _item_deleted(conn, item_id):
+                    continue
+                current = load_meta(item_id)
+                if current.get("transcription_quality"):
+                    meta["transcription_quality"] = current["transcription_quality"]
+                if _view_state(conn, item_id, "refined")[0]:
+                    meta.pop("refinement_pending", None)
+                if current.get("title_source") == "manual":
+                    meta.update(title=current["title"], title_source="manual")
+                if current.get("category_source") == "manual" or current.get("category_locked"):
+                    for key in ("category", "category_source", "category_locked", "recommended_template"):
+                        if key in current:
+                            meta[key] = current[key]
+                save_meta(item_id, meta)
+                index_item(item_id, conn=conn)
             generated_core = True
             for key in missing_views:
                 try:
@@ -7654,9 +7803,15 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
     if meta.get("kind") == "transcript":
         meta["recommended_template"] = _recording_recommended_template(meta.get("category", ""))
     views_content: dict[str, str] = {}
+    older_than_repair: list[str] = []
+    refined_path = d / "refined.md"
+    audited = meta.get("transcription_quality") or meta.get("transcript_review")
+    repaired_at = refined_path.stat().st_mtime_ns if audited and refined_path.is_file() else 0
     for vp in _visible_view_files(d):
         try:
             views_content[vp.stem] = vp.read_text(encoding="utf-8", errors="ignore")
+            if repaired_at and vp.stat().st_mtime_ns < repaired_at:
+                older_than_repair.append(vp.stem)
         except FileNotFoundError:
             continue
     meta["views"] = list(views_content)
@@ -7671,6 +7826,7 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
     return {
         "meta": meta,
         "views": views_content,
+        "views_before_transcript_repair": older_than_repair,
         "deletable_views": [
             key for key in views_content
             if _valid_view_key(key) and not protected_view(key)
