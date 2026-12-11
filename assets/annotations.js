@@ -380,9 +380,17 @@ window.NoteAnnotations = (() => {
     }, "btn btn-primary btn-sm");
     const remove = node("button", "하이라이트 삭제", "btn btn-ghost btn-sm note-annotations-mini-delete");
     remove.type = "button";
-    wireDeleteConfirmation(remove, status, "하이라이트 삭제 확인", async () => {
-      await deleteRecord(view, record);
-      closeFloating(view);
+    remove.addEventListener("click", async () => {
+      if (remove.disabled) return;
+      remove.disabled = true;
+      status.textContent = "삭제 중…";
+      try {
+        await deleteRecord(view, record);
+        closeFloating(view);
+      } catch (failure) {
+        remove.disabled = false;
+        status.textContent = failure?.hasServerMessage ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.";
+      }
     });
     bar.append(add, remove, status);
     return bar;
