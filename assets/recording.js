@@ -221,11 +221,22 @@
         mute.gain.value = 0;
         c.processor = processor;
         let start = performance.now() - c.startedAt;
+        let pending = [], pendingBytes = 0, pendingStart = start;
         processor.port.onmessage = ({data}) => {
           if (data === "flushed") return c.flush?.();
           if (capture !== c || c.captionDisabled || !(data instanceof ArrayBuffer)) return;
-          if (data.byteLength >= 6400) enqueueCaption({c, pcm: data, start, target: ui["target-language"].value});
+          if (!pendingBytes) pendingStart = start;
+          pending.push(data); pendingBytes += data.byteLength;
           start += data.byteLength / 32;
+          if (pendingBytes < 32000) return;
+          const merged = new Uint8Array(pendingBytes);
+          let offset = 0;
+          for (const part of pending) { merged.set(new Uint8Array(part), offset); offset += part.byteLength; }
+          pending = []; pendingBytes = 0;
+          const samples = new Int16Array(merged.buffer, merged.byteOffset, merged.byteLength >> 1);
+          let peak = 0;
+          for (let i = 0; i < samples.length; i++) { const v = Math.abs(samples[i]); if (v > peak) peak = v; }
+          if (peak > 12) enqueueCaption({c, pcm: merged.buffer, start: pendingStart, target: ui["target-language"].value});
         };
         processor.onprocessorerror = () => {
           c.captionDisabled = true;

@@ -56,7 +56,7 @@ def caption_chunk(audio_b64: str, language: str) -> dict[str, str]:
     settings["PLAUD_GROQ_MODEL"] = primary
     try:
         text, _ = transcription.transcribe_verbose(
-            audio, "caption.wav", key, settings=settings, content_type="audio/wav", timeout=8, retries=0,
+            audio, "caption.wav", key, settings=settings, content_type="audio/wav", timeout=30, retries=2,
         )
     except HTTPError as exc:
         if exc.code in (401, 403):

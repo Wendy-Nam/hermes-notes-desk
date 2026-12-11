@@ -31,8 +31,8 @@ class LiveCaptionTest(TestCase):
         self.assertEqual(opts["settings"]["PLAUD_LANG"], "ko")
         self.assertEqual(opts["settings"]["PLAUD_GROQ_MODEL"], captions.transcription.GROQ_FALLBACK_MODEL)
         self.assertEqual(opts["content_type"], "audio/wav")
-        self.assertEqual(opts["retries"], 0)
-        self.assertLessEqual(opts["timeout"], 8)
+        self.assertEqual(opts["retries"], 2)
+        self.assertLessEqual(opts["timeout"], 30)
 
     def test_silence_or_malformed_audio_never_reaches_stt(self):
         with patch.object(captions.transcription, "transcribe_verbose") as transcribe:
