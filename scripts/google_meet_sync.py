@@ -199,6 +199,7 @@ class Candidate:
     kind: str = ""
     version: str = ""
     conference: str = ""
+    ended_at: str = ""
 
 
 def meet_documents(reader, since, *, allow_unavailable_smart_notes):
@@ -222,7 +223,8 @@ def meet_documents(reader, since, *, allow_unavailable_smart_notes):
             for item in items:
                 doc = (item.get("docsDestination") or {}).get("document", "")
                 if item.get("state") == "FILE_GENERATED" and DOCUMENT_ID.fullmatch(doc):
-                    yield Candidate(doc, conference.get("startTime", ""), item.get("name", ""), kind, conference=name)
+                    yield Candidate(doc, conference.get("startTime", ""), item.get("name", ""), kind, conference=name,
+                                    ended_at=conference.get("endTime", ""))
 
 
 def drive_documents(reader, since, folders):
@@ -505,11 +507,23 @@ def save_material(ne, material, *, first_import_only=False, source_document=""):
     source_ref = f"https://docs.google.com/document/d/{source_document or doc}/edit"
     hash_value = content_digest(text)
     brief, script = material.brief, material.script
+    recorded_at = ""
+    duration = ""
     try:
-        moment = datetime.fromisoformat(material.candidate.created_at.replace("Z", "+00:00"))
-        recorded_at = moment.astimezone(ne.KST).strftime("%Y-%m-%d %H:%M KST")
+        start_moment = datetime.fromisoformat(material.candidate.created_at.replace("Z", "+00:00"))
+        recorded_at = start_moment.astimezone(ne.KST).strftime("%Y-%m-%d %H:%M KST")
+        if material.candidate.ended_at:
+            end_moment = datetime.fromisoformat(material.candidate.ended_at.replace("Z", "+00:00"))
+            secs = int((end_moment - start_moment).total_seconds())
+            if secs > 0:
+                duration = ne.format_mmss(secs)
     except ValueError:
         recorded_at = ""
+    if not material.candidate.conference:
+        title_match = re.search(r"(\d{4})[/-](\d{2})[/-](\d{2})\s+(\d{2}):(\d{2})", title or "")
+        if title_match:
+            recorded_at = (f"{title_match.group(1)}-{title_match.group(2)}-{title_match.group(3)} "
+                           f"{title_match.group(4)}:{title_match.group(5)} KST")
     with closing(ne.get_db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         ensure_artifact_table(conn)
@@ -601,6 +615,8 @@ def save_material(ne, material, *, first_import_only=False, source_document=""):
             "source_ref": source_ref, "source_type": "google_meet", "google_meet_artifact": material.candidate.artifact or meta.get("google_meet_artifact", ""),
             "google_meet_kinds": [kind for kind, value in (("summary", brief), ("transcript", script)) if value],
         })
+        if duration:
+            meta["duration"] = duration
         header = {"item_id": item_id, "title": meta["title"], "kind": "transcript", "category": category,
                   "source_type": "google_meet", "source_ref": source_ref, "created": recorded_at}
         if meta.get("series"):

@@ -223,6 +223,36 @@ def get_client(timeout):
                 self.assertFalse(ne.item_available(item))
                 self.assertEqual(sync.saved_versions(ne.DB_PATH), {"example_doc": None})
 
+    def test_meet_candidate_uses_start_time_and_end_minus_start_duration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"):
+                candidate = sync.Candidate("meet_doc", "2026-12-06T10:45:00Z",
+                                           "conferenceRecords/example/smartNotes/first", "summary", "1",
+                                           conference="conferenceRecords/example",
+                                           ended_at="2026-12-06T11:45:00Z")
+                material = sync.Material(candidate, "Google Meet example",
+                                         "## Summary\n\nDecisions\n\n## Transcript\n\nMeetChronology",
+                                         ("summary", "transcript"), "Decisions", "MeetChronology")
+                self.assertEqual(sync.save_material(ne, material), "imported")
+                row, = ne.search_items("MeetChronology", kind="transcript")
+                self.assertEqual(row["recorded_at"], "2026-12-06 19:45 KST")
+                self.assertEqual(row["duration"], "01:00:00")
+
+    def test_drive_candidate_uses_title_datetime_not_file_created_time(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.multiple(ne, STATE_DIR=root, ITEMS_DIR=root/"items", DB_PATH=root/"index.db",
+                                STUDY_DIR=root/"study", INBOX_DIR=root/"inbox"):
+                candidate = sync.Candidate("drive_doc", "2026-12-06T13:45:00Z", "", "summary", "1")
+                material = sync.Material(candidate, "회의 - 2026/12/06 19:45 KST - Gemini가 작성한 회의록",
+                                         "## Summary\n\nDecisions\n\n## Transcript\n\nDriveChronology",
+                                         ("summary", "transcript"), "Decisions", "DriveChronology")
+                self.assertEqual(sync.save_material(ne, material), "imported")
+                row, = ne.search_items("DriveChronology", kind="transcript")
+                self.assertEqual(row["recorded_at"], "2026-12-06 19:45 KST")
+
     def test_offline_migration_keeps_legacy_id_and_preserves_edited_views(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
