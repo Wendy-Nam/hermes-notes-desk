@@ -1054,7 +1054,7 @@
   /* Not connected yet: the only useful action is opening 연결 설정. */
   /* Disconnected cards show only how to connect: no sync controls. */
   .meeting-app[data-connection-state="disconnected"] :is([data-meeting-toggle], [data-meeting-sync]) { display: none; }
-  .meeting-app[data-connection-state="disconnected"] .connection-actions:not(:has([data-meeting-authorize])) { display: none; }
+  .meeting-app[data-connection-state="disconnected"] > .connection-actions:not(:has([data-meeting-authorize])) { display: none; }
   .meeting-app-editor > summary {
     display: flex; align-items: center; justify-content: space-between; padding: 4px 0 0;
     color: var(--muted); font-size: var(--text-sm); font-weight: 650; cursor: pointer; list-style: none;
@@ -1066,7 +1066,6 @@
   }
   .meeting-app-editor[open] > summary { color: var(--ink-strong); }
   .meeting-app-editor[open] > summary::after { transform: rotate(-135deg); }
-  .meeting-apps:has(.meeting-app-editor[open]) > .meeting-app:not(:has(.meeting-app-editor[open])) { display: none; }
   .meeting-app:has(.meeting-app-editor[open]) { grid-column: 1 / -1; }
   .meeting-app-editor form { padding: 12px 0 0; display: grid; gap: 13px; }
   .meeting-app-editor .field { margin: 0; min-width: 0; }
@@ -7065,21 +7064,22 @@ async function bindPlaudSettings(panel, sortCards) {
   const tokenForm = row.querySelector("[data-plaud-token-form]");
   const url = "/api/settings/plaud";
   let state;
+  let hadRefreshFailure = false;
   function paint(busy = false, resetForm = false) {
     const managed = state.scheduler === "notes_desk";
     const enabled = managed && state.enabled;
     const auth = state.auth || {};
+    const refreshFailed = state.configured && auth.state === "error";
     const stamp = ms => Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleString("ko-KR", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
-    badge.textContent = auth.state === "error" ? "인증 오류" : state.configured ? "연결됨" : "연결 안 됨";
-    authLine.textContent = auth.state === "error"
+    badge.textContent = refreshFailed ? "인증 오류" : state.configured ? "연결됨" : "연결 안 됨";
+    authLine.textContent = refreshFailed
       ? `인증 · 토큰 갱신 실패${stamp(auth.error_at) ? ` (${stamp(auth.error_at)})` : ""} · 아래에서 새 로그인 토큰을 저장해 주세요.`
       : auth.state === "ok"
         ? ["인증 · PLAUD 로그인 토큰 (자동 갱신)", stamp(auth.expires_at) && `만료 ${stamp(auth.expires_at)}`, stamp(auth.updated_at) && `마지막 갱신 ${stamp(auth.updated_at)}`].filter(Boolean).join(" · ")
         : "인증 · 로그인 토큰 없음";
-    authLine.classList.toggle("is-error", auth.state === "error");
-    if (auth.state !== "ok") tokenEditor.open = true;
+    authLine.classList.toggle("is-error", refreshFailed);
     autoBadge.hidden = !(state.configured && enabled);
-    row.dataset.connectionState = enabled ? "enabled" : state.configured ? "connected" : "disconnected";
+    row.dataset.connectionState = state.configured ? (enabled ? "enabled" : "connected") : "disconnected";
     const last = state.last_run;
     const providerCount = Number.isInteger(last?.provider_total) ? `PLAUD 원본 ${last.provider_total}건` : "";
     const scheduleInfo = enabled ? `${state.interval_minutes}분마다 새 녹음 확인` : managed ? "자동 수집 꺼짐" : "외부 예약 사용";
@@ -7102,6 +7102,8 @@ async function bindPlaudSettings(panel, sortCards) {
     sync.disabled = busy || !state.configured || last?.status === "running";
     if (sync.dataset.idleLabel === undefined) sync.textContent = last?.status === "running" ? "동기화 중…" : "지금 동기화";
     sortCards();
+    if (refreshFailed && !hadRefreshFailure) tokenEditor.open = true;
+    hadRefreshFailure = refreshFailed;
   }
   try {
     state = await settingsJson(url);
@@ -7202,10 +7204,7 @@ function renderMeetingSettings(card, data, connData = null) {
     const ordered = [...appCards].sort((first, second) => Number(connected(second)) - Number(connected(first)));
     ordered.forEach((row, index) => {
       const before = grid.children[index];
-      if (row !== before) {
-        if (grid.moveBefore) grid.moveBefore(row, before);
-        else grid.insertBefore(row, before);
-      }
+      if (row !== before) grid.insertBefore(row, before);
     });
     if (active !== document.activeElement && active?.isConnected && grid.contains(active)) {
       active.focus({preventScroll: true});
@@ -7233,13 +7232,6 @@ function renderMeetingSettings(card, data, connData = null) {
 
   paintGoogleMeet(data.google_meet);
   bindPlaudSettings(panel, sortCards);
-  for (const editor of panel.querySelectorAll(".meeting-app-editor")) {
-    const summary = editor.querySelector("summary");
-    const closedLabel = summary.textContent;
-    editor.addEventListener("toggle", () => {
-      summary.textContent = editor.open ? "연동 목록으로" : closedLabel;
-    });
-  }
   const modal = document.getElementById("settingsModal");
   const revision = settingsLoad;
   const running = new Map();
