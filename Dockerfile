@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt pypdf python-docx python-pptx yt-dlp
-COPY mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py mermaid_design.py hermes_tutor.py notes_jev.py poster_design.py tutor_sessions.py server.py notes_engine.py doc_ingest.py pdf_export.py diagram_design.py vault_routes.py ./
+COPY live_captions.py note_annotations.py notion_import.py mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py mermaid_design.py hermes_tutor.py notes_jev.py poster_design.py tutor_sessions.py server.py notes_engine.py doc_ingest.py pdf_export.py diagram_design.py vault_routes.py ./
 COPY index.html templates.yaml glossary.example.yaml persona.example.yaml .diagram-design ./
 COPY assets/ ./assets/
 COPY scripts/ ./scripts/

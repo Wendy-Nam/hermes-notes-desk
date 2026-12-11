@@ -1408,17 +1408,17 @@ def _prepare_audio_upload(source: Path, playable: Path, demuxer: str) -> float:
     return min(seconds, AUDIO_UPLOAD_MAX_SECONDS)
 
 
-def ingest_audio(file_path: str, *, filename: str, title: str = "") -> dict[str, Any]:
+def ingest_audio(file_path: str, *, filename: str, title: str = "", language: str | None = None) -> dict[str, Any]:
     """Process an audio recording from the private upload directory."""
     from scripts import plaud_sync
 
     try:
-        return _ingest_audio(Path(file_path), filename, title, plaud_sync)
+        return _ingest_audio(Path(file_path), filename, title, plaud_sync, language=language)
     except ValueError as error:
         return {"error": str(error)}
 
 
-def _ingest_audio(upload: Path, filename: str, title: str, transcription) -> dict[str, Any]:
+def _ingest_audio(upload: Path, filename: str, title: str, transcription, *, language: str | None = None) -> dict[str, Any]:
     ne.ensure_dirs()
     ext = Path(filename).suffix.lower()
     if ext not in AUDIO_UPLOAD_FORMATS:
@@ -1448,6 +1448,8 @@ def _ingest_audio(upload: Path, filename: str, title: str, transcription) -> dic
 
         if not transcript.strip() or not playable.is_file():
             config = ne.runtime_config()
+            if language is not None:
+                config = {**config, "PLAUD_LANG": language}
             if not config.get("GROQ_API_KEY", "").strip():
                 raise ValueError("설정에서 Groq API 키를 연결한 뒤 녹음 파일을 다시 올려 주세요.")
             media.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

@@ -4,6 +4,8 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Notes Desk</title>
+<link rel="stylesheet" href="__NOTES_BASE_PATH__/assets/annotations.css"/>
+<link rel="stylesheet" href="__NOTES_BASE_PATH__/assets/recording.css"/>
 <link rel="preconnect" href="https://cdn.jsdelivr.net"/>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"/>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
@@ -1022,6 +1024,7 @@
     background-image: url("__NOTES_BASE_PATH__/assets/meeting-apps.png"); background-size: 500% 100%;
     background-repeat: no-repeat; background-position-y: center; background-color: var(--canvas);
   }
+  [data-notion-settings] .meeting-app-mark { background: var(--surface); border: 1px solid var(--rule); font: 700 20px Georgia, serif; }
   .meeting-app-mark[data-meeting-brand="tiro"] { background-position-x: 0%; }
   .meeting-app-mark[data-meeting-brand="callabo"] { background-position-x: 25%; }
   .meeting-app-mark[data-meeting-brand="readray"] { background-position-x: 50%; }
@@ -1316,6 +1319,7 @@
   .ingest-form { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 0; }
   .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
   .ingest-source { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
+  #ingestForm .ingest-source { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
@@ -1508,6 +1512,7 @@
       <button type="button" data-nav="study" onclick="switchNav('study')">자료</button>
     </nav>
 
+    <button class="btn btn-sm recording-indicator" id="liveRecordingIndicator" type="button" onclick="openIngestModal('record')" hidden></button>
     <button class="btn btn-sm recording-indicator" id="recordingIndicator" type="button" onclick="openIngestModal('audio')" hidden></button>
 
     <div class="search-box" id="searchBox">
@@ -1996,6 +2001,7 @@
 <!-- Selection Floating Popover -->
 <div id="selPopover" role="menu" aria-label="노트 본문 작업">
   <button type="button" role="menuitem" data-selection-action="question">질문하기</button>
+  <button type="button" role="menuitem" data-selection-action="annotate">밑줄·주석</button>
   <button type="button" role="menuitem" data-selection-action="edit">노트 편집</button>
   <button type="button" role="menuitem" data-selection-action="diagram">시각화 (도식)</button>
   <button type="button" role="menuitem" data-selection-action="image">시각화 (그림)</button>
@@ -2030,11 +2036,13 @@
   </div>
   <form class="ingest-form" id="ingestForm">
     <div class="ingest-source" aria-label="추가할 유형" role="group">
-      <button type="button" data-source="audio" aria-pressed="false">녹음</button>
+      <button type="button" data-source="record" aria-pressed="false">직접 녹음</button>
+      <button type="button" data-source="audio" aria-pressed="false">음성 파일</button>
       <button type="button" data-source="file" aria-pressed="true">문서</button>
       <button type="button" data-source="url" aria-pressed="false">링크</button>
       <button type="button" onclick="closeIngestModal(); openDiscover()">웹 리서치</button>
     </div>
+    <div id="liveRecorder" hidden></div>
     <div id="ingestAudioField" hidden>
       <button class="dropzone" type="button" id="audioDropZone" onclick="document.getElementById('audioInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5a3 3 0 1 1 6 0v7a3 3 0 1 1-6 0zM5 12a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/></svg>
@@ -2054,7 +2062,7 @@
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
       <input type="url" id="ingestUrl" placeholder="https://" disabled aria-describedby="ingestLinkHint"/>
-      <small id="ingestLinkHint">유튜브, SNS 게시물, 웹페이지 링크</small>
+      <small id="ingestLinkHint">Notion 페이지·회의록, 유튜브, SNS 게시물, 웹페이지 링크</small>
     </div>
     <div class="field" id="ingestAudioTitleField" hidden>
       <label for="ingestAudioTitle">녹음 제목 <small>선택</small></label>
@@ -2087,6 +2095,9 @@
 </dialog>
 
 <div class="toast" id="toast"></div>
+<script src="__NOTES_BASE_PATH__/assets/annotations.js"></script>
+<script src="__NOTES_BASE_PATH__/assets/recording.js"></script>
+<script src="__NOTES_BASE_PATH__/assets/notion-import.js"></script>
 
 <script>
 const apiBase = location.pathname.replace(/\/index\.html\/?$/, "").replace(/\/+$/, "");
@@ -2894,6 +2905,7 @@ function isGoogleMeetSourceView(detail, key) { return isGoogleMeet(detail) && ["
 
 const externalMeetingSources = {
   google_meet: {name: "Google Meet", hosts: ["docs.google.com"]},
+  notion: {name: "Notion", hosts: ["www.notion.so", "notion.so"]},
   tiro: {name: "Tiro", hosts: ["tiro.ooo"]},
   callabo: {name: "Callabo", hosts: ["callabo.ai", "app.callabo.ai"]},
   readray: {name: "Readray", hosts: ["readray.ai", "www.readray.ai", "app.readray.ai"]},
@@ -2913,7 +2925,10 @@ function meetingSourceLink(meta) {
     const target = new URL(meta.source_ref);
     const {hosts} = externalMeetingSources[meta.source_type];
     if (target.protocol !== "https:" || !hosts.includes(target.hostname) || target.port
-        || target.username || target.password || target.search || target.hash || target.pathname === "/") return "";
+        || target.username || target.password || target.search || target.pathname === "/") return "";
+    if (meta.source_type === "notion") {
+      if (!/^\/[a-f0-9]{32}$/.test(target.pathname) || (target.hash && !/^#[a-f0-9]{32}$/.test(target.hash))) return "";
+    } else if (target.hash) return "";
     if (meta.source_type === "google_meet" && !/^\/document\/d\/[A-Za-z0-9_-]+\/edit$/.test(target.pathname)) return "";
     return target.href;
   } catch {
@@ -2994,7 +3009,7 @@ function canOpenViewMenu(key) {
 }
 
 function hasOpeningSummary(detail) {
-  if (detail.meta?.kind !== "transcript" || isGoogleMeet(detail)) return false;
+  if (detail.meta?.kind !== "transcript" || isGoogleMeet(detail) || detail.meta?.source_type === "notion") return false;
   const opening = (detail.views?.detailed || "").trimStart().split("\n").filter(line => line.trim()).slice(0, 4);
   return opening.some(line => /^#{1,6}\s+[^\p{L}]*?(?:(?:한눈에\s*보는\s*)?핵심\s*(?:요약|정리)|한눈에\s*보기|요약)(?:$|[\s:（(·—–*-])/u.test(line.trim()));
 }
@@ -3471,6 +3486,7 @@ function renderMainContent() {
 
 async function renderReaderContent() {
   const card = document.getElementById("readerCard");
+  window.NoteAnnotations?.clear();
   closeNoteSelection();
   closeDiagramMenu();
   if (tutorEditDraft && !tutorEditIsCurrent(tutorEditDraft)) updateChatScope();
@@ -3606,7 +3622,15 @@ async function renderReaderContent() {
   autoResizeTitle(document.getElementById("docTitle"));
   document.getElementById("readerWrap").scrollTop = 0;
   await renderMermaidBlocks(card);
-  if (body.isConnected) buildTOC();
+  if (body.isConnected) {
+    buildTOC();
+    if (state.activeView) window.NoteAnnotations?.mount({
+      body, itemId: state.currentId, viewKey: state.activeView, request: reqJson, toast,
+      seek: d.has_audio ? seconds => {
+        if (selectView("refined")) playCitationAudio(seconds, d);
+      } : undefined,
+    });
+  }
 }
 
 async function renderMermaidBlocks(container) {
@@ -5722,7 +5746,7 @@ function showNoteSelection(body, {text, range, rect, placement}, focusMenu = fal
   noteSelectionTarget = {body, text: text.slice(0, 600), range, placement, itemId: state.currentId, viewKey: state.activeView};
   for (const option of noteSelectionOptions) {
     const action = option.dataset.selectionAction;
-    option.hidden = action === "edit" ? !range || !canTutorEditCurrentView()
+    option.hidden = action === "annotate" ? !range || !window.NoteAnnotations : action === "edit" ? !range || !canTutorEditCurrentView()
       : action !== "question" && !placement?.before && !placement?.after;
   }
   noteSelectionMenu.classList.add("show");
@@ -5821,7 +5845,8 @@ noteSelectionMenu.addEventListener("click", event => {
   if (!action || !target || target.itemId !== state.currentId || target.viewKey !== state.activeView || !target.body.isConnected) return;
   const editTarget = action === "edit" ? selectedTutorEditTarget(target) : null;
   closeNoteSelection(true);
-  if (action === "question") askSelection(target.text);
+  if (action === "annotate") window.NoteAnnotations.create(target);
+  else if (action === "question") askSelection(target.text);
   else if (action === "edit") {
     if (editTarget) startTutorNoteEdit(editTarget);
     else toast("선택한 구절을 원문에서 특정하지 못했습니다. 한 문단 안에서 다시 선택해 주세요.", 6000);
@@ -7035,13 +7060,16 @@ function plaudSettingsMarkup() {
         <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm" disabled>저장</button></div>
       </form>
     </details>
-    <details class="meeting-app-editor" data-plaud-token-editor><summary>로그인 토큰 교체</summary>
+    <details class="meeting-app-editor" data-plaud-token-editor><summary>PLAUD 연결하기</summary>
       <p class="meeting-app-sub" data-plaud-auth></p>
       <form data-plaud-token-form autocomplete="off">
-        <div class="field"><label for="plaudToken">tokens-mcp.json 내용</label>
+        <p class="form-note">처음이라면 컴퓨터에서 <a href="https://support.plaud.ai/hc/en-us/articles/57751078986265-Plaud-MCP" target="_blank" rel="noopener noreferrer">공식 MCP 안내</a>의 터미널 설치 단계를 따라 브라우저에서 로그인하세요.</p>
+        <div class="field"><label for="plaudTokenFile">로그인 파일로 연결</label>
+          <input type="file" id="plaudTokenFile" accept=".json,application/json" data-plaud-token-file>
+          <small>사용자 폴더의 .plaud/tokens-mcp.json을 선택하세요. Mac에서는 파일 선택 창에서 ⌘⇧G를 누르고 ~/.plaud/를 입력하세요.</small></div>
+        <div class="field"><label for="plaudToken">또는 토큰 직접 입력</label>
           <textarea id="plaudToken" name="token" rows="4" spellcheck="false" required
             placeholder='{"access_token": "…", "refresh_token": "…", "expires_at": 0}'></textarea></div>
-        <p class="form-note">PLAUD 공식 MCP로 로그인해 만든 <code>~/.plaud/tokens-mcp.json</code> 내용을 붙여넣으세요. 저장 전에 PLAUD에서 갱신해 보고, 거절되면 기존 연결을 유지합니다. 토큰은 서버에만 저장되며 다시 표시되지 않습니다.</p>
         <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm">토큰 저장</button></div>
       </form>
     </details>
@@ -7070,6 +7098,7 @@ async function bindPlaudSettings(panel, sortCards) {
     const enabled = managed && state.enabled;
     const auth = state.auth || {};
     const refreshFailed = state.configured && auth.state === "error";
+    tokenEditor.querySelector("summary").textContent = state.configured ? "로그인 토큰 교체" : "PLAUD 처음 연결";
     const stamp = ms => Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleString("ko-KR", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
     badge.textContent = refreshFailed ? "인증 오류" : state.configured ? "연결됨" : "연결 안 됨";
     authLine.textContent = refreshFailed
@@ -7092,7 +7121,7 @@ async function bindPlaudSettings(panel, sortCards) {
         : "";
     status.textContent = state.configured
       ? [scheduleInfo, providerCount].filter(Boolean).join(" · ")
-      : "서버에서 공식 PLAUD MCP에 로그인하면 새 녹음을 가져올 수 있습니다.";
+      : "PLAUD 계정을 연결하면 녹음을 가져올 수 있습니다.";
     subStatus.textContent = state.configured ? (runDetail ? `최근 수집 · ${runDetail}` : "아직 수집한 기록이 없습니다.") : "";
     if (resetForm) {
       form.elements.enabled.checked = enabled;
@@ -7137,20 +7166,44 @@ async function bindPlaudSettings(panel, sortCards) {
       }
     }
   };
-  tokenForm.onsubmit = async event => {
-    event.preventDefault();
+  const tokenFile = tokenForm.querySelector("[data-plaud-token-file]");
+  let savingToken = false;
+  async function saveToken(token) {
+    if (savingToken) return;
+    savingToken = true;
+    tokenFile.disabled = true;
     const restore = setButtonBusy(tokenForm.querySelector('[type="submit"]'), "확인 중…");
     settingsMessage("", false, feedback);
     try {
       state = await settingsJson(url + "/token", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({token: tokenForm.elements.token.value})});
+        body: JSON.stringify({token})});
       tokenForm.reset();
       tokenEditor.open = false;
       settingsMessage("PLAUD 로그인 토큰을 저장했습니다.", false, feedback);
     } catch (error) { settingsMessage(error.message, true, feedback); }
     finally {
       restore();
+      savingToken = false;
+      tokenFile.disabled = false;
       if (row.isConnected) paint(false, true);
+    }
+  }
+  tokenForm.onsubmit = event => {
+    event.preventDefault();
+    return saveToken(tokenForm.elements.token.value);
+  };
+  tokenFile.onchange = async () => {
+    const file = tokenFile.files[0];
+    if (!file) return;
+    try {
+      if (file.size > 19000) throw new Error();
+      const {access_token, refresh_token, expires_at} = JSON.parse(await file.text());
+      if (typeof access_token !== "string" || typeof refresh_token !== "string") throw new Error();
+      await saveToken({access_token, refresh_token, expires_at});
+    } catch {
+      settingsMessage("공식 MCP 로그인에서 만든 tokens-mcp.json 파일을 선택해 주세요.", true, feedback);
+    } finally {
+      tokenFile.value = "";
     }
   };
   sync.onclick = async () => {
@@ -7191,6 +7244,7 @@ function renderMeetingSettings(card, data, connData = null) {
       ${Object.entries(meetingProviders).map(([provider, info]) => meetingAppMarkup(provider, info)).join("")}
       ${connData ? renderGoogleMeetCardMarkup(connData) : ""}
       ${plaudSettingsMarkup()}
+      ${connData && window.NotionImport ? window.NotionImport.settingsMarkup(connData) : ""}
     </div>
   </section>`;
   const panel = card.querySelector("[data-meeting-settings]");
@@ -7232,6 +7286,7 @@ function renderMeetingSettings(card, data, connData = null) {
 
   paintGoogleMeet(data.google_meet);
   bindPlaudSettings(panel, sortCards);
+  if (connData) window.NotionImport?.bindSettings(panel, {settingsJson, settingsMessage, sortCards});
   const modal = document.getElementById("settingsModal");
   const revision = settingsLoad;
   const running = new Map();
@@ -9253,7 +9308,22 @@ let ingestSource = "file";
 let ingestFile = null;
 let ingestFiles = [];
 
+const liveRecorder = window.notesDeskRecording?.mount(document.getElementById("liveRecorder"), {
+  request: reqJson, assetUrl: api("/assets/recording-pcm.js"), storageKey: `notes-desk-live-recording-v1:${apiBase}`,
+  onStatus: text => {
+    const button = document.getElementById("liveRecordingIndicator");
+    button.textContent = text;
+    button.hidden = !text;
+  },
+  onOpenNote: async itemId => {
+    closeIngestModal();
+    await switchNav("transcript", itemId, "refined");
+    return state.currentId === itemId;
+  },
+});
 function updateIngestControls() {
+  const isRecord = ingestSource === "record";
+  liveRecorder?.setVisible(isRecord);
   const isFile = ingestSource === "file";
   const isAudio = ingestSource === "audio";
   const isUrl = ingestSource === "url";
@@ -9268,8 +9338,8 @@ function updateIngestControls() {
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestFileField").hidden = !isFile;
   document.getElementById("ingestUrlField").hidden = !isUrl;
-  document.getElementById("ingestMeta").hidden = isAudio;
-  document.getElementById("ingestAi").hidden = isAudio;
+  document.getElementById("ingestMeta").hidden = isAudio || isRecord;
+  document.getElementById("ingestAi").hidden = isAudio || isRecord;
   url.disabled = !isUrl;
   let youtube = false;
   if (isUrl) {
@@ -9287,7 +9357,9 @@ function updateIngestControls() {
   document.getElementById("ingestFileName").textContent = ingestFile?.name || "파일 선택 또는 끌어놓기";
   document.getElementById("ingestAudioName").textContent = recording.file?.name || "녹음 파일 선택 또는 끌어놓기";
   const submit = document.getElementById("ingestSubmit");
-  if (isAudio) {
+  submit.hidden = isRecord;
+  if (isRecord) submit.disabled = true;
+  else if (isAudio) {
     submit.textContent = ({done: "전사 보기", paused: "상태 확인", running: "전사 중", uploading: "업로드 중"})[recording.status] || "전사 시작";
     submit.disabled = processing || !(recording.file || recording.itemId || recording.jobId);
   } else {
@@ -9308,7 +9380,7 @@ function updateIngestControls() {
   document.getElementById("ingestDiff").disabled = !generate || isAudio;
 }
 function openIngestModal(source) {
-  ingestSource = source || (state.nav === "study" ? "file" : "audio");
+  ingestSource = source || (liveRecorder?.isRecording() ? "record" : state.nav === "study" ? "file" : "audio");
   updateIngestControls();
   if (!ingest.open) ingest.showModal();
   if (source === "url") document.getElementById("ingestUrl").focus();
@@ -9327,6 +9399,7 @@ document.getElementById("fileInput").addEventListener("change", e => {
 });
 document.getElementById("ingestForm").addEventListener("submit", e => {
   e.preventDefault();
+  if (ingestSource === "record") return;
   if (ingestSource === "audio") submitRecording();
   else if (ingestSource === "url") submitUrlIngest();
   else if (ingestFiles.length > 1) uploadFilesAsRollup(ingestFiles);
@@ -9477,7 +9550,7 @@ function stageToast(label) {
 }
 
 async function runUrlIngest(body) {
-  const label = body.analyze_video ? "Gemini 영상 시청 노트 생성"
+  const label = window.NotionImport?.isNotionUrl(body.url) ? "Notion 가져오기" : body.analyze_video ? "Gemini 영상 시청 노트 생성"
     : (body.generate_notes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
   const showStage = stageToast(label);
   try {
@@ -9486,7 +9559,7 @@ async function runUrlIngest(body) {
       body: JSON.stringify(body),
     });
     const res = await pollJob(r.job_id, label, reqJson, null, showStage, 11 * 60 * 1000);
-    await switchNav("study", res?.item_id);
+    await switchNav(res?.kind === "transcript" ? "transcript" : "study", res?.item_id);
     if (res?.warning) toast(res.warning, 7000);
   } catch (e) {
     // A poll timeout means the job is still running; retrying would start a duplicate.

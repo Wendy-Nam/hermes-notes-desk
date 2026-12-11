@@ -1,0 +1,79 @@
+::highlight(note-annotations) {
+  background-color: color-mix(in srgb, var(--accent, #d2532e) 13%, transparent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent, #d2532e);
+}
+
+.note-annotations-panel {
+  margin: 12px 0 18px;
+  padding: 8px 0;
+  border-block: 1px solid var(--rule, #e5e7eb);
+  font-size: .875rem;
+}
+.note-annotations-panel > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink, #242a35);
+}
+.note-annotation-entries { margin-block: 8px; }
+.note-annotation-list {
+  display: grid;
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.note-annotation-item {
+  padding: 10px 12px;
+  border: 1px solid var(--rule, #e5e7eb);
+  border-radius: 8px;
+}
+.note-annotation-text, .note-annotation-quote {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 4px 0;
+}
+.note-annotation-quote {
+  border-inline-start: 2px solid var(--accent, #d2532e);
+  padding-inline-start: 9px;
+  max-height: 8em;
+  overflow: auto;
+}
+.note-annotation-hint {
+  color: var(--muted, #5f6571);
+  font-size: .8rem;
+}
+.note-annotation-actions, .note-annotation-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.note-annotation-time { font-variant-numeric: tabular-nums; }
+.note-annotation-dialog {
+  width: min(460px, calc(100% - 32px));
+  padding: 20px;
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--rule, #e5e7eb);
+  border-radius: 14px;
+  color: var(--ink, #242a35);
+  background: var(--paper, #fff);
+}
+.note-annotation-dialog::backdrop { background: rgb(22 29 41 / 40%); }
+.note-annotation-dialog h2 { margin: 0 0 14px; font-size: 1.15rem; }
+.note-annotation-dialog label { display: grid; gap: 6px; margin-block: 12px; }
+.note-annotation-dialog textarea {
+  width: 100%;
+  border: 1px solid var(--rule, #e5e7eb);
+  border-radius: 8px;
+  padding: 9px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  resize: vertical;
+}
+.note-annotation-error { margin: 9px 0; }
+.note-annotation-error:empty { display: none; }

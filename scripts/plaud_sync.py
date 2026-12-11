@@ -307,6 +307,7 @@ def _dedupe_repeated_segments(segments: list[dict]) -> list[dict]:
 
 def transcribe_verbose(
     buf: bytes, filename: str, key: str, *, prompt: str = "", settings: dict[str, str] | None = None,
+    content_type: str = "audio/mpeg", timeout: int = 600, retries: int = GROQ_RETRIES,
 ) -> tuple[str, list[dict]]:
     if settings is None:
         settings = _transcription_config()
@@ -334,12 +335,12 @@ def transcribe_verbose(
             parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{val}\r\n'.encode("utf-8"))
         head = (
             f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
-            f'filename="{filename}"\r\nContent-Type: audio/mpeg\r\n\r\n'
+            f'filename="{filename}"\r\nContent-Type: {content_type}\r\n\r\n'
         ).encode("utf-8")
         tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
         payload = b"".join(parts) + head + buf + tail
 
-        for attempt in range(GROQ_RETRIES + 1):
+        for attempt in range(retries + 1):
             req = urllib.request.Request(
                 GROQ_URL, data=payload,
                 headers={
@@ -349,7 +350,7 @@ def transcribe_verbose(
                 },
             )
             try:
-                with _DIRECT_OPENER.open(req, timeout=600) as r:
+                with _DIRECT_OPENER.open(req, timeout=timeout) as r:
                     data = json.load(r)
                 raw_segs = data.get("segments")
                 if raw_segs is None:
@@ -374,7 +375,7 @@ def transcribe_verbose(
                 if e.code == 404 or (e.code == 429 and mdl != models[-1] and attempt >= 1):
                     log(f"Groq {mdl} HTTP {e.code}, switching model")
                     break
-                if e.code not in (429, 500, 502, 503, 504) or attempt == GROQ_RETRIES:
+                if e.code not in (429, 500, 502, 503, 504) or attempt == retries:
                     if mdl != models[-1]:
                         break
                     raise
@@ -386,11 +387,11 @@ def transcribe_verbose(
                             wait_sec = max(3.0, min(90.0, float(ra.strip())))
                         except ValueError:
                             pass
-                log(f"Groq {mdl} HTTP {e.code}, retry {attempt + 1}/{GROQ_RETRIES} ({wait_sec:.0f}s)")
+                log(f"Groq {mdl} HTTP {e.code}, retry {attempt + 1}/{retries} ({wait_sec:.0f}s)")
                 time.sleep(wait_sec)
             except Exception as e:
                 last_err = e
-                if attempt == GROQ_RETRIES:
+                if attempt == retries:
                     if mdl != models[-1]:
                         break
                     raise

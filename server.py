@@ -65,6 +65,9 @@ os.environ["NOTES_DESK_DATA_DIR"] = str(DATA_DIR)
 os.environ.setdefault("NOTES_DESK_APP_DIR", str(HERE))
 
 import doc_ingest  # noqa: E402
+import live_captions  # noqa: E402
+import note_annotations  # noqa: E402
+import notion_import  # noqa: E402
 import connection_settings  # noqa: E402
 import poster_design  # noqa: E402
 import notes_engine as ne  # noqa: E402
@@ -196,7 +199,7 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
         return func(*args, **kwargs)
 
     transcription = bool(TRANSCRIPTION_CONTAINER and (
-        func is doc_ingest.ingest_audio or func.__module__ == "scripts.plaud_sync"
+        func in (doc_ingest.ingest_audio, live_captions.caption_chunk) or func.__module__ == "scripts.plaud_sync"
     ))
     container = TRANSCRIPTION_CONTAINER if transcription else CONTAINER_NAME
     user = TRANSCRIPTION_USER if transcription else "hermes"
@@ -231,7 +234,7 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
         if value:
             env[key] = str(_container_path(Path(value)))
     if func in (connection_settings.service_settings, ne.service_tutor_persona, ne.service_vault_imports) or func.__module__ in {
-        "mcp_connections", "meeting_sync", "readray_sync", "scripts.plaud_sync",
+        "mcp_connections", "meeting_sync", "readray_sync", "scripts.plaud_sync", "notion_import",
     }:
         for key in ("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "NOTES_DESK_HERMES_TUTOR_LOGIN"):
             if key in os.environ:
@@ -406,6 +409,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             difficulty = self.headers.get("X-Notes-Difficulty", "standard")
             difficulty = difficulty if difficulty in ("beginner", "standard", "deep") else "standard"
             generate = self.headers.get("X-Notes-Generate") != "0"
+            language = self.headers.get("X-Notes-Audio-Language")
+            if language and language not in live_captions.LANGUAGES:
+                return fail(400, "녹음 언어를 확인해 주세요.")
         except UnicodeError:
             return fail(400, f"{noun} 파일 이름을 읽지 못했습니다.")
         if (not 1 <= len(filename) <= 255 or len(title) > 180
@@ -455,7 +461,8 @@ class NotesHandler(BaseHTTPRequestHandler):
             def process():
                 try:
                     try:
-                        result = _call_engine(doc_ingest.ingest_audio, worker_path, filename=filename, title=title)
+                        options = {"language": language} if language is not None else {}
+                        result = _call_engine(doc_ingest.ingest_audio, worker_path, filename=filename, title=title, **options)
                     except (OSError, RuntimeError, subprocess.SubprocessError):
                         raise ValueError("녹음 처리를 완료하지 못했습니다. 파일을 다시 올려 주세요.") from None
                     if result.get("error"):
@@ -1008,12 +1015,19 @@ class NotesHandler(BaseHTTPRequestHandler):
         if path == "/assets/meeting-apps.png":
             return self.send_bytes(200, (HERE / "assets" / "meeting-apps.png").read_bytes(), "image/png", cache="no-cache")
 
-        if path in ("/assets/mermaid-10.9.8.min.js", "/assets/render-mermaid.js"):
+        if path in ("/assets/mermaid-10.9.8.min.js", "/assets/render-mermaid.js",
+                    "/assets/recording.js", "/assets/recording-pcm.js", "/assets/annotations.js",
+                    "/assets/notion-import.js", "/assets/annotations.css", "/assets/recording.css"):
             asset = HERE / path.lstrip("/")
             if asset.is_file():
                 cache = "private, max-age=31536000, immutable" if asset.name.endswith(".min.js") else "no-cache"
-                return self.send_bytes(200, asset.read_bytes(), "application/javascript; charset=utf-8", cache=cache)
-            return self.send_json(404, {"ok": False, "error": "Mermaid asset missing"})
+                mime = "text/css" if asset.suffix == ".css" else "application/javascript"
+                return self.send_bytes(200, asset.read_bytes(), mime + "; charset=utf-8", cache=cache)
+            return self.send_json(404, {"ok": False, "error": "App asset missing"})
+
+        annotation = note_annotations.ROUTE.fullmatch(path)
+        if annotation:
+            return note_annotations.handle(self, annotation[1], write=False)
 
         if path == "/api/health":
             return self.send_json(200, {
@@ -1278,7 +1292,14 @@ class NotesHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self.guard_write():
             return
-        path, _ = self.norm_path()
+        path, query = self.norm_path()
+        annotation = note_annotations.ROUTE.fullmatch(path)
+        if annotation:
+            return note_annotations.handle(self, annotation[1], write=True)
+        if path == "/api/live-caption":
+            return live_captions.handle_caption(self, query, _call_engine)
+        if path == "/api/live-caption/translation":
+            return live_captions.handle_translation(self, _call_engine)
         if path == "/api/settings/plaud/sync":
             return self.plaud_settings("sync")
         if path == "/api/settings/plaud/token":
@@ -1454,8 +1475,16 @@ class NotesHandler(BaseHTTPRequestHandler):
                 if not isinstance(body.get("analyze_video"), bool):
                     return self.send_json(400, {"ok": False, "error": "analyze_video must be a boolean"})
                 payload["analyze_video"] = body["analyze_video"]
-            jid = start_job("ingest_url", lambda publish: _call_engine(
-                doc_ingest.ingest_url, _on_preview=publish, **payload), preview_owner=self.tutor_owner())
+            if notion_import.is_notion_url(url):
+                login = self.who()
+                local_admin = not login and ALLOW_LOCALHOST and self.client_address[0] in ("127.0.0.1", "::1")
+                payload.pop("analyze_video", None)
+                jid = start_job("ingest_notion", lambda publish: _call_engine(
+                    notion_import.ingest_notion_url, login=login, local_admin=local_admin,
+                    _on_preview=publish, **payload), preview_owner=self.tutor_owner())
+            else:
+                jid = start_job("ingest_url", lambda publish: _call_engine(
+                    doc_ingest.ingest_url, _on_preview=publish, **payload), preview_owner=self.tutor_owner())
             return self.send_json(202, {"ok": True, "job_id": jid})
 
         if path == "/api/ingest/upload":

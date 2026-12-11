@@ -52,7 +52,12 @@ Both note and library conversations use that profile’s personality and memory.
 In **설정 → AI 튜터**, switch your account between Hermes and the regular model API. The next question uses your selection, including in existing conversations. The floating button keeps its **AI 튜터** label. The panel shows the gateway’s primary profile name in Hermes mode. Set `NOTES_DESK_HERMES_DISPLAY_NAME` for a custom display name or a gateway that advertises a generic name.
 
 
-To transcribe a recording, open **+ 추가** and select **녹음**. Upload a file of up to 256 MiB and four hours. The server needs FFmpeg, ffprobe and a Groq API key under **설정 → 연결 → 고급 설정**. The transcript appears under **전사**. Connect a text model for the detailed note and summary. Plaud is optional.
+To transcribe a recording, open **+ 추가** and select **음성 파일**. Upload a file of up to 256 MiB and four hours. The server needs FFmpeg, ffprobe and a Groq API key under **설정 → 연결 → 고급 설정**. The transcript appears under **전사**. Connect a text model for the detailed note and summary. Plaud is optional.
+
+Under **+ 추가 → 직접 녹음**, allow microphone access to record in the browser. Turn on live captions with Groq and choose a translation language to show the text model’s translation alongside the original. Save the recording to transcribe the full audio. Capture timestamped memos during recording, or select a passage in the reader and choose **밑줄·주석** to add a private annotation.
+
+To import a Notion page, an administrator saves an internal connection token under **설정 → 외부 연동 → Notion** and shares the page with that connection in Notion. Paste its URL under **+ 추가 → 링크**. Pages appear under **자료** and AI meeting notes under **전사**, with available summary and transcript sections. For first-time PLAUD setup, select the official MCP login token file under **설정 → 외부 연동 → PLAUD 처음 연결**.
+
 
 Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube captions, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
 

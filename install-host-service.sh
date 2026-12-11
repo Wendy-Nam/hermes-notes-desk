@@ -81,6 +81,7 @@ VAULT_ROOT="${NOTES_DESK_VAULT_ROOT:-}"
 
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
+  live_captions.py note_annotations.py notion_import.py assets/recording.js assets/recording.css assets/recording-pcm.js assets/annotations.js assets/annotations.css assets/notion-import.js
   mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
   assets/meeting-apps.png assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
   persona.example.yaml requirements.txt install-transcription-worker.sh scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py scripts/korean_pdf_ocr.py scripts/gemini_pdf_ocr.py scripts/install_pdf_ocr.py server.py

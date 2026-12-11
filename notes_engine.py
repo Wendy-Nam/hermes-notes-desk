@@ -3724,7 +3724,7 @@ def generation_view_key(template_key: str, difficulty: str) -> str:
 
 
 def _external_recording_id(provider, external_id):
-    if provider not in ("tiro", "callabo", "readray") or not isinstance(external_id, str) or not external_id.strip():
+    if provider not in ("tiro", "callabo", "readray", "notion") or not isinstance(external_id, str) or not external_id.strip():
         raise ValueError("회의 출처와 ID가 필요합니다.")
     return provider + "_" + hashlib.sha256(external_id.encode()).hexdigest()[:32]
 
@@ -3737,11 +3737,11 @@ def synced_recording_seen(provider, external_id):
 
 
 def persist_synced_recording(provider, *, external_id, title, recorded_at, transcript="", summary="",
-                             segments=None, source_url="", version=""):
+                             segments=None, source_url="", version="", duration="", details=""):
     """Import a meeting once, with its external summary and original transcript in separate tabs."""
     item_id = _external_recording_id(provider, external_id)
     script = transcript.strip() or (format_segments_transcript(segments or []) if segments else "")
-    if not (script or summary.strip()):
+    if not (script or summary.strip() or details.strip()):
         return {"item_id": item_id, "status": "ignored"}
     with closing(get_db()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -3757,6 +3757,8 @@ def persist_synced_recording(provider, *, external_id, title, recorded_at, trans
                 "source_type": provider, "source_ref": source_url, "recorded_at": recorded_at or "",
                 "source_version": version, "external_id": external_id, "chars": len(script),
                 "updated_at": datetime.now(KST).isoformat(timespec="seconds")}
+        if duration:
+            meta["duration"] = duration
         if interview:
             meta["recommended_template"] = "interview"
         writes = {folder / "meta.json": json.dumps(meta, ensure_ascii=False)}
@@ -3765,6 +3767,8 @@ def persist_synced_recording(provider, *, external_id, title, recorded_at, trans
             writes[folder / "refined.md"] = script
         if summary.strip():
             writes[folder / "views/brief.md"] = summary.strip()
+        if details.strip():
+            writes[folder / "views/detailed.md"] = details.strip()
         if segments:
             writes[folder / "segments.json"] = json.dumps(segments, ensure_ascii=False)
         written = []
