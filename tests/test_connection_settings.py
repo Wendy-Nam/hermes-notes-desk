@@ -194,6 +194,141 @@ class ConnectionSettingsTest(unittest.TestCase):
             self.assertEqual(self.request(listener, owner, payload, probe=True)[0], 400)
             self.assertEqual(len(calls), 1)
 
+    def test_image_provider_defaults_to_omniroute_through_model_api(self):
+        config = settings._resolve(self.baseline, {})
+        self.assertEqual(config["NOTES_DESK_IMAGE_PROVIDER"], "omniroute")
+        resolved = settings.resolved_image_connection(config)
+        self.assertEqual(resolved, {
+            "provider": "omniroute",
+            "base_url": "https://first.example.org/v1",
+            "api_key": "old-llm-fixture-key",
+            "model": "gpt-image-2",
+        })
+        bogus = settings.resolved_image_connection({**config, "NOTES_DESK_IMAGE_PROVIDER": "bogus"})
+        self.assertEqual(bogus["provider"], "omniroute")
+        self.assertEqual(bogus["base_url"], resolved["base_url"])
+        public = settings._public_settings(config)
+        self.assertEqual(public["values"]["NOTES_DESK_IMAGE_PROVIDER"], "omniroute")
+        self.assertEqual(public["values"]["NOTES_DESK_IMAGE_BASE_URL"], "")
+        self.assertFalse(public["configured"]["NOTES_DESK_IMAGE_API_KEY"])
+        self.assertNotIn("old-llm-fixture-key", json.dumps(public))
+
+    def test_image_custom_provider_masks_secret_and_binds_key_to_base(self):
+        owner = "owner@example.org"
+        key = "image-fixture-key"
+        listener = self.listen(server.NotesHandler)
+        status, public = self.request(listener, owner, {"values": {
+            "NOTES_DESK_IMAGE_PROVIDER": "custom",
+            "NOTES_DESK_IMAGE_BASE_URL": "https://images.example.org/v1",
+            "NOTES_DESK_IMAGE_API_KEY": key,
+            "NOTES_DESK_IMAGE_MODEL": "custom-image-model",
+        }})
+        self.assertEqual(status, 200)
+        self.assertEqual(public["values"]["NOTES_DESK_IMAGE_PROVIDER"], "custom")
+        self.assertEqual(public["values"]["NOTES_DESK_IMAGE_BASE_URL"], "https://images.example.org/v1")
+        self.assertEqual(public["values"]["NOTES_DESK_IMAGE_MODEL"], "custom-image-model")
+        self.assertTrue(public["configured"]["NOTES_DESK_IMAGE_API_KEY"])
+        self.assertNotIn(key, json.dumps(public))
+        resolved = settings.resolved_image_connection(engine.runtime_config())
+        self.assertEqual(resolved, {
+            "provider": "custom",
+            "base_url": "https://images.example.org/v1",
+            "api_key": key,
+            "model": "custom-image-model",
+        })
+        status, reply = self.request(listener, owner, {"values": {
+            "NOTES_DESK_IMAGE_BASE_URL": "https://other-images.example.org/v1",
+        }})
+        self.assertEqual(status, 409)
+        self.assertNotIn(key, json.dumps(reply))
+        status, public = self.request(listener, owner, {"clear": ["NOTES_DESK_IMAGE_API_KEY"]})
+        self.assertEqual(status, 200)
+        self.assertFalse(public["configured"]["NOTES_DESK_IMAGE_API_KEY"])
+        self.assertEqual(settings.resolved_image_connection(engine.runtime_config())["api_key"], "")
+        self.assertEqual(self.request(listener, owner, {"values": {
+            "NOTES_DESK_IMAGE_BASE_URL": "https://other-images.example.org/v1",
+        }})[0], 200)
+
+    def test_image_probe_omniroute_reports_configured_base_without_http(self):
+        endpoint, calls = self.model_fixture(lambda path: (200, {"data": [{"id": "unused"}]}, {}))
+        listener = self.listen(server.NotesHandler)
+        owner = "owner@example.org"
+        payload = {"provider": "image", "values": {
+            "NOTES_DESK_IMAGE_PROVIDER": "omniroute", "NOTES_DESK_IMAGE_MODEL": "gpt-image-2",
+        }}
+        status, reply = self.request(listener, owner, payload, probe=True)
+        self.assertEqual(status, 200)
+        self.assertEqual((reply["provider"], reply["image_provider"]), ("image", "omniroute"))
+        self.assertEqual(calls, [])
+        self.assertEqual(endpoint.startswith("http://127.0.0.1:"), True)
+        payload["values"]["LLM_BASE_URL"] = "https://example.org/v1"
+        self.assertEqual(self.request(listener, owner, payload, probe=True)[0], 400)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.request(listener, owner,
+                                       {"provider": "image", "model_field": "NOTES_DESK_IMAGE_MODEL"},
+                                       probe=True)[0], 400)
+        self.assertEqual(calls, [])
+
+    def test_image_probe_custom_uses_draft_then_stored_key_without_leaking(self):
+        owner = "owner@example.org"
+        draft_key = "draft-image-fixture-key"
+        addr, calls = self.model_fixture(lambda path: (200, {"data": [{"id": "custom-image-model"}]}, {}))
+        listener = self.listen(server.NotesHandler)
+        draft = {"provider": "image", "values": {
+            "NOTES_DESK_IMAGE_PROVIDER": "custom",
+            "NOTES_DESK_IMAGE_BASE_URL": addr,
+            "NOTES_DESK_IMAGE_API_KEY": draft_key,
+            "NOTES_DESK_IMAGE_MODEL": "custom-image-model",
+        }}
+        self.assertEqual(self.request(listener, "member@example.org", draft, probe=True)[0], 403)
+        self.assertEqual(calls, [])
+        status, reply = self.request(listener, owner, draft, probe=True)
+        self.assertEqual(status, 200)
+        self.assertEqual((reply["provider"], reply["image_provider"]), ("image", "custom"))
+        self.assertNotIn(draft_key, json.dumps(reply))
+        self.assertFalse((self.state / settings.SETTINGS_FILE).exists())
+        self.assertEqual([(path, headers.get("Authorization")) for path, headers in calls],
+                         [("/v1/models", f"Bearer {draft_key}")])
+        status, public = self.request(listener, owner, {"values": draft["values"]})
+        self.assertEqual(status, 200)
+        self.assertTrue(public["configured"]["NOTES_DESK_IMAGE_API_KEY"])
+        self.assertNotIn(draft_key, json.dumps(public))
+        status, reply = self.request(listener, owner, {"provider": "image"}, probe=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(calls[-1][1].get("Authorization"), f"Bearer {draft_key}")
+        other_addr, other_calls = self.model_fixture(lambda path: (200, {"data": []}, {}))
+        status, reply = self.request(listener, owner, {"provider": "image", "values": {
+            "NOTES_DESK_IMAGE_PROVIDER": "custom", "NOTES_DESK_IMAGE_BASE_URL": other_addr,
+        }}, probe=True)
+        self.assertEqual(status, 409)
+        self.assertNotIn(draft_key, json.dumps(reply))
+        self.assertEqual(other_calls, [])
+
+    def test_image_probe_custom_failure_hides_key_and_rejects_bad_models(self):
+        owner = "owner@example.org"
+        key = "invalid-image-fixture-key"
+        cases = (
+            ((401, {"error": key}, {}), 502, "이미지 API에 연결하지 못했습니다"),
+            ((200, {"unsupported": True}, {}), 502, "모델 목록을 받지 못했습니다"),
+        )
+        for fixture_reply, expected, fragment in cases:
+            with self.subTest(fragment=fragment):
+                addr, calls = self.model_fixture(lambda path, reply=fixture_reply: reply)
+                listener = self.listen(server.NotesHandler)
+                payload = {"provider": "image", "values": {
+                    "NOTES_DESK_IMAGE_PROVIDER": "custom",
+                    "NOTES_DESK_IMAGE_BASE_URL": addr,
+                    "NOTES_DESK_IMAGE_API_KEY": key,
+                }}
+                status, reply = self.request(listener, owner, payload, probe=True)
+                self.assertEqual(status, expected)
+                self.assertIn(fragment, reply["error"])
+                self.assertNotIn(key, json.dumps(reply))
+                self.assertEqual(len(calls), 1)
+                extra = {"provider": "image", "values": {**payload["values"], "GEMINI_API_KEY": key}}
+                self.assertEqual(self.request(listener, owner, extra, probe=True)[0], 400)
+                self.assertEqual(len(calls), 1)
+
     def test_model_discovery_follows_only_opaque_pagination_and_masks_credentials(self):
         key = "actual-candidate-fixture-key"
 

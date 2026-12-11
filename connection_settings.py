@@ -34,6 +34,8 @@ DEFAULTS = {
     "NOTES_DESK_DEEP_MODEL": "role-reason",
     "NOTES_DESK_VISION_MODEL": "role-chat",
     "NOTES_DESK_IMAGE_MODEL": "gpt-image-2",
+    "NOTES_DESK_IMAGE_PROVIDER": "omniroute",
+    "NOTES_DESK_IMAGE_BASE_URL": "",
     "NOTES_DESK_PDF_GEMINI_OCR": "0",
     "NOTES_DESK_EMBED_PROVIDER": "auto",
     "NOTES_DESK_EMBED_MODEL": "gemini-embedding-001",
@@ -54,9 +56,10 @@ DEFAULTS = {
     **dict.fromkeys(COMPOSIO_ACCOUNTS, ""),
 }
 SECRETS = ("LLM_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "NOTES_DESK_HERMES_API_KEY", "COMPOSIO_API_KEY", "JEV_API_KEY",
-           "APIFY_API_TOKEN", "FIRECRAWL_API_KEY", "NOTES_DESK_NOTION_API_KEY")
+           "APIFY_API_TOKEN", "FIRECRAWL_API_KEY", "NOTES_DESK_NOTION_API_KEY", "NOTES_DESK_IMAGE_API_KEY")
 _LEGACY_KEYS = ("OMNIROUTE_API_KEY", "OPENAI_API_KEY", "API_SERVER_KEY", "APIFY_TOKEN")
-ENDPOINTS = {"LLM_BASE_URL": "LLM_API_KEY", "NOTES_DESK_HERMES_BASE_URL": "NOTES_DESK_HERMES_API_KEY"}
+ENDPOINTS = {"LLM_BASE_URL": "LLM_API_KEY", "NOTES_DESK_HERMES_BASE_URL": "NOTES_DESK_HERMES_API_KEY",
+             "NOTES_DESK_IMAGE_BASE_URL": "NOTES_DESK_IMAGE_API_KEY"}
 _CLEARABLE = {*SECRETS, *COMPOSIO_ACCOUNTS, "OPENAI_EMBEDDING_MODEL", "NOTES_DESK_HERMES_DISPLAY_NAME", "PLAUD_LANG"}
 _EDITABLE = set(DEFAULTS) | set(SECRETS)
 _CHOICES = {
@@ -65,6 +68,7 @@ _CHOICES = {
     "NOTES_DESK_JEV_PRIVATE": ("inherit", "0", "1"),
     "NOTES_DESK_PDF_GEMINI_OCR": ("0", "1"),
     "NOTES_DESK_EMBED_PROVIDER": ("auto", "gemini", "openai"),
+    "NOTES_DESK_IMAGE_PROVIDER": ("omniroute", "custom"),
     "NOTES_DESK_GOOGLE_MEET_PROVIDER": ("auto", "google", "composio"),
     "NOTES_DESK_GOOGLE_MEET_SOURCE": ("auto", "meet", "drive"),
 }
@@ -81,6 +85,11 @@ _MODELS_MAX_PAGES = 5
 _MODELS_MAX_RESULTS = 16_384
 _MODELS_MAX_RESULT_BYTES = 2 * 1024 * 1024
 _GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta"
+_IMAGE_PROBE_TIMEOUT = 12
+_IMAGE_PROBE_FIELDS = frozenset({
+    "NOTES_DESK_IMAGE_PROVIDER", "NOTES_DESK_IMAGE_BASE_URL",
+    "NOTES_DESK_IMAGE_API_KEY", "NOTES_DESK_IMAGE_MODEL",
+})
 
 
 class ConnectionConflict(ValueError):
@@ -156,6 +165,29 @@ def _resolve(baseline: Mapping[str, str], overrides: Mapping[str, str]) -> dict[
     if config.get("NOTES_DESK_JEV_PRIVATE") == "inherit":
         config["NOTES_DESK_JEV_PRIVATE"] = ""
     return config
+
+
+def resolved_image_connection(config: Mapping[str, str]) -> dict[str, str]:
+    """Resolve the single image-provider config used by generation and probes.
+
+    ``omniroute`` (the default) keeps the historical behaviour of going
+    through the general model API (LLM_BASE_URL / LLM_API_KEY). ``custom``
+    uses the dedicated image base URL and key, falling back to the model
+    API address when no dedicated address was saved.
+    """
+    provider = str(config.get("NOTES_DESK_IMAGE_PROVIDER") or "omniroute").strip().casefold()
+    if provider not in ("omniroute", "custom"):
+        provider = "omniroute"
+    model = str(config.get("NOTES_DESK_IMAGE_MODEL") or DEFAULTS["NOTES_DESK_IMAGE_MODEL"]).strip()
+    if provider == "custom":
+        base_url = str(config.get("NOTES_DESK_IMAGE_BASE_URL") or "").strip()
+        if not base_url:
+            base_url = str(config.get("LLM_BASE_URL") or DEFAULTS["LLM_BASE_URL"]).strip()
+        api_key = str(config.get("NOTES_DESK_IMAGE_API_KEY") or "")
+    else:
+        base_url = str(config.get("LLM_BASE_URL") or DEFAULTS["LLM_BASE_URL"]).strip()
+        api_key = str(config.get("LLM_API_KEY") or "")
+    return {"provider": provider, "base_url": base_url.rstrip("/"), "api_key": api_key, "model": model}
 
 
 def effective_settings(state_dir: Path, baseline: Mapping[str, str]) -> dict[str, str]:
@@ -407,6 +439,42 @@ def _probe_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict,
         raise ValueError("연결 테스트 요청 형식을 확인해 주세요.")
     provider = payload.get("provider")
     model_field = payload.get("model_field")
+    if provider == "image":
+        updates = _validated_patch({k: payload[k] for k in ("values", "clear") if k in payload})
+        if updates.keys() - _IMAGE_PROBE_FIELDS or model_field is not None:
+            raise ValueError("이미지 연결 설정만 입력해 주세요.")
+        overrides = _apply_patch(baseline, _read_overrides(state_dir), dict(updates))
+        config = _resolve(baseline, overrides)
+        resolved = resolved_image_connection(config)
+        if resolved["provider"] == "omniroute":
+            try:
+                _base_address(resolved["base_url"])
+            except ValueError:
+                raise ValueError("이미지 연결을 확인할 모델 API 주소를 입력해 주세요.") from None
+            return {"provider": "image", "image_provider": "omniroute"}
+        base_url, api_key = resolved["base_url"], resolved["api_key"]
+        if not base_url:
+            raise ValueError("사용자 지정 이미지 API 주소를 입력해 주세요.")
+        if api_key and not re.fullmatch(r"[!-~]+", api_key):
+            raise ValueError("유효한 이미지 API 키를 입력해 주세요.")
+        try:
+            raw, _ = _provider_request(base_url, api_key, "/models",
+                                       deadline=time.monotonic() + _IMAGE_PROBE_TIMEOUT,
+                                       max_bytes=_PROBE_MAX_BYTES)
+            response = json.loads(raw)
+            listed = response if isinstance(response, list) else (
+                response.get("data") if isinstance(response, dict) else None)
+            if listed is None and isinstance(response, dict):
+                listed = response.get("models")
+            if not isinstance(listed, list):
+                raise ValueError
+        except ProbeFailure as error:
+            message = ("이미지 API 연결 확인 시간이 초과됐습니다." if error.status == 504
+                       else "이미지 API에 연결하지 못했습니다. 주소와 이미지 API 키를 확인해 주세요.")
+            raise ProbeFailure(error.status, message) from None
+        except (ValueError, UnicodeError):
+            raise ProbeFailure(502, "이미지 API에서 사용 가능한 모델 목록을 받지 못했습니다.") from None
+        return {"provider": "image", "image_provider": "custom"}
     if provider == "gemini":
         updates = _validated_patch({k: payload[k] for k in ("values", "clear") if k in payload})
         if updates.keys() - {"GEMINI_API_KEY"} or model_field is not None:

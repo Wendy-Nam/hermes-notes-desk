@@ -63,7 +63,7 @@ class SelectionMenuAnnotationSplitTests(unittest.TestCase):
         annotations = (root / "assets" / "annotations.js").read_text(encoding="utf-8")
 
         self.assertIn('data-selection-action="highlight">하이라이트</button>', index)
-        self.assertIn('data-selection-action="comment">주석 추가</button>', index)
+        self.assertIn('data-selection-action="comment">메모 추가</button>', index)
         self.assertNotIn('data-selection-action="annotate"', index)
         self.assertNotIn('action === "annotate"', index)
         question = index.index('data-selection-action="question"')

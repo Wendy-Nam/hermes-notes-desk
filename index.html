@@ -1012,8 +1012,16 @@
   .mcp-tools li + li { margin-top: 7px; }
   .mcp-tools li p { margin: 3px 0 0; color: var(--muted); white-space: pre-wrap; }
   .mcp-toggle[aria-checked="true"] { background: var(--accent-tint); color: var(--ink-strong); }
-  .meeting-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
-  .meeting-app > details.meeting-app-editor:first-of-type { margin-top: auto; }
+  .meeting-apps { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: stretch; }
+  .integration-detail { margin: 10px 0 0; padding: 12px 0 2px; border-top: 1px solid var(--rule); display: grid; gap: 13px; }
+  .integration-detail[hidden] { display: none; }
+  .integration-detail form { display: grid; gap: 13px; margin: 0; min-width: 0; }
+  .integration-detail .field { margin: 0; min-width: 0; }
+  .integration-detail input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+  .integration-detail .connection-actions { margin: 0; }
+  .integration-toggle { flex: 0 0 auto; }
+  .integration-toggle[aria-expanded="true"] { background: var(--accent-tint); color: var(--ink-strong); }
+  [data-image-base-field][hidden] { display: none; }
   .meeting-app {
     display: flex; flex-direction: column;
     min-width: 0; padding: 15px 16px; border: 1px solid var(--rule); border-radius: 12px;
@@ -1053,29 +1061,9 @@
   .meeting-app-sub { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.4; min-height: 1.4em; overflow-wrap: anywhere; }
   .meeting-app .connection-actions { margin: 4px 0 12px; }
   .meeting-app .connection-test-status:empty { display: none; }
-  /* Reset the note-body details box; here an editor is a plain divider row. */
-  .meeting-app-editor { margin: 0; padding: 10px 0 2px; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; }
-  .meeting-app-editor[open] > summary { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
-  .meeting-app-editor + .meeting-app-editor { margin-top: 2px; }
   /* Not connected yet: the only useful action is opening 연결 설정. */
-  /* Disconnected cards show only how to connect: no sync controls. */
   .meeting-app[data-connection-state="disconnected"] :is([data-meeting-toggle], [data-meeting-sync]) { display: none; }
-  .meeting-app[data-connection-state="disconnected"] > .connection-actions:not(:has([data-meeting-authorize])) { display: none; }
-  .meeting-app-editor > summary {
-    display: flex; align-items: center; justify-content: space-between; padding: 4px 0 0;
-    color: var(--muted); font-size: var(--text-sm); font-weight: 650; cursor: pointer; list-style: none;
-  }
-  .meeting-app-editor > summary::-webkit-details-marker { display: none; }
-  .meeting-app-editor > summary::after {
-    content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
-    transform: rotate(45deg); transition: transform 140ms var(--ease);
-  }
-  .meeting-app-editor[open] > summary { color: var(--ink-strong); }
-  .meeting-app-editor[open] > summary::after { transform: rotate(-135deg); }
-  .meeting-app:has(.meeting-app-editor[open]) { grid-column: 1 / -1; }
-  .meeting-app-editor form { padding: 12px 0 0; display: grid; gap: 13px; }
-  .meeting-app-editor .field { margin: 0; min-width: 0; }
-  .meeting-app-editor input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+  .meeting-app[data-connection-state="disconnected"] .integration-quick-actions:not(:has([data-meeting-authorize])) { display: none; }
   .meeting-schedule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .meeting-schedule-grid .field { margin: 0; min-width: 0; }
   .meeting-schedule-grid input { width: 100%; min-width: 0; }
@@ -1139,6 +1127,11 @@
     accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
   }
   .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
+  .glossary-example-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 6px 2px 8px; border-top: 1px solid var(--rule);
+  }
+  .glossary-example-hint { color: var(--muted); font-size: var(--text-xs); }
   .glossary-row-check {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 36px; min-height: 44px; padding-left: 4px; cursor: pointer;
@@ -1321,8 +1314,9 @@
   .ingest-modal[open] { display: flex; flex-direction: column; overflow: hidden; }
   .ingest-form { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 0; }
   .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
-  .ingest-source { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
-  #ingestForm .ingest-source { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .ingest-source { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
+  #ingestForm .ingest-source { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ingest-link-row { display: flex; }
   .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
@@ -2007,11 +2001,11 @@
 <div id="selPopover" role="menu" aria-label="노트 본문 작업">
   <button type="button" role="menuitem" data-selection-action="question">질문하기</button>
   <button type="button" role="menuitem" data-selection-action="highlight">하이라이트</button>
-  <button type="button" role="menuitem" data-selection-action="comment">주석 추가</button>
+  <button type="button" role="menuitem" data-selection-action="comment">메모 추가</button>
   <button type="button" role="menuitem" data-selection-action="edit">노트 편집</button>
-  <button type="button" role="menuitem" data-selection-action="diagram">시각화 (도식)</button>
-  <button type="button" role="menuitem" data-selection-action="image">시각화 (그림)</button>
-  <button type="button" role="menuitem" data-selection-action="mermaid">시각화 (Mermaid)</button>
+  <button type="button" role="menuitem" data-selection-action="diagram">도식 추가</button>
+  <button type="button" role="menuitem" data-selection-action="image">포스터 생성</button>
+  <button type="button" role="menuitem" data-selection-action="mermaid">흐름도 추가</button>
 </div>
 
 <!-- Ingest Modal -->
@@ -2019,10 +2013,9 @@
   <header><h2 id="nbDiscoverTitle">자료 추가</h2>
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
   <div class="ingest-source nb-tabs" aria-label="추가할 유형" role="group">
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('audio')">녹음</button>
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">문서</button>
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('url')">링크</button>
-    <button type="button" aria-pressed="true">웹 리서치</button>
+    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('record')">녹음</button>
+    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">파일</button>
+    <button type="button" aria-pressed="true">리서치</button>
   </div>
   <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="무엇을 조사할까요?" aria-label="조사할 주제" />
     <select id="nbScope" aria-label="찾을 곳"><option value="">웹</option><option value="site:youtube.com">YouTube</option><option value="filetype:pdf">PDF</option></select>
@@ -2042,11 +2035,9 @@
   </div>
   <form class="ingest-form" id="ingestForm">
     <div class="ingest-source" aria-label="추가할 유형" role="group">
-      <button type="button" data-source="record" aria-pressed="false">직접 녹음</button>
-      <button type="button" data-source="audio" aria-pressed="false">음성 파일</button>
-      <button type="button" data-source="file" aria-pressed="true">문서</button>
-      <button type="button" data-source="url" aria-pressed="false">링크</button>
-      <button type="button" onclick="closeIngestModal(); openDiscover()">웹 리서치</button>
+      <button type="button" data-source="record" aria-pressed="false">녹음</button>
+      <button type="button" data-source="file" aria-pressed="true">파일</button>
+      <button type="button" onclick="closeIngestModal(); openDiscover()">리서치</button>
     </div>
     <div id="liveRecorder" hidden></div>
     <div id="ingestAudioField" hidden>
@@ -2064,6 +2055,9 @@
         <small>PDF, PPT, Word, 텍스트, 영상 · 최대 256MB</small>
       </button>
       <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp"/>
+    </div>
+    <div class="ingest-link-row" id="ingestLinkRow" hidden>
+      <button class="btn btn-sm" type="button" id="ingestLinkToggle" aria-expanded="false" aria-controls="ingestUrlField">링크 추가</button>
     </div>
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
@@ -7002,26 +6996,38 @@ const meetingProviders = {
 };
 const meetingScheduleDefault = {timezone: "Asia/Seoul", start: "09:00", end: "18:00", interval_minutes: 30};
 
+function setIntegrationDetailOpen(row, open) {
+  const detail = row.querySelector("[data-integration-detail]");
+  const toggle = row.querySelector("[data-integration-toggle]");
+  if (detail) detail.hidden = !open;
+  if (toggle) toggle.setAttribute("aria-expanded", String(open));
+}
+
+function toggleIntegrationDetail(row) {
+  const detail = row.querySelector("[data-integration-detail]");
+  if (detail) setIntegrationDetailOpen(row, detail.hidden);
+}
+
 function meetingAppMarkup(provider, {name, workspace}) {
   const readray = provider === "readray";
-  return `<article class="meeting-app" data-meeting-provider="${provider}" aria-labelledby="meeting-${provider}">
+  return `<article class="meeting-app integration-row" data-meeting-provider="${provider}" aria-labelledby="meeting-${provider}">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="${provider}" aria-hidden="true"></span><h4 id="meeting-${provider}">${name}</h4></div>
       <div class="meeting-app-badges">
         <span class="meeting-app-badge" data-meeting-badge>연결 안 됨</span>
         <span class="meeting-app-badge is-auto" data-meeting-auto hidden>자동 수집</span>
+        <button type="button" class="btn btn-sm integration-toggle" data-integration-toggle aria-expanded="false" aria-controls="meeting-detail-${provider}">연결 설정</button>
       </div>
     </div>
     <p class="meeting-app-status" data-meeting-last></p>
     <p class="meeting-app-sub" data-meeting-sub></p>
-    <div class="connection-actions">
+    <div class="integration-detail" data-integration-detail id="meeting-detail-${provider}" hidden>
+    <div class="connection-actions integration-quick-actions">
       <button type="button" role="switch" class="btn btn-sm mcp-toggle" data-meeting-toggle aria-label="${name} 자동 동기화" aria-checked="false">자동 동기화 끔</button>
       <button type="button" class="btn btn-sm" data-meeting-sync>지금 동기화</button>
       ${readray ? '<button type="button" class="btn btn-sm" data-meeting-authorize>Readray 계정 연결</button>' : ""}
     </div>
     <p class="connection-test-status" role="status" aria-live="polite" data-meeting-status></p>
-    <details class="meeting-app-editor">
-      <summary>연결 설정</summary>
       <form>
         ${readray ? '<p class="settings-note" data-meeting-auth-state></p>' : `
           <div class="field"><label for="meeting-token-${provider}">${name} API 토큰</label>
@@ -7057,7 +7063,7 @@ function meetingAppMarkup(provider, {name, workspace}) {
           <button type="button" class="btn btn-sm" data-meeting-remove hidden>연결 해제</button>
         </div>
       </form>
-    </details>
+    </div>
   </article>`;
 }
 
@@ -7078,18 +7084,18 @@ function renderGoogleMeetCardMarkup(connData) {
   const composioGroup = connectionGroups.find(g => g.key === "composio");
   const provider = connData.values?.NOTES_DESK_GOOGLE_MEET_PROVIDER || "auto";
   const routeNames = {auto: "자동 · Google Workspace 우선", google: "Google Workspace 직접 연결", composio: "Composio"};
-  return `<article class="meeting-app" data-google-meet-card aria-labelledby="meeting-google-meet">
+  return `<article class="meeting-app integration-row" data-google-meet-card aria-labelledby="meeting-google-meet">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="google-meet" aria-hidden="true"></span><h4 id="meeting-google-meet">Google Meet</h4></div>
       <div class="meeting-app-badges">
         <span class="meeting-app-badge" data-google-meet-badge>확인 중</span>
         <span class="meeting-app-badge is-auto" data-google-meet-auto hidden>자동 수집</span>
+        <button type="button" class="btn btn-sm integration-toggle" data-integration-toggle aria-expanded="false" aria-controls="meeting-detail-google-meet">연결 설정</button>
       </div>
     </div>
     <p class="meeting-app-status" data-google-meet-state>${routeNames[provider] || routeNames.auto}</p>
     <p class="meeting-app-sub" data-google-meet-sub></p>
-    <details class="meeting-app-editor">
-      <summary>동기화 설정</summary>
+    <div class="integration-detail" data-integration-detail id="meeting-detail-google-meet" hidden>
       <form id="googleMeetSettingsForm" autocomplete="off">
         <div class="settings-editor-grid">${meetFields.map(field => connectionFieldMarkup(field, connData)).join("")}</div>
         ${composioGroup ? `<section class="meeting-composio-fields" ${provider === "composio" ? "" : "hidden"} aria-labelledby="googleMeetComposioHeading">
@@ -7104,31 +7110,33 @@ function renderGoogleMeetCardMarkup(connData) {
           <button type="submit" class="btn btn-primary btn-sm">저장</button>
         </div>
       </form>
-    </details>
+    </div>
   </article>`;
 }
 
 function plaudSettingsMarkup() {
-  return `<article class="meeting-app" id="plaudCard" aria-labelledby="plaudName">
+  return `<article class="meeting-app integration-row" id="plaudCard" aria-labelledby="plaudName">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="plaud" aria-hidden="true"></span><h4 id="plaudName">PLAUD</h4></div>
       <div class="meeting-app-badges">
         <span class="meeting-app-badge" data-plaud-badge>확인 중</span>
         <span class="meeting-app-badge is-auto" data-plaud-auto hidden>자동 수집</span>
+        <button type="button" class="btn btn-sm integration-toggle" data-integration-toggle aria-expanded="false" aria-controls="plaud-detail">연결 설정</button>
       </div>
     </div>
     <p class="meeting-app-status" data-plaud-state></p>
     <p class="meeting-app-sub" data-plaud-sub></p>
+    <div class="integration-detail" data-integration-detail data-plaud-detail id="plaud-detail" hidden>
     <div class="connection-actions"><button type="button" class="btn btn-sm" data-plaud-sync disabled>지금 동기화</button></div>
-    <details class="meeting-app-editor"><summary>수집 설정</summary>
       <form>
+        <h5 data-plaud-collect-title>수집 설정</h5>
         <label><input type="checkbox" name="enabled" disabled> Notes Desk에서 자동 수집</label>
         <div class="field"><label for="plaudInterval">수집 간격 (분)</label>
           <input type="number" id="plaudInterval" name="interval_minutes" min="1" max="1440" required disabled></div>
         <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm" disabled>저장</button></div>
       </form>
-    </details>
-    <details class="meeting-app-editor" data-plaud-token-editor><summary>PLAUD 연결하기</summary>
+    <section class="plaud-token-section" data-plaud-token-section aria-labelledby="plaudTokenTitle">
+      <h5 id="plaudTokenTitle" data-plaud-token-title>PLAUD 처음 연결</h5>
       <p class="meeting-app-sub" data-plaud-auth></p>
       <form data-plaud-token-form autocomplete="off">
         <p class="form-note">처음이라면 컴퓨터에서 <a href="https://support.plaud.ai/hc/en-us/articles/57751078986265-Plaud-MCP" target="_blank" rel="noopener noreferrer">공식 MCP 안내</a>의 터미널 설치 단계를 따라 브라우저에서 로그인하세요.</p>
@@ -7140,8 +7148,9 @@ function plaudSettingsMarkup() {
             placeholder='{"access_token": "…", "refresh_token": "…", "expires_at": 0}'></textarea></div>
         <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm">토큰 저장</button></div>
       </form>
-    </details>
+    </section>
     <p class="connection-test-status" data-plaud-feedback role="status" aria-live="polite"></p>
+    </div>
   </article>`;
 }
 
@@ -7156,7 +7165,7 @@ async function bindPlaudSettings(panel, sortCards) {
   const autoBadge = row.querySelector("[data-plaud-auto]");
   const feedback = row.querySelector("[data-plaud-feedback]");
   const authLine = row.querySelector("[data-plaud-auth]");
-  const tokenEditor = row.querySelector("[data-plaud-token-editor]");
+  const tokenTitle = row.querySelector("[data-plaud-token-title]");
   const tokenForm = row.querySelector("[data-plaud-token-form]");
   const url = "/api/settings/plaud";
   let state;
@@ -7166,7 +7175,7 @@ async function bindPlaudSettings(panel, sortCards) {
     const enabled = managed && state.enabled;
     const auth = state.auth || {};
     const refreshFailed = state.configured && auth.state === "error";
-    tokenEditor.querySelector("summary").textContent = state.configured ? "로그인 토큰 교체" : "PLAUD 처음 연결";
+    tokenTitle.textContent = state.configured ? "로그인 토큰 교체" : "PLAUD 처음 연결";
     const stamp = ms => Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleString("ko-KR", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
     badge.textContent = refreshFailed ? "인증 오류" : state.configured ? "연결됨" : "연결 안 됨";
     authLine.textContent = refreshFailed
@@ -7199,7 +7208,7 @@ async function bindPlaudSettings(panel, sortCards) {
     sync.disabled = busy || !state.configured || last?.status === "running";
     if (sync.dataset.idleLabel === undefined) sync.textContent = last?.status === "running" ? "동기화 중…" : "지금 동기화";
     sortCards();
-    if (refreshFailed && !hadRefreshFailure) tokenEditor.open = true;
+    if (refreshFailed && !hadRefreshFailure) setIntegrationDetailOpen(row, true);
     hadRefreshFailure = refreshFailed;
   }
   try {
@@ -7246,7 +7255,7 @@ async function bindPlaudSettings(panel, sortCards) {
       state = await settingsJson(url + "/token", {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({token})});
       tokenForm.reset();
-      tokenEditor.open = false;
+      setIntegrationDetailOpen(row, false);
       settingsMessage("PLAUD 로그인 토큰을 저장했습니다.", false, feedback);
     } catch (error) { settingsMessage(error.message, true, feedback); }
     finally {
@@ -7316,6 +7325,10 @@ function renderMeetingSettings(card, data, connData = null) {
     </div>
   </section>`;
   const panel = card.querySelector("[data-meeting-settings]");
+  panel.addEventListener("click", event => {
+    const toggle = event.target.closest("[data-integration-toggle]");
+    if (toggle) toggleIntegrationDetail(toggle.closest(".meeting-app"));
+  });
   const grid = panel.querySelector(".meeting-apps");
   const appCards = [...grid.children];
   const connected = row => ["connected", "enabled"].includes(row.dataset.connectionState);
@@ -7348,7 +7361,7 @@ function renderMeetingSettings(card, data, connData = null) {
     badge.textContent = actual ? "연결됨" : connection?.configured ? "수집 확인 전" : connection ? "연결 안 됨" : "확인 필요";
     if (autoBadge) autoBadge.hidden = !actual;
     status.textContent = actual ? `${actual}로 수집 중` : configured;
-    if (subStatus) subStatus.textContent = actual ? `연결 경로 · ${configured}` : (connection?.configured ? "최근 수집 이력이 아직 없습니다." : "동기화 설정에서 경로를 확인해 주세요.");
+    if (subStatus) subStatus.textContent = actual ? `연결 경로 · ${configured}` : (connection?.configured ? "최근 수집 이력이 아직 없습니다." : "연결 설정에서 경로를 확인해 주세요.");
     sortCards();
   }
 
@@ -7368,7 +7381,7 @@ function renderMeetingSettings(card, data, connData = null) {
     const provider = row.dataset.meetingProvider;
     const path = pathFor(provider);
     const controls = row.querySelector("form");
-    const editor = controls.parentElement;
+    const detailToggle = row.querySelector("[data-integration-toggle]");
     const toggle = row.querySelector("[data-meeting-toggle]");
     const badge = row.querySelector("[data-meeting-badge]");
     const autoBadge = row.querySelector("[data-meeting-auto]");
@@ -7462,7 +7475,7 @@ function renderMeetingSettings(card, data, connData = null) {
         if (current()) {
           paint();
           if (row.contains(trigger) && document.activeElement === document.body) {
-            (trigger.disabled || trigger.closest("[hidden]") ? editor.querySelector("summary") : trigger).focus({preventScroll: true});
+            (trigger.disabled || trigger.closest("[hidden]") ? detailToggle : trigger).focus({preventScroll: true});
           }
         }
       }
@@ -7528,7 +7541,7 @@ function renderMeetingSettings(card, data, connData = null) {
       } else if (token?.value.trim()) payload.token = token.value.trim();
       save(payload, "연결 설정을 저장했습니다.");
     };
-    controls.addEventListener("invalid", () => { editor.open = true; }, true);
+    controls.addEventListener("invalid", () => { setIntegrationDetailOpen(row, true); }, true);
     if (authorize) authorize.onclick = async () => {
       const restoreAuth = setButtonBusy(authorize, "준비 중…");
       pending.add(provider);
@@ -7653,7 +7666,6 @@ const connectionGroups = [
     ["NOTES_DESK_DETAIL_MODEL", "상세 정리 모델"],
     ["NOTES_DESK_DEEP_MODEL", "심층 분석 모델"],
     ["NOTES_DESK_VISION_MODEL", "이미지 이해 모델"],
-    ["NOTES_DESK_IMAGE_MODEL", "포스터 생성 모델"],
   ]},
   {key: "hermes", title: "Hermes", hint: "개인 기억을 사용할 계정은 서버의 NOTES_DESK_HERMES_TUTOR_LOGIN에 지정하세요.", fields: [
     ["NOTES_DESK_HERMES_BASE_URL", "Hermes API 주소", "url", "https://hermes.example.com/v1"],
@@ -7714,7 +7726,7 @@ const modelChoiceLimit = 200;
 const connectionRequestResets = new WeakMap();
 
 function resetConnectionRequests(container) {
-  for (const control of container.querySelectorAll("[data-connection-test], [data-gemini-test], [data-model-list-load], [data-mcp-settings], [data-meeting-settings]")) {
+  for (const control of container.querySelectorAll("[data-connection-test], [data-gemini-test], [data-image-test], [data-model-list-load], [data-mcp-settings], [data-meeting-settings]")) {
     connectionRequestResets.get(control)?.();
   }
 }
@@ -8044,6 +8056,7 @@ const aiConnectionTabs = [
   ["tutor", "튜터"],
   ["model", "일반 모델"],
   ["gemini", "Gemini"],
+  ["image", "이미지 API"],
   ["hermes", "Hermes"],
   ["jev", "JEV"],
   ["youtube", "크롤링"],
@@ -8102,7 +8115,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
       for (const panel of admin.querySelectorAll("[data-ai-panel]")) {
         panel.hidden = panel.dataset.aiPanel !== selected;
       }
-      admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini");
+      admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini" || selected === "image");
     }
   };
   for (const tab of card.querySelectorAll("[data-ai-tab]")) {
@@ -8343,6 +8356,164 @@ function renderGeminiConnection(panel, data) {
   };
 }
 
+function renderImageConnection(panel, data) {
+  const provider = data.values?.NOTES_DESK_IMAGE_PROVIDER === "custom" ? "custom" : "omniroute";
+  panel.innerHTML = `
+    <div class="settings-card-head"><h4>이미지 API</h4></div>
+    <form class="settings-fields-inset" autocomplete="off">
+      <p class="form-note">포스터·이미지 생성에 사용할 API 연결입니다. 일반 모델 API(OmniRoute 등)를 그대로 쓰거나 사용자 지정 주소와 키를 쓸 수 있습니다.</p>
+      <div class="settings-editor-grid">
+        <div class="field">
+          <label for="imageProvider">이미지 제공자</label>
+          <select id="imageProvider" name="NOTES_DESK_IMAGE_PROVIDER">
+            <option value="omniroute" ${provider === "omniroute" ? "selected" : ""}>OmniRoute 기본 (일반 모델 API)</option>
+            <option value="custom" ${provider === "custom" ? "selected" : ""}>사용자 지정</option>
+          </select>
+        </div>
+        <div class="field" data-image-base-field>
+          <label for="connection-NOTES_DESK_IMAGE_BASE_URL">이미지 API 주소</label>
+          <input id="connection-NOTES_DESK_IMAGE_BASE_URL" name="NOTES_DESK_IMAGE_BASE_URL" type="url"
+            value="${escapeHtml(data.values?.NOTES_DESK_IMAGE_BASE_URL || "")}" placeholder="https://api.example.com/v1" spellcheck="false" autocomplete="off" />
+        </div>
+        ${connectionFieldMarkup(["NOTES_DESK_IMAGE_API_KEY", "이미지 API 키", "secret"], data)}
+        <div class="field">
+          <label for="imageModel">포스터 생성 모델</label>
+          <input id="imageModel" name="NOTES_DESK_IMAGE_MODEL" type="text"
+            value="${escapeHtml(data.values?.NOTES_DESK_IMAGE_MODEL || "")}" spellcheck="false" autocomplete="off" required />
+        </div>
+      </div>
+      <p class="form-note" data-image-omniroute-note>일반 모델 API의 주소와 키를 사용합니다.</p>
+      <div class="connection-actions">
+        <button type="button" class="btn btn-sm" data-image-test>연결 테스트</button>
+        <button type="submit" class="btn btn-primary btn-sm">이미지 설정 저장</button>
+      </div>
+      <p class="settings-status" data-image-status role="status" aria-live="polite"></p>
+    </form>`;
+  const form = panel.querySelector("form");
+  const providerInput = form.elements.NOTES_DESK_IMAGE_PROVIDER;
+  const baseField = form.querySelector("[data-image-base-field]");
+  const baseInput = form.elements.NOTES_DESK_IMAGE_BASE_URL;
+  const keyInput = form.elements.NOTES_DESK_IMAGE_API_KEY;
+  const clearKey = form.querySelector("[data-connection-clear='NOTES_DESK_IMAGE_API_KEY']");
+  const modelInput = form.elements.NOTES_DESK_IMAGE_MODEL;
+  const note = form.querySelector("[data-image-omniroute-note]");
+  const test = form.querySelector("[data-image-test]");
+  const submit = form.querySelector('button[type="submit"]');
+  const status = form.querySelector("[data-image-status]");
+  keyInput.maxLength = 8192;
+  let probe;
+  const isCustom = () => providerInput.value === "custom";
+  function syncProvider() {
+    const custom = isCustom();
+    baseField.hidden = !custom;
+    baseInput.disabled = !custom;
+    baseInput.required = custom;
+    keyInput.disabled = !custom || Boolean(clearKey?.checked);
+    if (clearKey) clearKey.disabled = !custom;
+    note.hidden = custom;
+  }
+  const invalidate = () => {
+    probe?.abort();
+    settingsMessage("", false, status);
+    test.disabled = Boolean(probe || form.dataset.saving);
+  };
+  providerInput.onchange = () => {
+    syncProvider();
+    invalidate();
+  };
+  for (const input of [baseInput, keyInput, modelInput]) input.oninput = invalidate;
+  if (clearKey) clearKey.onchange = () => {
+    keyInput.disabled = clearKey.checked || !isCustom();
+    if (clearKey.checked) keyInput.value = "";
+    invalidate();
+  };
+  syncProvider();
+  invalidate();
+  connectionRequestResets.set(test, invalidate);
+
+  function draftValues() {
+    const values = {NOTES_DESK_IMAGE_PROVIDER: providerInput.value};
+    const clear = [];
+    if (isCustom()) {
+      if (clearKey?.checked) clear.push("NOTES_DESK_IMAGE_API_KEY");
+      else if (keyInput.value.trim()) values.NOTES_DESK_IMAGE_API_KEY = keyInput.value.trim();
+      if (baseInput.value.trim()) values.NOTES_DESK_IMAGE_BASE_URL = baseInput.value.trim();
+    }
+    if (modelInput.value.trim()) values.NOTES_DESK_IMAGE_MODEL = modelInput.value.trim();
+    return {values, clear};
+  }
+
+  test.onclick = async () => {
+    if (probe || form.dataset.saving) return;
+    if (isCustom() && !baseInput.reportValidity()) return;
+    if (!modelInput.reportValidity()) return;
+    const {values, clear} = draftValues();
+    const controller = new AbortController();
+    probe = controller;
+    test.disabled = true;
+    const restore = setButtonBusy(test, "확인 중…");
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 18000);
+    settingsMessage("", false, status);
+    try {
+      await reqJson("/api/settings/connections/test", {
+        method: "POST", headers: {"Content-Type": "application/json"}, signal: controller.signal,
+        body: JSON.stringify({provider: "image", values, clear}),
+      });
+      if (!controller.signal.aborted && form.isConnected) {
+        settingsMessage(isCustom() ? "이미지 API에 연결했습니다. 사용자 지정 주소를 확인했습니다."
+          : "이미지 API 연결을 확인했습니다. 일반 모델 API 주소를 사용합니다.", false, status);
+      }
+    } catch (error) {
+      if (form.isConnected && (timedOut || !controller.signal.aborted)) {
+        const message = timedOut ? "이미지 API 연결 확인 시간이 초과됐습니다."
+          : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+        settingsMessage(message, true, status);
+      }
+    } finally {
+      clearTimeout(timer);
+      restore();
+      probe = null;
+      test.disabled = Boolean(form.dataset.saving);
+    }
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.dataset.saving) return;
+    const {values, clear} = draftValues();
+    invalidate();
+    form.dataset.saving = "true";
+    for (const input of [providerInput, baseInput, keyInput, modelInput]) input.disabled = true;
+    test.disabled = submit.disabled = true;
+    if (clearKey) clearKey.disabled = true;
+    const restore = setButtonBusy(submit, "저장 중…");
+    try {
+      const saved = await settingsJson("/api/settings/connections", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({values, clear}),
+      });
+      if (!form.isConnected || !document.getElementById("settingsModal").open) return;
+      renderImageConnection(panel, saved);
+      settingsMessage("이미지 설정을 저장했습니다.", false,
+        panel.querySelector("[data-image-status]"));
+      panel.querySelector("#imageProvider")?.focus({preventScroll: true});
+    } catch (error) {
+      if (form.isConnected) settingsMessage(error.message, true, status);
+    } finally {
+      delete form.dataset.saving;
+      restore();
+      syncProvider();
+      test.disabled = false;
+      submit.disabled = false;
+      if (clearKey) clearKey.disabled = !isCustom();
+    }
+  };
+}
+
 function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model", syncAiTabs = () => {}) {
   resetConnectionRequests(card);
   const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
@@ -8374,8 +8545,10 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
         <button type="submit" class="btn btn-primary btn-sm">연결 설정 저장</button>
       </div>
     </form>
-    <section class="ai-subpanel" data-ai-panel="gemini" id="geminiConnection" hidden></section>`;
+    <section class="ai-subpanel" data-ai-panel="gemini" id="geminiConnection" hidden></section>
+    <section class="ai-subpanel" data-ai-panel="image" id="imageConnection" hidden></section>`;
   renderGeminiConnection(card.querySelector("#geminiConnection"), data);
+  renderImageConnection(card.querySelector("#imageConnection"), data);
   syncAiTabs();
   const form = card.querySelector("#connectionSettingsForm");
   const jevPanel = form.querySelector("#jevConnection");
@@ -8568,10 +8741,13 @@ function renderGlossarySettings() {
         </div>
         <div class="glossary-bulk-right">
           <div class="glossary-bulk-actions" id="glossaryBulkActions" hidden></div>
-          <label class="glossary-example-toggle" id="glossaryExampleWrap">
-            <input type="checkbox" id="glossaryIncludeExample" ${state.glossary.include_example_glossary !== false ? "checked" : ""}/> 기본 예제 사전 포함
-          </label>
         </div>
+      </div>
+      <div class="glossary-example-row">
+        <label class="glossary-example-toggle" id="glossaryExampleWrap">
+          <input type="checkbox" id="glossaryIncludeExample" ${state.glossary.include_example_glossary !== false ? "checked" : ""}/> 기본 예제 사전 포함
+        </label>
+        <span class="glossary-example-hint">예제 항목도 선택·검색 대상이 됩니다</span>
       </div>
       ${settingsStatusMarkup}
     </div>
@@ -8659,7 +8835,7 @@ function renderGlossarySettings() {
       const validSet = new Set(filteredGlossaryRows().map(row => row.key));
       const keys = [...selectedGlossaryKeys].filter(k => validSet.has(k));
       if (!keys.length) return;
-      const confirmLabel = action === "purge" ? "선택 영구 삭제" : "선택 삭제";
+      const confirmLabel = action === "purge" ? "영구 삭제" : "선택 삭제";
       const confirmMsg = action === "purge"
         ? `선택한 ${label} ${keys.length}건을 영구 삭제할까요? 이 작업은 되돌릴 수 없습니다.`
         : `선택한 ${label} ${keys.length}건을 삭제할까요?`;
@@ -8736,11 +8912,10 @@ function syncGlossaryBulkBar(rows) {
     if (selectedCount) {
       actionsEl.innerHTML = showDeletedGlossary
         ? `<button type="button" class="btn btn-sm" data-bulk-action="restore">선택 복원 (${selectedCount})</button>
-           <button type="button" class="btn btn-sm settings-danger" data-bulk-action="purge">선택 영구 삭제 (${selectedCount})</button>
-           <button type="button" class="btn btn-ghost btn-sm" data-bulk-action="clear">선택 해제</button>`
-        : `<button type="button" class="btn btn-sm settings-danger" data-bulk-action="delete">선택 삭제 (${selectedCount})</button>
-           <button type="button" class="btn btn-sm settings-danger" data-bulk-action="purge">선택 영구 삭제 (${selectedCount})</button>
-           <button type="button" class="btn btn-ghost btn-sm" data-bulk-action="clear">선택 해제</button>`;
+           <button type="button" class="btn btn-sm settings-danger" data-bulk-action="purge">영구 삭제 (${selectedCount})</button>
+           <button type="button" class="btn btn-ghost btn-sm" data-bulk-action="clear">선택 취소</button>`
+        : `<button type="button" class="btn btn-sm" data-bulk-action="delete">선택 삭제 (${selectedCount})</button>
+           <button type="button" class="btn btn-ghost btn-sm" data-bulk-action="clear">선택 취소</button>`;
     } else {
       actionsEl.innerHTML = "";
     }
@@ -9479,6 +9654,7 @@ const recordingTitle = document.getElementById("ingestAudioTitle");
 const recordingJobKey = `notes-desk-recording-job-v1:${apiBase}`;
 const recording = {file: null, jobId: "", itemId: "", status: "", message: ""};
 let ingestSource = "file";
+let ingestLinkOpen = false;
 let ingestFile = null;
 let ingestFiles = [];
 
@@ -9506,20 +9682,23 @@ function isYoutubeIngestUrl(value) {
 function updateIngestControls() {
   const isRecord = ingestSource === "record";
   liveRecorder?.setVisible(isRecord);
+  const isFileTab = !isRecord;
   const isFile = ingestSource === "file";
   const isAudio = ingestSource === "audio";
   const isUrl = ingestSource === "url";
   const processing = ["uploading", "running"].includes(recording.status);
   const url = document.getElementById("ingestUrl");
   for (const button of ingest.querySelectorAll("[data-source]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.source === ingestSource));
+    button.setAttribute("aria-pressed", String(button.dataset.source === "record" ? isRecord : isFileTab));
   }
-  document.getElementById("ingestAudioField").hidden = !isAudio || Boolean(recording.jobId);
+  document.getElementById("ingestAudioField").hidden = isRecord || Boolean(recording.jobId);
   document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
-  document.getElementById("ingestFileField").hidden = !isFile;
-  document.getElementById("ingestUrlField").hidden = !isUrl;
+  document.getElementById("ingestFileField").hidden = isRecord;
+  document.getElementById("ingestLinkRow").hidden = !isFileTab;
+  document.getElementById("ingestLinkToggle").setAttribute("aria-expanded", String(ingestLinkOpen && isFileTab));
+  document.getElementById("ingestUrlField").hidden = !isFileTab || !ingestLinkOpen;
   document.getElementById("ingestMeta").hidden = isAudio || isRecord;
   document.getElementById("ingestAi").hidden = isAudio || isRecord;
   url.disabled = !isUrl;
@@ -9557,19 +9736,27 @@ function updateIngestControls() {
 }
 function openIngestModal(source) {
   ingestSource = source || (liveRecorder?.isRecording() ? "record" : state.nav === "study" ? "file" : "audio");
+  ingestLinkOpen = source === "url";
   updateIngestControls();
   if (!ingest.open) ingest.showModal();
   if (source === "url") document.getElementById("ingestUrl").focus();
 }
 function closeIngestModal() { ingest.close(); }
 for (const button of ingest.querySelectorAll("[data-source]")) {
-  button.onclick = () => { ingestSource = button.dataset.source; updateIngestControls(); };
+  button.onclick = () => { ingestSource = button.dataset.source; ingestLinkOpen = false; updateIngestControls(); };
 }
+document.getElementById("ingestLinkToggle").addEventListener("click", () => {
+  ingestLinkOpen = !ingestLinkOpen;
+  ingestSource = ingestLinkOpen ? "url" : (recording.file ? "audio" : "file");
+  updateIngestControls();
+  if (ingestLinkOpen) document.getElementById("ingestUrl").focus();
+});
 document.getElementById("ingestUrl").addEventListener("input", updateIngestControls);
 document.getElementById("ingestGenerateNotes").addEventListener("change", updateIngestControls);
 document.getElementById("fileInput").addEventListener("change", e => {
   ingestFiles = [...e.target.files];
   ingestFile = ingestFiles[0] || null;
+  if (ingestFile) { ingestSource = "file"; ingestLinkOpen = false; }
   updateIngestControls();
   if (ingestFiles.length > 1) document.getElementById("ingestFileName").textContent = `파일 ${ingestFiles.length}개 · 올린 뒤 통합 노트 하나로 묶습니다`;
 });
@@ -9594,6 +9781,7 @@ function bindIngestDrop(zone, takeFile) {
 bindIngestDrop(document.getElementById("dropZone"), file => {
   ingestFile = file;
   ingestFiles = file ? [file] : [];
+  if (file) { ingestSource = "file"; ingestLinkOpen = false; }
   updateIngestControls();
 });
 bindIngestDrop(document.getElementById("audioDropZone"), selectRecording);
@@ -9605,6 +9793,7 @@ function selectRecording(file) {
     : !file.size ? "파일이 비어 있습니다. 다른 녹음을 선택해 주세요."
     : file.size > 256 * 1024 * 1024 ? "256 MB 이하의 녹음 파일을 선택해 주세요." : "";
   recording.file = problem ? null : file;
+  if (!problem) { ingestSource = "audio"; ingestLinkOpen = false; }
   if (problem) audioInput.value = "";
   updateRecordingStatus(problem ? "invalid" : "", problem);
 }

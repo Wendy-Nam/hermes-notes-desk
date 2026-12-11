@@ -130,6 +130,26 @@ class ConnectionRuntimeTest(unittest.TestCase):
         engine.llm_chat(messages)
         self.assertEqual(calls[-1][1], None)
 
+    def test_image_generation_routes_by_provider(self):
+        llm_base, llm_calls = self.api_provider()
+        image_base, image_calls = self.api_provider()
+        self.save({
+            "LLM_BASE_URL": llm_base, "LLM_API_KEY": "llm-image-key",
+            "NOTES_DESK_IMAGE_MODEL": "llm-image-model",
+        })
+        self.assertTrue(engine._provider_image("poster").startswith(b"\x89PNG"))
+        self.assertEqual([(row[0], row[1], row[2]["model"]) for row in llm_calls],
+                         [("/v1/images/generations", "Bearer llm-image-key", "llm-image-model")])
+        self.assertEqual(image_calls, [])
+        self.save({
+            "NOTES_DESK_IMAGE_PROVIDER": "custom", "NOTES_DESK_IMAGE_BASE_URL": image_base,
+            "NOTES_DESK_IMAGE_API_KEY": "custom-image-key", "NOTES_DESK_IMAGE_MODEL": "custom-image",
+        })
+        self.assertTrue(engine._provider_image("poster").startswith(b"\x89PNG"))
+        self.assertEqual([(row[0], row[1], row[2]["model"]) for row in image_calls],
+                         [("/v1/images/generations", "Bearer custom-image-key", "custom-image")])
+        self.assertEqual(len(llm_calls), 1)
+
     def test_provider_redirect_does_not_send_model_or_image_request_to_other_origin(self):
         target, receiving = self.api_provider()
         start, origin = self.api_provider(redirect_to=target + "/leak")

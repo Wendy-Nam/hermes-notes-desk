@@ -5434,10 +5434,12 @@ def _validated_image_png(data: bytes) -> bytes:
 
 
 def _provider_image(prompt: str) -> bytes:
-    settings = runtime_config()
-    endpoint = settings.get("LLM_BASE_URL", LLM_BASE).rstrip("/")
-    model = settings.get("NOTES_DESK_IMAGE_MODEL", IMAGE_MODEL)
-    key = settings.get("LLM_API_KEY", "")
+    from connection_settings import resolved_image_connection
+
+    resolved = resolved_image_connection(runtime_config())
+    endpoint = resolved["base_url"] or LLM_BASE
+    model = resolved["model"] or IMAGE_MODEL
+    key = resolved["api_key"]
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"

@@ -15,16 +15,16 @@
 
   function settingsMarkup(config) {
     const stored = Boolean(config?.configured?.[tokenKey]);
-    return `<article class="meeting-app" data-notion-settings data-connection-state="${stored ? "connected" : "disconnected"}" aria-labelledby="notionSettingsTitle">
+    return `<article class="meeting-app integration-row" data-notion-settings data-connection-state="${stored ? "connected" : "disconnected"}" aria-labelledby="notionSettingsTitle">
       <div class="meeting-app-header">
         <div class="meeting-app-brand">
           <span class="meeting-app-mark" aria-hidden="true"><strong>N</strong></span><h4 id="notionSettingsTitle">Notion</h4>
         </div>
-        <div class="meeting-app-badges"><span class="meeting-app-badge" data-notion-status>${stored ? "토큰 저장됨" : "연결 안 됨"}</span></div>
+        <div class="meeting-app-badges"><span class="meeting-app-badge" data-notion-status>${stored ? "토큰 저장됨" : "연결 안 됨"}</span>
+        <button type="button" class="btn btn-sm integration-toggle" data-integration-toggle aria-expanded="false" aria-controls="notion-detail">연결 설정</button></div>
       </div>
       <p class="meeting-app-status">페이지와 AI 회의록을 링크로 가져오기</p>
-      <details class="meeting-app-editor">
-        <summary>연결 설정</summary>
+      <div class="integration-detail" data-integration-detail id="notion-detail" hidden>
         <form data-notion-form autocomplete="off">
           <p class="settings-note">Notion에서 읽기 권한이 있는 내부 연결을 만들고, 가져올 페이지를 그 연결에 추가해 주세요.
             <a href="https://www.notion.com/help/add-and-manage-connections-with-the-api" target="_blank" rel="noopener noreferrer">Notion 연결 안내</a>
@@ -39,7 +39,7 @@
           </div>
           <p class="settings-note" data-notion-feedback role="status"></p>
         </form>
-      </details>
+      </div>
     </article>`;
   }
 
