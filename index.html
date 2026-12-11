@@ -2006,7 +2006,8 @@
 <!-- Selection Floating Popover -->
 <div id="selPopover" role="menu" aria-label="노트 본문 작업">
   <button type="button" role="menuitem" data-selection-action="question">질문하기</button>
-  <button type="button" role="menuitem" data-selection-action="annotate">밑줄·주석</button>
+  <button type="button" role="menuitem" data-selection-action="highlight">하이라이트</button>
+  <button type="button" role="menuitem" data-selection-action="comment">주석 추가</button>
   <button type="button" role="menuitem" data-selection-action="edit">노트 편집</button>
   <button type="button" role="menuitem" data-selection-action="diagram">시각화 (도식)</button>
   <button type="button" role="menuitem" data-selection-action="image">시각화 (그림)</button>
@@ -5812,7 +5813,7 @@ function showNoteSelection(body, {text, range, rect, placement}, focusMenu = fal
   noteSelectionTarget = {body, text: text.slice(0, 600), range, placement, itemId: state.currentId, viewKey: state.activeView};
   for (const option of noteSelectionOptions) {
     const action = option.dataset.selectionAction;
-    option.hidden = action === "annotate" ? !range || !window.NoteAnnotations : action === "edit" ? !range || !canTutorEditCurrentView()
+    option.hidden = (action === "highlight" || action === "comment") ? !range || !window.NoteAnnotations : action === "edit" ? !range || !canTutorEditCurrentView()
       : action !== "question" && !placement?.before && !placement?.after;
   }
   noteSelectionMenu.classList.add("show");
@@ -5911,7 +5912,8 @@ noteSelectionMenu.addEventListener("click", event => {
   if (!action || !target || target.itemId !== state.currentId || target.viewKey !== state.activeView || !target.body.isConnected) return;
   const editTarget = action === "edit" ? selectedTutorEditTarget(target) : null;
   closeNoteSelection(true);
-  if (action === "annotate") window.NoteAnnotations.create(target);
+  if (action === "highlight") window.NoteAnnotations.createHighlight(target);
+  else if (action === "comment") window.NoteAnnotations.create(target);
   else if (action === "question") askSelection(target.text);
   else if (action === "edit") {
     if (editTarget) startTutorNoteEdit(editTarget);

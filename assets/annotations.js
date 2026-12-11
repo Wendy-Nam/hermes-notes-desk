@@ -702,16 +702,40 @@ window.NoteAnnotations = (() => {
     });
   }
 
-  function create({itemId, viewKey, body, range}) {
+  function anchorFor({itemId, viewKey, body, range}) {
     const view = current;
-    if (!view || view.itemId !== itemId || view.viewKey !== viewKey || view.body !== body || !range) return;
+    if (!view || view.itemId !== itemId || view.viewKey !== viewKey || view.body !== body || !range) return null;
     const anchor = makeAnchor(textModel(body), range);
     if (!anchor) {
       view.toast?.("밑줄을 그을 구절을 4,000자 이내로 다시 선택해 주세요.");
-      return;
+      return null;
     }
-    openEditor(view, {kind: "underline", anchor});
+    return {view, anchor};
   }
 
-  return {mount, clear, create};
+  function create(target) {
+    const resolved = anchorFor(target);
+    if (!resolved) return;
+    openEditor(resolved.view, {kind: "underline", anchor: resolved.anchor});
+  }
+
+  async function createHighlight(target) {
+    const resolved = anchorFor(target);
+    if (!resolved) return;
+    const {view, anchor} = resolved;
+    try {
+      const annotations = await postAnnotations(view, {
+        action: "create", kind: "underline", view_key: view.viewKey, anchor, text: "",
+      });
+      if (!valid(view)) return;
+      view.revision++;
+      view.records = annotations;
+      view.error = false;
+      render(view);
+    } catch (failure) {
+      if (valid(view)) view.toast?.(failure.hasServerMessage ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.");
+    }
+  }
+
+  return {mount, clear, create, createHighlight};
 })();

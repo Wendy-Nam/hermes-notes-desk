@@ -56,5 +56,30 @@ class NoteAnnotationsTests(unittest.TestCase):
         self.assertEqual(self.store.write("alice", "new-note", payload), records)
 
 
+class SelectionMenuAnnotationSplitTests(unittest.TestCase):
+    def test_selection_menu_splits_highlight_and_comment(self):
+        root = Path(__file__).resolve().parent.parent
+        index = (root / "index.html").read_text(encoding="utf-8")
+        annotations = (root / "assets" / "annotations.js").read_text(encoding="utf-8")
+
+        self.assertIn('data-selection-action="highlight">하이라이트</button>', index)
+        self.assertIn('data-selection-action="comment">주석 추가</button>', index)
+        self.assertNotIn('data-selection-action="annotate"', index)
+        self.assertNotIn('action === "annotate"', index)
+        question = index.index('data-selection-action="question"')
+        highlight = index.index('data-selection-action="highlight"')
+        comment = index.index('data-selection-action="comment"')
+        edit = index.index('data-selection-action="edit"')
+        self.assertLess(question, highlight)
+        self.assertLess(highlight, comment)
+        self.assertLess(comment, edit)
+
+        self.assertIn('(action === "highlight" || action === "comment") ? !range || !window.NoteAnnotations', index)
+        self.assertIn('action === "highlight") window.NoteAnnotations.createHighlight(target)', index)
+        self.assertIn('action === "comment") window.NoteAnnotations.create(target)', index)
+        self.assertIn("createHighlight", annotations)
+        self.assertIn('kind: "underline", view_key: view.viewKey, anchor, text: ""', annotations)
+
+
 if __name__ == "__main__":
     unittest.main()
