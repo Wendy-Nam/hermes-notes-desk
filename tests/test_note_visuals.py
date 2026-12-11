@@ -203,10 +203,12 @@ Text after visual.
         refined.write_text(script, encoding="utf-8")
         engine.save_meta(self.item, {"kind": "transcript", "source_type": "google_meet", "title": "Meet"})
         plan = {"type": "tree", "title": "처리 단계", "nodes": [{"label": "입력"}, {"label": "결과", "column": 1}]}
+        third_plan = {"type": "process", "title": "후속 흐름", "takeaway": "순서대로 진행",
+                      "nodes": [{"label": "시작", "column": 0}, {"label": "결과", "column": 1}], "edges": [[0, 1]]}
         model_outputs = [
             (json.dumps(plan), "fixture"),
             ("Poster description", "fixture"),
-            (json.dumps({"nodes": ["시작", "결과"], "edges": [[1, 2]]}), "fixture"),
+            (json.dumps(third_plan), "fixture"),
         ]
         before = {"text": "같은 구절", "occurrence": 1, "side": "before"}
         after = {**before, "side": "after"}
@@ -216,16 +218,16 @@ Text after visual.
         ):
             diagram = engine.generate_diagram(self.item, view_key="refined", anchor=before)
             image = engine.generate_visual_image(self.item, view_key="refined", anchor=after)
-            mermaid = engine.generate_diagram(self.item, diagram_type="mermaid", view_key="refined", anchor=after)
+            third = engine.generate_diagram(self.item, diagram_type="process", view_key="refined", anchor=after)
 
         detail = engine.get_item_detail(self.item)
         self.assertEqual(detail["refined_text"], script)
         self.assertEqual(refined.read_text(encoding="utf-8"), script)
-        self.assertEqual(detail["passage_visuals"], [job["placement"] for job in (diagram, image, mermaid)])
+        self.assertEqual(detail["passage_visuals"], [job["placement"] for job in (diagram, image, third)])
         self.assertEqual(detail["diagrams"], [])
         self.assertEqual(detail["mermaid_diagrams"], [])
         self.assertEqual(detail["images"], [])
-        self.assertEqual((self.directory / "diagrams" / mermaid["filename"]).read_text(), mermaid["mermaid_source"])
+        self.assertIn("<svg", (self.directory / "diagrams" / third["filename"]).read_text(encoding="utf-8"))
 
         printed = {}
 
@@ -242,10 +244,11 @@ Text after visual.
         self.assertLess(rendered.index("첫 번째와 두 번째 사이"), rendered.index("data:image/svg+xml"))
         self.assertLess(rendered.index("data:image/svg+xml"), second)
         self.assertLess(second, rendered.index("data:image/png"))
-        self.assertLess(rendered.index("flowchart TD"), rendered.index("마지막 문장"))
+        self.assertEqual(rendered.count("data:image/svg+xml"), 2)
+        self.assertLess(rendered.index("data:image/png"), rendered.rindex("data:image/svg+xml"))
+        self.assertLess(rendered.rindex("data:image/svg+xml"), rendered.index("마지막 문장"))
         self.assertEqual(rendered.count("data:image/png"), 1)
         self.assertNotIn("data:image", printed["detailed"])
-        self.assertNotIn("flowchart TD", printed["detailed"])
 
     def test_selected_poster_supports_study_source_and_rejects_invalid_locations(self):
         engine.save_meta(self.item, {"kind": "study", "title": "Study"})
@@ -476,6 +479,12 @@ Text after visual.
         for bad_reply in ("[]", '{"template":"concept","briefing":"   "}', "   "):
             with self.subTest(bad_reply=bad_reply), self.assertRaises(ValueError):
                 poster_design.create_poster_prompt("auto", bad_reply)
+
+    def test_mermaid_diagram_generation_is_rejected(self):
+        with patch.object(engine, "llm_chat") as llm:
+            with self.assertRaises(ValueError):
+                engine.generate_diagram(self.item, diagram_type="mermaid", focus="흐름")
+        llm.assert_not_called()
 
     def test_short_poster_alt_uses_planner_title_and_routes_diagram_to_deep_tier(self):
         long_focus = "연습용 자료에서 두 가지 작업 방식을 비교하고 각 방식에서 담당자가 다음 단계로 넘기는 정보와 작업 순서를 그림으로 나타낸다. " * 2

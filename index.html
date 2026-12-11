@@ -1127,11 +1127,6 @@
     accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
   }
   .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
-  .glossary-example-row {
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 6px 2px 8px; border-top: 1px solid var(--rule);
-  }
-  .glossary-example-hint { color: var(--muted); font-size: var(--text-xs); }
   .glossary-row-check {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 36px; min-height: 44px; padding-left: 4px; cursor: pointer;
@@ -2005,7 +2000,6 @@
   <button type="button" role="menuitem" data-selection-action="edit">노트 편집</button>
   <button type="button" role="menuitem" data-selection-action="diagram">도식 추가</button>
   <button type="button" role="menuitem" data-selection-action="image">포스터 생성</button>
-  <button type="button" role="menuitem" data-selection-action="mermaid">흐름도 추가</button>
 </div>
 
 <!-- Ingest Modal -->
@@ -2117,6 +2111,10 @@ const DIAGRAM_TYPES = {
   auto: "자동 선택", architecture: "구성도", flowchart: "의사결정 흐름도", layers: "계층도",
   timeline: "타임라인", swimlane: "역할별 흐름도", delta: "전후 비교", tree: "개념 트리",
   loop: "순환 구조", quadrant: "사분면",
+  // Forms below follow the diagram-design skill's visual-type guide (§3).
+  process: "과정 흐름도", sequence: "순서 교환도", state: "상태 전이도", nested: "포함 구조도",
+  orgchart: "조직도", dependency: "의존성 그래프", fishbone: "원인-결과도", kanban: "칸반 보드",
+  pyramid: "피라미드", comparison: "비교표", matrix: "매트릭스 표", venn: "집합 겹침도", gantt: "간트 차트",
 };
 const SPK_COLORS = ["#E05A2B", "#2554A3", "#1F8A70", "#8B5CF6", "#B7791F", "#0E7490"];
 
@@ -5344,16 +5342,13 @@ function rememberPassageVisual(visual) {
   state.detail.passage_visuals = [...visuals.filter(entry => entry.filename !== visual.filename), visual];
 }
 
-function openDiagramPicker(focus = "", placement = null, mermaid = false) {
+function openDiagramPicker(focus = "", placement = null) {
   const dialog = openGenerationPicker("diagramDialog");
   if (!dialog) return;
-  dialog.querySelector("h2").textContent = mermaid ? "Mermaid 만들기" : "도해 생성";
+  dialog.querySelector("h2").textContent = "도해 생성";
   const select = document.getElementById("diagramType");
-  select.closest(".field").hidden = mermaid;
-  select.replaceChildren(...(mermaid ? [new Option("Mermaid", "mermaid")] :
-    Object.entries(DIAGRAM_TYPES).map(([key, label]) => new Option(label, key))));
-  select.autofocus = !mermaid;
-  document.getElementById("diagramFocus").autofocus = mermaid;
+  select.closest(".field").hidden = false;
+  select.replaceChildren(...Object.entries(DIAGRAM_TYPES).map(([key, label]) => new Option(label, key)));
   document.getElementById("diagramFocus").value = focus;
   setVisualPickerPlacement(dialog, placement);
   dialog.showModal();
@@ -5362,7 +5357,7 @@ function openDiagramPicker(focus = "", placement = null, mermaid = false) {
 function submitDiagramPicker(form) {
   const data = new FormData(form);
   const payload = {diagram_type: data.get("diagram_type"), focus: String(data.get("focus") || "").trim(), anchor: selectedVisualAnchor(form)};
-  const label = payload.diagram_type === "mermaid" ? "Mermaid 생성" : "도해 생성";
+  const label = "도해 생성";
   return runNoteGeneration(form, "diagram", payload, label, async (result, itemId, canReveal) => {
     if (result.placement) rememberPassageVisual(result.placement);
     else state.detail.diagrams = [...new Set([...(state.detail.diagrams || []), result.filename])];
@@ -5914,7 +5909,7 @@ noteSelectionMenu.addEventListener("click", event => {
     else toast("선택한 구절을 원문에서 특정하지 못했습니다. 한 문단 안에서 다시 선택해 주세요.", 6000);
   }
   else if (action === "image") openImagePicker(target.text, target.placement);
-  else openDiagramPicker(target.text, target.placement, action === "mermaid");
+  else if (action === "diagram") openDiagramPicker(target.text, target.placement);
 });
 noteSelectionMenu.addEventListener("keydown", event => {
   if (event.key === "Escape") {
@@ -7083,7 +7078,7 @@ function renderGoogleMeetCardMarkup(connData) {
   const meetFields = (syncGroup?.fields || []).filter(([key]) => key !== "NOTES_DESK_JEV");
   const composioGroup = connectionGroups.find(g => g.key === "composio");
   const provider = connData.values?.NOTES_DESK_GOOGLE_MEET_PROVIDER || "auto";
-  const routeNames = {auto: "자동 · Google Workspace 우선", google: "Google Workspace 직접 연결", composio: "Composio"};
+  const routeNames = {auto: "자동 · Meet/Drive 회의록 우선", google: "Google Workspace 직접 연결", composio: "Composio"};
   return `<article class="meeting-app integration-row" data-google-meet-card aria-labelledby="meeting-google-meet">
     <div class="meeting-app-header">
       <div class="meeting-app-brand"><span class="meeting-app-mark" data-meeting-brand="google-meet" aria-hidden="true"></span><h4 id="meeting-google-meet">Google Meet</h4></div>
@@ -8743,12 +8738,6 @@ function renderGlossarySettings() {
           <div class="glossary-bulk-actions" id="glossaryBulkActions" hidden></div>
         </div>
       </div>
-      <div class="glossary-example-row">
-        <label class="glossary-example-toggle" id="glossaryExampleWrap">
-          <input type="checkbox" id="glossaryIncludeExample" ${state.glossary.include_example_glossary !== false ? "checked" : ""}/> 기본 예제 사전 포함
-        </label>
-        <span class="glossary-example-hint">예제 항목도 선택·검색 대상이 됩니다</span>
-      </div>
       ${settingsStatusMarkup}
     </div>
     <div class="settings-list" id="glossaryList" aria-label="${label} 목록"></div>`;
@@ -8783,31 +8772,6 @@ function renderGlossarySettings() {
     glossaryVisibleCount = GLOSSARY_PAGE_SIZE;
     renderGlossaryList();
   };
-  const includeExampleBox = card.querySelector("#glossaryIncludeExample");
-  if (includeExampleBox) {
-    includeExampleBox.onchange = async () => {
-      const checked = includeExampleBox.checked;
-      const request = settingsLoad;
-      includeExampleBox.disabled = true;
-      settingsMessage("");
-      try {
-        const data = await settingsJson("/api/glossary", {
-          method: "PUT", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({include_example_glossary: checked}),
-        });
-        if (request !== settingsLoad) return;
-        state.glossary = data.glossary;
-        selectedGlossaryKeys.clear();
-        renderGlossarySettings();
-        settingsMessage(checked ? "기본 예제 사전을 포함했습니다." : "기본 예제 사전을 분리했습니다.");
-      } catch (error) {
-        includeExampleBox.checked = !checked;
-        if (request === settingsLoad) settingsMessage(error.message, true);
-      } finally {
-        if (includeExampleBox.isConnected) includeExampleBox.disabled = false;
-      }
-    };
-  }
   const selectAllBox = card.querySelector("#glossarySelectAll");
   if (selectAllBox) {
     selectAllBox.onchange = () => {
@@ -8927,7 +8891,7 @@ async function runBulkGlossaryAction(button, action, keys) {
   const request = settingsLoad;
   const progress = {delete: "삭제 중…", restore: "복원 중…", purge: "영구 삭제 중…"};
   const restoreBusy = setButtonBusy(button, progress[action] || "처리 중…");
-  const allBtns = [...document.querySelectorAll("#glossaryBulkActions button, #glossaryIncludeExample")];
+  const allBtns = [...document.querySelectorAll("#glossaryBulkActions button")];
   const prevDisabled = allBtns.map(el => [el, el.disabled]);
   allBtns.forEach(el => { el.disabled = true; });
   settingsMessage("");

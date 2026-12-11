@@ -460,7 +460,7 @@ def load_glossary() -> dict[str, Any]:
         local_glossary = _local_glossary()
     except (ValueError, OSError, yaml.YAMLError):
         local_glossary = {}
-    include_example = local_glossary.get("include_example_glossary", True) is not False
+    include_example = local_glossary.get("include_example_glossary", False) is not False
     sources = (
         (("glossary.example.yaml", base, base_corr),) if include_example else ()
     ) + (
@@ -5275,20 +5275,9 @@ def generate_diagram(
     src = _content[:16000] if _content else _visual_context(d, view_key, 16000, google_meet=_is_google_meet(meta))
 
     if diagram_type == "mermaid":
-        from mermaid_design import generate_source
-
-        source = generate_source(src, focus, model, partial(llm_chat, tier="deep"))
-        stamp = datetime.now(KST).strftime("%Y%m%d_%H%M%S_%f")
-        scope = view_key if anchor else _view_scope
-        filename = f"{_view_visual_prefix(scope)}{stamp}.mmd" if scope else f"diag_{stamp}_mermaid.mmd"
-        alt = _visual_alt(focus, "Mermaid 도해", max_len=48)
-        data = source.encode("utf-8")
-        result = {"ok": True, "item_id": item_id, "filename": filename, "alt": alt, "mermaid_source": source}
-        if anchor:
-            result["placement"] = _save_passage_visual(item_id, view_key, anchor, "diagrams", filename, alt, data)
-        else:
-            _write_note_file(d / "diagrams" / filename, data)
-        return result
+        # Mermaid generation was removed from the selection menu; existing rendered
+        # Mermaid blocks in notes still display and export via render-mermaid.js.
+        raise ValueError("Mermaid 도해 생성은 지원하지 않습니다. 도식 유형을 선택해 주세요.")
 
     import diagram_design
 
@@ -5301,16 +5290,27 @@ def generate_diagram(
     instructions = (
         "You are the content editor for a diagram-design SVG renderer. Return only one compact JSON object. "
         "Use crisp Korean labels directly grounded in the source or selected passage; never invent measurements, dates, or unrelated claims. "
-        "Match the layout strictly to structural intent rather than defaulting blindly to tree: "
-        "comparison/before-after -> delta; decision branches/process -> flowchart; system modules/pipeline -> architecture; "
-        "chronological steps -> timeline; hierarchy stack -> layers; actor handoffs -> swimlane; feedback cycle -> loop; 2-axis tradeoff -> quadrant; concept breakdown -> tree. "
-        'Schema: {"type":"flowchart|architecture|delta|layers|timeline|swimlane|loop|quadrant|tree","title":"specific headline","takeaway":"one-line conclusion","nodes":'
+        "Match the layout strictly to structural intent rather than defaulting blindly to tree or flowchart: "
+        "temporal before/after -> delta; two options compared per criterion -> comparison; decision branches -> flowchart; system modules/pipeline -> architecture; "
+        "end-to-end sequential handoffs -> process; chronological steps -> timeline; hierarchy stack -> layers; actor handoffs by role -> swimlane; "
+        "time-ordered messages between actors -> sequence; states with transitions/guards -> state; containment scopes -> nested; "
+        "ownership/reporting -> orgchart; dependencies (including cycles) -> dependency; causes grouped by category -> fishbone; "
+        "work grouped by status -> kanban; ranked or conversion levels -> pyramid; overlapping sets -> venn; cross-tabulated criteria -> matrix; "
+        "tasks scheduled over time -> gantt; feedback cycle -> loop; 2-axis tradeoff -> quadrant; concept/mind-map breakdown -> tree. "
+        'Schema: {"type":"flowchart|architecture|delta|comparison|layers|timeline|swimlane|loop|quadrant|tree|process|sequence|state|nested|orgchart|dependency|fishbone|kanban|pyramid|matrix|venn|gantt","title":"specific headline","takeaway":"one-line conclusion","nodes":'
         '[{"label":"concept","detail":"short explanation","column":0}],"edges":[[0,1]]}. '
-        "Use 3–6 focused nodes (4 for quadrant). Title <= 24 Korean characters, label <= 11 and detail <= 24. "
-        "For tree/flowchart/architecture, give columns 0..2 and edges as 0-based integer pairs across columns. "
+        "Use 3–6 focused nodes (4 for quadrant, 2–3 for venn). Title <= 24 Korean characters, label <= 11 and detail <= 24. "
+        "Actually use the selected form's structure, not a generic flowchart: "
+        "for tree/flowchart/architecture/process/sequence/state/nested/orgchart/dependency/fishbone/kanban, give columns 0..2 and edges as 0-based integer pairs across columns. "
+        "For sequence label each node 'sender -> receiver: exchange' in chronological order. For state use edges [from,to,trigger-or-guard]. "
+        "For orgchart make nodes[0] the root in column 0. For fishbone make the last node the effect and edge every cause into it. "
+        "For nested set column to containment depth. For kanban set column to the status index and tag to the status name. "
         "For decision nodes set decision=true, and use edges [from,to,condition] when the source names a branch. "
         "For delta give each node label=criterion, detail=before and after=after; set before_label/after_label. "
+        "For comparison use the delta fields with detail=option A, after=option B, and before_label/after_label naming the two options. "
         "For timeline use tag=source time or ordinal; for swimlane tag=actor; for layers tag=layer. "
+        "For gantt use tag='start-end' numeric in one unit from the source and label=task. "
+        "For pyramid order nodes apex-to-base. For matrix list nodes row-major, label=item and detail=value. "
         "For loop list 4–6 short stations clockwise, returning to the first. "
         "For quadrant supply exactly four nodes (upper-left, upper-right, lower-left, lower-right), "
         "and label x_axis and y_axis including direction. Brief describes the rendered layout, not output format.\n" + brief
@@ -5318,6 +5318,12 @@ def generate_diagram(
     schema_hint = {
         "delta": '{"type":"delta","title":"...","takeaway":"...","before_label":"...","after_label":"...",'
                  '"nodes":[{"label":"항목","detail":"전 설명","after":"후 설명"},{"label":"항목","detail":"전 설명","after":"후 설명"}]}',
+        "comparison": '{"type":"comparison","title":"...","takeaway":"...","before_label":"옵션A","after_label":"옵션B",'
+                      '"nodes":[{"label":"기준","detail":"A 설명","after":"B 설명"},{"label":"기준","detail":"A 설명","after":"B 설명"}]}',
+        "venn": '{"type":"venn","title":"...","takeaway":"...",'
+                '"nodes":[{"label":"집합A","detail":"고유 원소"},{"label":"집합B","detail":"고유 원소"},{"label":"겹침","detail":"공통 원소"}]}',
+        "gantt": '{"type":"gantt","title":"...","takeaway":"...",'
+                 '"nodes":[{"label":"작업","detail":"설명","tag":"1-3"},{"label":"작업","detail":"설명","tag":"3-6"}]}',
         "quadrant": '{"type":"quadrant","title":"...","takeaway":"...","x_axis":"...","y_axis":"...",'
                     '"nodes":[{"label":"...","detail":"..."},{"label":"...","detail":"..."},{"label":"...","detail":"..."},{"label":"...","detail":"..."}]}',
     }.get(diagram_type, "")

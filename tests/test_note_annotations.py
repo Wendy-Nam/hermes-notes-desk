@@ -80,6 +80,26 @@ class SelectionMenuAnnotationSplitTests(unittest.TestCase):
         self.assertIn("createHighlight", annotations)
         self.assertIn('kind: "underline", view_key: view.viewKey, anchor, text: ""', annotations)
 
+    def test_selection_menu_has_no_mermaid_generation_and_diagram_picker_covers_skill_forms(self):
+        root = Path(__file__).resolve().parent.parent
+        index = (root / "index.html").read_text(encoding="utf-8")
+
+        self.assertIn('data-selection-action="diagram">도식 추가</button>', index)
+        self.assertIn('data-selection-action="image">포스터 생성</button>', index)
+        self.assertNotIn('data-selection-action="mermaid"', index)
+        self.assertNotIn('action === "mermaid"', index)
+        self.assertNotIn("Mermaid 만들기", index)
+        self.assertNotIn('new Option("Mermaid", "mermaid")', index)
+        self.assertNotIn('payload.diagram_type === "mermaid"', index)
+        self.assertIn('else if (action === "diagram") openDiagramPicker(target.text, target.placement);', index)
+        # Diagram forms follow the diagram-design skill's visual-type guide (§3).
+        for key in (
+            "architecture", "flowchart", "layers", "timeline", "swimlane", "delta", "tree",
+            "loop", "quadrant", "process", "sequence", "state", "nested", "orgchart",
+            "dependency", "fishbone", "kanban", "pyramid", "comparison", "matrix", "venn", "gantt",
+        ):
+            self.assertIn(f'{key}: "', index)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,10 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-# Layout rules follow the diagram-design skill. Keep a built-in brief for standalone installs.
+# Layout rules follow the diagram-design skill (SKILL.md §3 visual-type guide, 44 types;
+# /opt/data/profiles/creator/skills/diagram-design/SKILL.md on the Hermes server).
+# Keep a built-in brief for standalone installs; this subset is the note-relevant forms
+# the local SVG renderer can lay out from a nodes/edges plan.
 TYPES = {
     "architecture": (
         "구성도",
@@ -56,8 +59,78 @@ TYPES = {
         "quadrant",
         "Use two explicitly named axes. Position a few labeled concepts in quadrants, based only on evidence in the note.",
     ),
+    "process": (
+        "과정 흐름도",
+        "process",
+        "Sequence end-to-end steps in strict order, one actor handoff per edge. No branching unless the source has one.",
+    ),
+    "sequence": (
+        "순서 교환도",
+        "sequence",
+        "List messages in chronological exchange order between named actors. Each label names sender, receiver, and the exchange.",
+    ),
+    "state": (
+        "상태 전이도",
+        "state",
+        "Name each state as a node and label every edge with its trigger or guard condition.",
+    ),
+    "nested": (
+        "포함 구조도",
+        "nested",
+        "Show containment, not sequence: a parent scope holds grouped children. Depth is the column; edges go parent to child.",
+    ),
+    "orgchart": (
+        "조직도",
+        "org-chart",
+        "Put the root owner at the top and fan out one level per column to teams or people with their remit.",
+    ),
+    "dependency": (
+        "의존성 그래프",
+        "dependency",
+        "Draw what-depends-on-what as directed edges, including cycles a tree cannot express. Label non-obvious dependencies.",
+    ),
+    "fishbone": (
+        "원인-결과도",
+        "fishbone",
+        "Group causes by category around one effect. The effect is the last node; every cause edges into it.",
+    ),
+    "kanban": (
+        "칸반 보드",
+        "kanban",
+        "Group cards into status columns taken from the source; column is the state index and tag names the state.",
+    ),
+    "pyramid": (
+        "피라미드",
+        "pyramid",
+        "Stack ranked bands apex-first, narrowing toward the top. Order nodes from apex to base.",
+    ),
+    "comparison": (
+        "비교표",
+        "architecture-delta",
+        "Align two options side by side per criterion. Label is the criterion, detail is option A, after is option B.",
+    ),
+    "matrix": (
+        "매트릭스 표",
+        "heatmap",
+        "Cross-tabulate items in a row-major grid; each cell label is the item and detail its value or score from the source.",
+    ),
+    "venn": (
+        "집합 겹침도",
+        "venn",
+        "Overlap two or three sets whose shared members are the story. Each node is one set.",
+    ),
+    "gantt": (
+        "간트 차트",
+        "gantt",
+        "One horizontal bar per task over time. Tag is a numeric start-end range in a single unit named in the source.",
+    ),
 }
-ALIASES = {"layer-stack": "layers", "before-after": "delta", "concept-map": "tree"}
+ALIASES = {
+    "layer-stack": "layers", "before-after": "delta", "concept-map": "tree",
+    "mind-map": "tree", "org-chart": "orgchart", "state-machine": "state",
+    "dependency-graph": "dependency", "funnel": "pyramid",
+    "comparison-table": "comparison", "matrix-table": "matrix", "process-steps": "process",
+}
 SVG_NS = "http://www.w3.org/2000/svg"
 
 
@@ -112,7 +185,7 @@ def _lines(value: str, max_width: float, size: int, count: int) -> list[str]:
 def render_plan(plan: dict, requested: str, profile: Path | None = None) -> str:
     kind = ALIASES.get(requested, requested)
     if kind not in TYPES:
-        kind = str(plan.get("type", ""))
+        kind = ALIASES.get(str(plan.get("type", "")), str(plan.get("type", "")))
     nodes = plan.get("nodes")
     if kind not in TYPES or not isinstance(nodes, list) or not 2 <= len(nodes) <= 8:
         raise ValueError("도해에 필요한 유형 또는 항목이 부족합니다.")
@@ -192,7 +265,7 @@ def render_plan(plan: dict, requested: str, profile: Path | None = None) -> str:
     y0 = 164
     line(44, y0 - 17, 916, y0 - 17)
     total = len(nodes)
-    if kind == "delta":
+    if kind in ("delta", "comparison"):
         before = str(plan.get("before_label") or "이전")
         after = str(plan.get("after_label") or "이후")
         text(261, y0 + 26, before, 290, 19, 700, muted, 1)
@@ -236,6 +309,64 @@ def render_plan(plan: dict, requested: str, profile: Path | None = None) -> str:
             rect(x - card / 2, y - 29, card, 58, "#fff", accent if i == 0 else muted, 5)
             text(x, y - 2, n["label"], card - 10, 15, 620, rows=2, anchor="middle")
         end = y0 + len(lanes) * 98
+    elif kind == "pyramid":
+        for i, n in enumerate(nodes):
+            frac = 0.34 + 0.66 * (i / (total - 1) if total > 1 else 1)
+            w = 872 * frac
+            x = 480 - w / 2
+            y = y0 + i * 84
+            rect(x, y, w, 80, "#f7eae1" if i == 0 else "#fff", accent if i == 0 else rule, 3)
+            text(480, y + 36, n["label"], w - 24, 20, 650, anchor="middle")
+            text(480, y + 62, n.get("detail", ""), w - 24, 15, 450, muted, 1, "middle")
+        end = y0 + total * 84
+    elif kind == "matrix":
+        cols = 3 if total >= 6 else 2
+        rows = (total + cols - 1) // cols
+        cell_w, cell_h = 872 / cols, 110
+        for i, n in enumerate(nodes):
+            x = 44 + (i % cols) * cell_w
+            y = y0 + (i // cols) * cell_h
+            rect(x + 3, y + 3, cell_w - 6, cell_h - 6, "#fff", rule, 4)
+            text(x + 22, y + 42, n["label"], cell_w - 44, 19, 650)
+            text(x + 22, y + 76, n.get("detail", ""), cell_w - 44, 16, 450, muted, 2)
+        end = y0 + rows * cell_h
+    elif kind == "venn":
+        if total not in (2, 3):
+            raise ValueError("집합 겹침도에는 2~3개 집합이 필요합니다.")
+        cy = y0 + 170
+        centers = [(365, cy), (595, cy)] if total == 2 else [
+            (480, cy - 85), (365, cy + 75), (595, cy + 75)
+        ]
+        for cx, cy0 in centers:
+            elem(
+                "circle", cx=cx, cy=cy0, r=175, fill="none",
+                stroke=accent, stroke_width=2,
+            )
+        offsets = [(-95, -20), (95, -20)] if total == 2 else [(-48, -120), (-95, 85), (95, 85)]
+        for n, (cx, cy0), (dx, dy) in zip(nodes, centers, offsets):
+            text(cx + dx, cy0 + dy, n["label"], 170, 19, 650, anchor="middle")
+            text(cx + dx, cy0 + dy + 30, n.get("detail", ""), 170, 14, 450, muted, 2, "middle")
+        end = cy + 190
+    elif kind == "gantt":
+        spans = []
+        for n in nodes:
+            nums = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", str(n.get("tag") or ""))]
+            spans.append((nums[0], nums[1]) if len(nums) >= 2 else None)
+        max_end = max((s[1] for s in spans if s), default=None)
+        for i, n in enumerate(nodes):
+            y = y0 + i * 84
+            text(44, y + 36, n["label"], 196, 18, 650)
+            line(260, y + 32, 916, y + 32)
+            if spans[i] and max_end:
+                start, stop = spans[i]
+                bx = 260 + 656 * max(0.0, min(start, max_end)) / max_end
+                bw = max(24.0, 656 * max(0.0, stop - start) / max_end)
+            else:
+                bx = 260 + 656 * (i * 0.12 % 0.5)
+                bw = 656 * 0.4
+            rect(bx, y + 16, min(bw, 916 - bx), 34, "#f0ede6" if i % 2 else "#faece4", rule, 4)
+            text(260, y + 72, n.get("detail", ""), 388, 15, 450, muted, 1)
+        end = y0 + total * 84
     elif kind in ("layers", "timeline"):
         for i, n in enumerate(nodes):
             y = y0 + i * 84
