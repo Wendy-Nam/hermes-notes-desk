@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import connection_settings as settings
+import monid_client  # noqa: F401
 import notes_engine as engine
 import server
 from scripts import google_meet_sync
@@ -193,6 +194,80 @@ class ConnectionSettingsTest(unittest.TestCase):
             payload["values"]["LLM_BASE_URL"] = "https://example.org/v1"
             self.assertEqual(self.request(listener, owner, payload, probe=True)[0], 400)
             self.assertEqual(len(calls), 1)
+
+    def test_monid_secret_masking_enabled_flag_and_clear(self):
+        owner = "owner@example.org"
+        key = "monid-fixture-key"
+        listener = self.listen(server.NotesHandler)
+        status, public = self.request(listener, owner, {"values": {
+            "MONID_API_KEY": key, "NOTES_DESK_MONID_ENABLED": "1",
+        }})
+        self.assertEqual(status, 200)
+        self.assertTrue(public["configured"]["MONID_API_KEY"])
+        self.assertEqual(public["values"]["NOTES_DESK_MONID_ENABLED"], "1")
+        self.assertNotIn(key, json.dumps(public))
+        runtime = engine.runtime_config()
+        self.assertEqual(runtime["MONID_API_KEY"], key)
+        self.assertEqual(runtime["NOTES_DESK_MONID_ENABLED"], "1")
+        self.assertEqual(self.request(listener, owner, {"values": {"NOTES_DESK_MONID_ENABLED": "2"}})[0], 400)
+        status, public = self.request(listener, owner, {"clear": ["MONID_API_KEY"]})
+        self.assertEqual(status, 200)
+        self.assertFalse(public["configured"]["MONID_API_KEY"])
+        self.assertNotIn(key, json.dumps(public))
+        self.assertEqual(engine.runtime_config()["MONID_API_KEY"], "")
+
+    def test_monid_probes_draft_and_stored_keys_without_disclosing_them(self):
+        owner = "owner@example.org"
+        old_key, new_key = "old-monid-fixture", "new-monid-fixture"
+        self.env_file.write_text(self.env_data + f"MONID_API_KEY={old_key}\n")
+        listener = self.listen(server.NotesHandler)
+        draft = {"provider": "monid", "values": {
+            "MONID_API_KEY": f" {new_key} ", "NOTES_DESK_MONID_ENABLED": "1",
+        }}
+        with patch("monid_client.probe", return_value=True) as probe:
+            self.assertEqual(self.request(listener, "member@example.org", draft, probe=True)[0], 403)
+            probe.assert_not_called()
+            status, reply = self.request(listener, owner, draft, probe=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(reply["provider"], "monid")
+            self.assertNotIn(new_key, json.dumps(reply))
+            self.assertFalse((self.state / settings.SETTINGS_FILE).exists())
+            self.assertEqual(self.request(listener, owner, {"provider": "monid"}, probe=True)[0], 200)
+            self.assertEqual([call.args[0] for call in probe.call_args_list], [new_key, old_key])
+        status, public = self.request(listener, owner, {"values": {"MONID_API_KEY": new_key}})
+        self.assertEqual(status, 200)
+        self.assertTrue(public["configured"]["MONID_API_KEY"])
+        self.assertNotIn(new_key, json.dumps(public))
+        self.assertEqual(engine.runtime_config()["MONID_API_KEY"], new_key)
+        with patch("monid_client.probe", return_value=True) as probe:
+            self.assertEqual(self.request(listener, owner, {"provider": "monid"}, probe=True)[0], 200)
+            probe.assert_called_once_with(new_key)
+        self.assertEqual(self.request(listener, owner, {"clear": ["MONID_API_KEY"]})[0], 200)
+        with patch("monid_client.probe", return_value=True) as probe:
+            self.assertEqual(self.request(listener, owner, {"provider": "monid"}, probe=True)[0], 400)
+            probe.assert_not_called()
+        self.assertFalse(self.request(listener, owner)[1]["configured"]["MONID_API_KEY"])
+
+    def test_monid_probe_rejects_extra_fields_and_hides_failure(self):
+        key = "invalid-monid-fixture"
+        listener = self.listen(server.NotesHandler)
+        owner = "owner@example.org"
+        payload = {"provider": "monid", "values": {"MONID_API_KEY": key}}
+        with patch("monid_client.probe", return_value=False) as probe:
+            status, reply = self.request(listener, owner, payload, probe=True)
+            self.assertEqual(status, 502)
+            self.assertIn("Monid", reply["error"])
+            self.assertNotIn(key, json.dumps(reply))
+            probe.assert_called_once_with(key)
+            extra = {"provider": "monid", "values": {"MONID_API_KEY": key, "LLM_BASE_URL": "https://example.org/v1"}}
+            self.assertEqual(self.request(listener, owner, extra, probe=True)[0], 400)
+            self.assertEqual(probe.call_count, 1)
+            with_model = {**payload, "model_field": "NOTES_DESK_MONID_ENABLED"}
+            self.assertEqual(self.request(listener, owner, with_model, probe=True)[0], 400)
+            self.assertEqual(probe.call_count, 1)
+            enabled = {"provider": "monid", "values": {"MONID_API_KEY": key, "NOTES_DESK_MONID_ENABLED": "1"}}
+            self.assertEqual(self.request(listener, owner, enabled, probe=True)[0], 502)
+            self.assertEqual(probe.call_count, 2)
 
     def test_image_provider_defaults_to_omniroute_through_model_api(self):
         config = settings._resolve(self.baseline, {})

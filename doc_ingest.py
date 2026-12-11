@@ -55,6 +55,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import notes_engine as ne  # noqa: E402
+import monid_client  # noqa: E402
 from scripts.gemini_pdf_ocr import configured_pdf_ocr  # noqa: E402
 from scripts.korean_pdf_ocr import (  # noqa: E402
     better_retry_text, correct_regions, korean_pages, merge_page, recognition_needs_retry,
@@ -1353,6 +1354,45 @@ def extract_web_article(url: str) -> tuple[str, str, dict[str, Any]]:
     return title[:80], text[:120000], {"source_type": "web"}
 
 
+_TIKTOK_HOST = re.compile(r"(?:[a-z0-9-]+\.)*tiktok\.[a-z]{2,}(?:\.[a-z]{2,})?\Z")
+
+
+def _monid_platform(host: str) -> str | None:
+    if _TIKTOK_HOST.fullmatch(host):
+        return "tiktok"
+    if host in ("reddit.com", "redd.it") or host.endswith((".reddit.com", ".redd.it")):
+        return "reddit"
+    return None
+
+
+def _monid_key_if_enabled(config: dict[str, Any] | None = None) -> str:
+    config = ne.runtime_config() if config is None else config
+    if str(config.get("NOTES_DESK_MONID_ENABLED") or "").strip().lower() in ("1", "true", "yes"):
+        return str(config.get("MONID_API_KEY") or "").strip()
+    return ""
+
+
+def extract_monid(url: str, platform: str, key: str) -> tuple[str, str, dict[str, Any]]:
+    if platform == "tiktok":
+        _step("Monid로 TikTok 자막 가져오는 중")
+        text = monid_client.fetch_tiktok_transcript(url, key).strip()
+        if not text:
+            raise RuntimeError("TikTok 자막을 가져오지 못했습니다.")
+        first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+        title = re.sub(r"^\[[0-9:]+\]\s*", "", first).strip()[:80] or "TikTok 자막"
+        body = f"출처: TikTok\n원문: {url}\n\n## 자막\n\n{text}"
+        return title, body[:120000], {"source_type": "tiktok", "method": "monid:litescrape/tiktok/transcript"}
+    if platform == "reddit":
+        _step("Monid로 Reddit 게시물 가져오는 중")
+        markdown = monid_client.fetch_reddit_post(url, key).strip()
+        if not markdown:
+            raise RuntimeError("Reddit 게시물을 가져오지 못했습니다.")
+        heading = re.search(r"(?m)^#\s*(.+)$", markdown)
+        title = heading.group(1).strip()[:80] if heading else "Reddit 게시물"
+        return title, markdown[:120000], {"source_type": "reddit", "method": "monid:litescrape/reddit/post"}
+    raise ValueError("Monid로 가져올 수 없는 링크입니다.")
+
+
 # ---------------------------------------------------------------------------
 # Unified Ingest Entrypoints
 # ---------------------------------------------------------------------------
@@ -1619,6 +1659,11 @@ def ingest_url(
         return tuple(prefs[pref_key]) if isinstance(prefs.get(pref_key), list) else fallback
 
     selected_templates = default_templates(is_youtube) if templates is None else templates
+    # Disabled/unconfigured Monid keeps the pre-existing per-host routing below (TikTok via
+    # Apify social, Reddit via web); an attempted Monid fetch that fails falls back to the
+    # generic web fetch instead of silently spending Apify/Gemini credits.
+    monid_platform = _monid_platform(host) if not is_youtube else None
+    monid_key = _monid_key_if_enabled() if monid_platform else ""
 
     if is_youtube:
         if analyze_video is True:
@@ -1630,6 +1675,12 @@ def ingest_url(
         else:
             use_video_analysis = bool(selected_templates) if analyze_video is None else analyze_video
             detected_title, raw_text, extra = extract_youtube(u, transcribe_audio=use_video_analysis)
+    elif monid_platform and monid_key:
+        try:
+            detected_title, raw_text, extra = extract_monid(u, monid_platform, monid_key)
+        except Exception:
+            _step("Monid로 가져오지 못해 웹 문서로 다시 시도하는 중")
+            detected_title, raw_text, extra = extract_web_article(u)
     elif host in _SOCIAL_HOSTS:
         detected_title, raw_text, extra = extract_social(u, _SOCIAL_HOSTS[host])
         if templates is None and extra.get("video"):

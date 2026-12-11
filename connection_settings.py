@@ -37,6 +37,7 @@ DEFAULTS = {
     "NOTES_DESK_IMAGE_PROVIDER": "omniroute",
     "NOTES_DESK_IMAGE_BASE_URL": "",
     "NOTES_DESK_PDF_GEMINI_OCR": "0",
+    "NOTES_DESK_MONID_ENABLED": "0",
     "NOTES_DESK_EMBED_PROVIDER": "auto",
     "NOTES_DESK_EMBED_MODEL": "gemini-embedding-001",
     "OPENAI_EMBEDDING_MODEL": "",
@@ -56,7 +57,7 @@ DEFAULTS = {
     **dict.fromkeys(COMPOSIO_ACCOUNTS, ""),
 }
 SECRETS = ("LLM_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "NOTES_DESK_HERMES_API_KEY", "COMPOSIO_API_KEY", "JEV_API_KEY",
-           "APIFY_API_TOKEN", "FIRECRAWL_API_KEY", "NOTES_DESK_NOTION_API_KEY", "NOTES_DESK_IMAGE_API_KEY")
+           "APIFY_API_TOKEN", "FIRECRAWL_API_KEY", "NOTES_DESK_NOTION_API_KEY", "NOTES_DESK_IMAGE_API_KEY", "MONID_API_KEY")
 _LEGACY_KEYS = ("OMNIROUTE_API_KEY", "OPENAI_API_KEY", "API_SERVER_KEY", "APIFY_TOKEN")
 ENDPOINTS = {"LLM_BASE_URL": "LLM_API_KEY", "NOTES_DESK_HERMES_BASE_URL": "NOTES_DESK_HERMES_API_KEY",
              "NOTES_DESK_IMAGE_BASE_URL": "NOTES_DESK_IMAGE_API_KEY"}
@@ -67,6 +68,7 @@ _CHOICES = {
     "NOTES_DESK_JEV": ("0", "1"),
     "NOTES_DESK_JEV_PRIVATE": ("inherit", "0", "1"),
     "NOTES_DESK_PDF_GEMINI_OCR": ("0", "1"),
+    "NOTES_DESK_MONID_ENABLED": ("0", "1"),
     "NOTES_DESK_EMBED_PROVIDER": ("auto", "gemini", "openai"),
     "NOTES_DESK_IMAGE_PROVIDER": ("omniroute", "custom"),
     "NOTES_DESK_GOOGLE_MEET_PROVIDER": ("auto", "google", "composio"),
@@ -198,6 +200,7 @@ def effective_settings(state_dir: Path, baseline: Mapping[str, str]) -> dict[str
 def _public_settings(config: Mapping[str, str]) -> dict:
     values = {key: config[key] for key in DEFAULTS}
     values["NOTES_DESK_JEV"] = "1" if config["NOTES_DESK_JEV"].lower() in ("1", "true", "yes") else "0"
+    values["NOTES_DESK_MONID_ENABLED"] = "1" if str(config.get("NOTES_DESK_MONID_ENABLED") or "").lower() in ("1", "true", "yes") else "0"
     for endpoint in ENDPOINTS:
         try:
             _base_address(values[endpoint])
@@ -497,6 +500,22 @@ def _probe_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict,
         except (ValueError, UnicodeError):
             raise ProbeFailure(502, "Gemini API에서 사용 가능한 모델 목록을 받지 못했습니다.") from None
         return {"provider": "gemini"}
+    if provider == "monid":
+        updates = _validated_patch({k: payload[k] for k in ("values", "clear") if k in payload})
+        if updates.keys() - {"MONID_API_KEY", "NOTES_DESK_MONID_ENABLED"} or model_field is not None:
+            raise ValueError("Monid 키만 입력해 주세요.")
+        config = _resolve(baseline, {**_read_overrides(state_dir), **updates})
+        key = config.get("MONID_API_KEY", "").strip()
+        if not key or not re.fullmatch(r"[!-~]+", key):
+            raise ValueError("유효한 Monid API 키를 입력해 주세요.")
+        try:
+            import monid_client
+            connected = monid_client.probe(key)
+        except Exception:
+            raise ProbeFailure(502, "Monid API에 연결하지 못했습니다. 키를 확인해 주세요.") from None
+        if not connected:
+            raise ProbeFailure(502, "Monid API에 연결하지 못했습니다. 키를 확인해 주세요.")
+        return {"provider": "monid"}
     if provider == "jev":
         from notes_jev import probe_connection
         updates = _validated_patch({k: payload[k] for k in ("values", "clear") if k in payload})

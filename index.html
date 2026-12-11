@@ -1114,7 +1114,7 @@
   .settings-list-row.has-check { grid-template-columns: auto minmax(0, 1fr) auto; }
   .glossary-bulk-bar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 8px 12px; padding: 8px 2px 4px; font-size: var(--text-xs); color: var(--muted);
+    gap: 8px 12px; padding: 8px 0 4px; font-size: var(--text-xs); color: var(--muted);
   }
   .glossary-bulk-left, .glossary-bulk-right, .glossary-bulk-actions {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -1125,6 +1125,10 @@
   }
   .glossary-select-all input, .glossary-example-toggle input, .glossary-row-check input {
     accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
+  }
+  .glossary-select-all {
+    min-width: 36px; min-height: 36px; justify-content: center;
+    padding-left: 4px; box-sizing: border-box;
   }
   .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
   .glossary-row-check {
@@ -7721,7 +7725,7 @@ const modelChoiceLimit = 200;
 const connectionRequestResets = new WeakMap();
 
 function resetConnectionRequests(container) {
-  for (const control of container.querySelectorAll("[data-connection-test], [data-gemini-test], [data-image-test], [data-model-list-load], [data-mcp-settings], [data-meeting-settings]")) {
+  for (const control of container.querySelectorAll("[data-connection-test], [data-gemini-test], [data-monid-test], [data-image-test], [data-model-list-load], [data-mcp-settings], [data-meeting-settings]")) {
     connectionRequestResets.get(control)?.();
   }
 }
@@ -8051,6 +8055,7 @@ const aiConnectionTabs = [
   ["tutor", "튜터"],
   ["model", "일반 모델"],
   ["gemini", "Gemini"],
+  ["monid", "Monid"],
   ["image", "이미지 API"],
   ["hermes", "Hermes"],
   ["jev", "JEV"],
@@ -8110,7 +8115,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
       for (const panel of admin.querySelectorAll("[data-ai-panel]")) {
         panel.hidden = panel.dataset.aiPanel !== selected;
       }
-      admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini" || selected === "image");
+      admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini" || selected === "monid" || selected === "image");
     }
   };
   for (const tab of card.querySelectorAll("[data-ai-tab]")) {
@@ -8351,6 +8356,121 @@ function renderGeminiConnection(panel, data) {
   };
 }
 
+function renderMonidConnection(panel, data) {
+  panel.innerHTML = `
+    <div class="settings-card-head"><h4>Monid API</h4></div>
+    <form class="settings-fields-inset" autocomplete="off">
+      <p class="form-note">TikTok 자막과 Reddit 게시물을 가져올 때 사용합니다. 연결 테스트는 과금되지 않습니다.</p>
+      <div class="settings-editor-grid">
+        ${connectionFieldMarkup(["MONID_API_KEY", "Monid API 키", "secret"], data)}
+        ${connectionFieldMarkup(["NOTES_DESK_MONID_ENABLED", "Monid 사용", "choice", [["0", "꺼짐"], ["1", "켜짐"]]], data)}
+      </div>
+      <div class="connection-actions">
+        <button type="button" class="btn btn-sm" data-monid-test>연결 테스트</button>
+        <button type="submit" class="btn btn-primary btn-sm">Monid 설정 저장</button>
+      </div>
+      <p class="settings-status" data-monid-status role="status" aria-live="polite"></p>
+    </form>`;
+  const form = panel.querySelector("form");
+  const input = form.elements.MONID_API_KEY;
+  const enabledInput = form.elements.NOTES_DESK_MONID_ENABLED;
+  const remove = form.querySelector("[data-connection-clear]");
+  const test = form.querySelector("[data-monid-test]");
+  const submit = form.querySelector('button[type="submit"]');
+  const status = form.querySelector("[data-monid-status]");
+  input.maxLength = 8192;
+  let probe;
+  const enabledChanged = () => enabledInput.value !== (data.values?.NOTES_DESK_MONID_ENABLED ?? "0");
+  const invalidate = () => {
+    probe?.abort();
+    settingsMessage("", false, status);
+    test.disabled = Boolean(probe || remove?.checked);
+    submit.disabled = !input.value.trim() && !remove?.checked && !enabledChanged();
+  };
+  input.oninput = invalidate;
+  enabledInput.onchange = invalidate;
+  if (remove) remove.onchange = () => {
+    input.disabled = remove.checked;
+    if (remove.checked) input.value = "";
+    invalidate();
+  };
+  invalidate();
+  connectionRequestResets.set(test, invalidate);
+
+  test.onclick = async () => {
+    if (probe || form.dataset.saving) return;
+    const key = input.value.trim();
+    const controller = new AbortController();
+    probe = controller;
+    test.disabled = true;
+    const restore = setButtonBusy(test, "확인 중…");
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 18000);
+    settingsMessage("", false, status);
+    try {
+      await reqJson("/api/settings/connections/test", {
+        method: "POST", headers: {"Content-Type": "application/json"}, signal: controller.signal,
+        body: JSON.stringify({provider: "monid", values: {
+          ...(key ? {MONID_API_KEY: key} : {}),
+          NOTES_DESK_MONID_ENABLED: enabledInput.value,
+        }}),
+      });
+      if (!controller.signal.aborted && form.isConnected) settingsMessage("Monid API에 연결했습니다.", false, status);
+    } catch (error) {
+      if (form.isConnected && (timedOut || !controller.signal.aborted)) {
+        const message = timedOut ? "Monid 연결 확인 시간이 초과됐습니다."
+          : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+        settingsMessage(message, true, status);
+      }
+    } finally {
+      clearTimeout(timer);
+      restore();
+      probe = null;
+      test.disabled = Boolean(remove?.checked || form.dataset.saving);
+    }
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.dataset.saving) return;
+    const key = input.value.trim();
+    const clear = Boolean(remove?.checked);
+    if (!key && !clear && !enabledChanged()) return;
+    invalidate();
+    form.dataset.saving = "true";
+    input.disabled = enabledInput.disabled = test.disabled = submit.disabled = true;
+    if (remove) remove.disabled = true;
+    const restore = setButtonBusy(submit, "저장 중…");
+    const values = {NOTES_DESK_MONID_ENABLED: enabledInput.value};
+    if (key) values.MONID_API_KEY = key;
+    try {
+      const saved = await settingsJson("/api/settings/connections", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(clear ? {clear: ["MONID_API_KEY"], values} : {values}),
+      });
+      if (!form.isConnected || !document.getElementById("settingsModal").open) return;
+      data.configured.MONID_API_KEY = saved.configured?.MONID_API_KEY;
+      renderMonidConnection(panel, saved);
+      settingsMessage(clear ? "Monid 키를 삭제했습니다." : "Monid 설정을 저장했습니다.", false,
+        panel.querySelector("[data-monid-status]"));
+      panel.querySelector("[data-connection-secret]")?.focus({preventScroll: true});
+    } catch (error) {
+      if (form.isConnected) settingsMessage(error.message, true, status);
+    } finally {
+      delete form.dataset.saving;
+      restore();
+      input.disabled = Boolean(remove?.checked);
+      enabledInput.disabled = false;
+      test.disabled = Boolean(remove?.checked);
+      submit.disabled = !input.value.trim() && !remove?.checked && !enabledChanged();
+      if (remove) remove.disabled = false;
+    }
+  };
+}
+
 function renderImageConnection(panel, data) {
   const provider = data.values?.NOTES_DESK_IMAGE_PROVIDER === "custom" ? "custom" : "omniroute";
   panel.innerHTML = `
@@ -8541,8 +8661,10 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
       </div>
     </form>
     <section class="ai-subpanel" data-ai-panel="gemini" id="geminiConnection" hidden></section>
+    <section class="ai-subpanel" data-ai-panel="monid" id="monidConnection" hidden></section>
     <section class="ai-subpanel" data-ai-panel="image" id="imageConnection" hidden></section>`;
   renderGeminiConnection(card.querySelector("#geminiConnection"), data);
+  renderMonidConnection(card.querySelector("#monidConnection"), data);
   renderImageConnection(card.querySelector("#imageConnection"), data);
   syncAiTabs();
   const form = card.querySelector("#connectionSettingsForm");
