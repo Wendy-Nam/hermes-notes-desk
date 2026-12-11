@@ -163,6 +163,51 @@
 }
 .note-annotation-error { margin: 9px 0; }
 .note-annotation-error:empty { display: none; }
+.note-annotations-mini-bar, .note-annotations-popover {
+  position: fixed;
+  z-index: 960;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid var(--rule-strong, rgba(20, 22, 29, 0.16));
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--ink, #242a35);
+  box-shadow: 0 16px 40px rgba(20, 22, 29, 0.18), 0 2px 8px rgba(20, 22, 29, 0.08);
+  font-size: .875rem;
+  animation: note-annotations-float-in 140ms var(--ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+@keyframes note-annotations-float-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.note-annotations-popover {
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+.note-annotations-popover .note-annotation-list { margin: 0; }
+.note-annotations-mini-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+}
+.note-annotations-mini-bar .note-annotation-error {
+  flex: 1 1 100%;
+  margin: 2px 4px 0;
+}
+.note-annotations-mini-bar .btn:focus-visible, .note-annotations-popover .btn:focus-visible {
+  outline: 2px solid var(--accent, #d2532e);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-annotations-mini-bar, .note-annotations-popover { animation: none; }
+}
 @media (max-width: 1023px) {
   .note-annotations-rail {
     top: auto;

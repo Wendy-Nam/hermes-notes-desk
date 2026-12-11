@@ -23,6 +23,68 @@ window.NoteAnnotations = (() => {
     return control;
   }
 
+  function hasComment(record) {
+    return !!(record?.text && record.text.trim());
+  }
+
+  function isNarrowViewport() {
+    let narrow = window.innerWidth < 1024;
+    try {
+      if (window.matchMedia) narrow = narrow || window.matchMedia("(max-width: 1023px)").matches;
+    } catch {}
+    return narrow;
+  }
+
+  async function postAnnotations(view, payload) {
+    const {annotations} = await view.request(view.url, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    return annotations;
+  }
+
+  async function deleteRecord(view, record) {
+    const annotations = await postAnnotations(view, {action: "delete", id: record.id});
+    if (!valid(view)) return;
+    view.revision++;
+    view.records = annotations;
+    view.error = false;
+    render(view);
+  }
+
+  function wireDeleteConfirmation(deleteButton, status, armedLabel, run) {
+    const label = deleteButton.textContent;
+    deleteButton.addEventListener("click", async () => {
+      if (deleteButton.disabled) return;
+      if (deleteButton.dataset.confirm !== "true") {
+        deleteButton.dataset.confirm = "true";
+        deleteButton.textContent = armedLabel;
+        if (status) status.textContent = "이 항목을 삭제하려면 한 번 더 눌러 주세요.";
+        return;
+      }
+      deleteButton.disabled = true;
+      if (status) status.textContent = "삭제 중…";
+      try {
+        await run();
+      } catch (failure) {
+        deleteButton.disabled = false;
+        deleteButton.removeAttribute("data-confirm");
+        deleteButton.textContent = label;
+        if (status) status.textContent = failure?.hasServerMessage ? failure.message : "저장하지 못했습니다. 다시 시도해 주세요.";
+      }
+    });
+  }
+
+  function focusBack(el, fallback) {
+    const target = el?.isConnected ? el : fallback;
+    if (!target) return;
+    try {
+      if (target.getAttribute && !target.getAttribute("tabindex") && !["BUTTON", "A", "INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) target.setAttribute("tabindex", "-1");
+      target.focus?.({preventScroll: true});
+    } catch {}
+  }
+
   function textModel(body) {
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
       acceptNode(text) {
@@ -145,6 +207,12 @@ window.NoteAnnotations = (() => {
     if (dialog?.open) dialog.close();
     CSS.highlights?.delete(highlightName);
     if (current) {
+      closeFloating(current);
+      if (current._onDocClick) document.removeEventListener("click", current._onDocClick);
+      if (current._onScrollClose) {
+        document.removeEventListener("scroll", current._onScrollClose, true);
+        window.removeEventListener("resize", current._onScrollClose);
+      }
       if (current.flashTimer) clearTimeout(current.flashTimer);
       if (current._onKeydown) document.removeEventListener("keydown", current._onKeydown);
       if (current._onBodyClick) current.body?.removeEventListener("click", current._onBodyClick);
@@ -178,6 +246,7 @@ window.NoteAnnotations = (() => {
 
   function openRail(view, {invoker = null, focusIndex = null, focus = true} = {}) {
     if (!valid(view) || !view.rail) return;
+    closeFloating(view);
     if (invoker) view.returnFocusTo = invoker;
     view.railOpen = true;
     openedNote = view.itemId;
@@ -195,6 +264,7 @@ window.NoteAnnotations = (() => {
 
   function closeRail(view, {returnFocus = true} = {}) {
     if (!valid(view)) return;
+    closeFloating(view);
     view.railOpen = false;
     if (openedNote === view.itemId) openedNote = null;
     view.rail?.classList.remove("is-open");
@@ -205,13 +275,7 @@ window.NoteAnnotations = (() => {
     if (returnFocus) {
       const target = view.returnFocusTo;
       view.returnFocusTo = null;
-      const el = target?.isConnected ? target : view.entryButton;
-      if (el) {
-        try {
-          if (el.getAttribute && !el.getAttribute("tabindex") && !["BUTTON", "A", "INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) el.setAttribute("tabindex", "-1");
-          el.focus?.({preventScroll: true});
-        } catch {}
-      }
+      focusBack(target, view.entryButton);
     }
   }
 
@@ -243,6 +307,114 @@ window.NoteAnnotations = (() => {
     return false;
   }
 
+  function closeFloating(view, {returnFocus = false} = {}) {
+    if (!view) return;
+    const el = view.floatingEl;
+    view.floatingEl = null;
+    view._floatingEvent = null;
+    if (view._onDocClick) document.removeEventListener("click", view._onDocClick);
+    if (view._onScrollClose) {
+      document.removeEventListener("scroll", view._onScrollClose, true);
+      window.removeEventListener("resize", view._onScrollClose);
+    }
+    el?.remove();
+    const target = view.floatingReturnFocusTo;
+    view.floatingReturnFocusTo = null;
+    if (returnFocus) focusBack(target, view.entryButton);
+  }
+
+  function highlightRect(range, event) {
+    const rects = range.getClientRects ? [...range.getClientRects()] : [];
+    const hit = event
+      ? rects.find(rect => event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom)
+      : null;
+    return hit || rects[0] || range.getBoundingClientRect();
+  }
+
+  function placeFloating(el, rect) {
+    const margin = 12;
+    const gap = 8;
+    const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+    const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const left = Math.max(margin, Math.min(rect.left, Math.max(margin, viewportWidth - margin - width)));
+    let top = rect.bottom + gap;
+    let placement = "below";
+    if (top + height > viewportHeight - margin && rect.top - gap - height >= margin) {
+      top = rect.top - gap - height;
+      placement = "above";
+    } else if (top + height > viewportHeight - margin) {
+      top = Math.max(margin, viewportHeight - margin - height);
+    }
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.dataset.placement = placement;
+  }
+
+  function openFloating(view, el, hit, invoker, event) {
+    closeFloating(view);
+    view.floatingEl = el;
+    view.floatingReturnFocusTo = invoker || null;
+    view._floatingEvent = event || null;
+    document.body.append(el);
+    placeFloating(el, highlightRect(hit.range, event));
+    document.addEventListener("click", view._onDocClick);
+    document.addEventListener("scroll", view._onScrollClose, {capture: true, passive: true});
+    window.addEventListener("resize", view._onScrollClose);
+    try {
+      el.focus?.({preventScroll: true});
+    } catch {}
+  }
+
+  function buildMiniBar(view, record) {
+    const bar = node("div", "", "note-annotations-mini-bar");
+    bar.tabIndex = -1;
+    bar.setAttribute("role", "dialog");
+    bar.setAttribute("aria-label", "하이라이트");
+    const status = node("p", "", "note-annotation-error");
+    status.setAttribute("role", "status");
+    const add = button("주석 추가", () => {
+      closeFloating(view);
+      openEditor(view, record);
+    }, "btn btn-primary btn-sm");
+    const remove = node("button", "하이라이트 삭제", "btn btn-ghost btn-sm note-annotations-mini-delete");
+    remove.type = "button";
+    wireDeleteConfirmation(remove, status, "하이라이트 삭제 확인", async () => {
+      await deleteRecord(view, record);
+      closeFloating(view);
+    });
+    bar.append(add, remove, status);
+    return bar;
+  }
+
+  function openMiniBar(view, hit, invoker, event) {
+    openFloating(view, buildMiniBar(view, hit.record), hit, invoker, event);
+  }
+
+  function buildPopover(view, hit) {
+    const popover = node("div", "", "note-annotations-popover");
+    popover.tabIndex = -1;
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", "주석");
+    const card = buildCard(view, hit.record, {
+      index: hit.index,
+      range: hit.range,
+      showDelete: true,
+      onEdit: () => closeFloating(view),
+      onSeek: () => closeFloating(view),
+      onDelete: () => closeFloating(view),
+    });
+    const list = node("ul", "", "note-annotation-list");
+    list.append(card);
+    popover.append(list);
+    return popover;
+  }
+
+  function openPopover(view, hit, invoker, event) {
+    openFloating(view, buildPopover(view, hit), hit, invoker, event);
+  }
+
   function onBodyClick(view, event) {
     if (!valid(view) || !view.ranges?.length || dialog?.open) return;
     if (event.target.closest?.("button, a, input, textarea, select, svg, .passage-visual, .inline-visual, .mermaid")) return;
@@ -251,7 +423,15 @@ window.NoteAnnotations = (() => {
     const hit = view.ranges.find(({range}) => rangeContainsPoint(range, event.clientX, event.clientY));
     if (!hit) return;
     const invoker = hit.range.startContainer.parentElement?.closest?.("p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, .turn-text") || hit.range.startContainer.parentElement || view.body;
-    openRail(view, {invoker, focusIndex: hit.index});
+    if (!hasComment(hit.record)) {
+      openMiniBar(view, hit, invoker, event);
+      return;
+    }
+    if (isNarrowViewport()) {
+      openRail(view, {invoker, focusIndex: hit.index});
+      return;
+    }
+    openPopover(view, hit, invoker, event);
   }
 
   function formattedTime(ms) {
@@ -268,8 +448,57 @@ window.NoteAnnotations = (() => {
     selection.addRange(range);
   }
 
+  function buildCard(view, record, {index = null, range = null, showDelete = false, onEdit = null, onSeek = null, onDelete = null} = {}) {
+    const card = node("li", "", "note-annotation-item");
+    if (index != null) card.dataset.annotationIndex = String(index);
+    if (record.id) card.dataset.annotationId = record.id;
+    card.tabIndex = -1;
+    const actions = node("div", "", "note-annotation-actions");
+    const edit = button("편집", () => {
+      onEdit?.();
+      openEditor(view, record);
+    }, "btn btn-ghost btn-sm");
+    edit.setAttribute("aria-label", record.kind === "memo" ? "메모 편집" : "주석 편집");
+    actions.append(edit);
+    let deleteStatus = null;
+    if (showDelete && record.id) {
+      deleteStatus = node("p", "", "note-annotation-error");
+      deleteStatus.setAttribute("role", "status");
+      const remove = node("button", "삭제", "btn btn-ghost btn-sm note-annotation-delete");
+      remove.type = "button";
+      remove.setAttribute("aria-label", record.kind === "memo" ? "메모 삭제" : "주석 삭제");
+      wireDeleteConfirmation(remove, deleteStatus, "삭제 확인", async () => {
+        await deleteRecord(view, record);
+        onDelete?.();
+      });
+      actions.append(remove);
+    }
+    if (record.kind === "underline") {
+      card.append(node("blockquote", record.anchor.quote, "note-annotation-quote"));
+      if (range) {
+        actions.prepend(button("구절 보기", () => {
+          const freshRange = findRange(textModel(view.body), record.anchor);
+          if (freshRange) showRange(freshRange);
+          onSeek?.();
+        }, "btn btn-ghost btn-sm"));
+      } else {
+        card.append(node("span", "현재 본문에서 위치를 찾지 못했습니다.", "note-annotation-hint"));
+      }
+    } else if (record.time_ms != null) {
+      const timestamp = formattedTime(record.time_ms);
+      card.append(view.seek
+        ? button(timestamp, () => view.seek(record.time_ms / 1000), "btn btn-ghost btn-sm note-annotation-time")
+        : node("span", timestamp, "note-annotation-time"));
+    }
+    if (hasComment(record)) card.append(node("p", record.text, "note-annotation-text"));
+    if (deleteStatus) card.append(deleteStatus);
+    card.append(actions);
+    return card;
+  }
+
   function render(view) {
     if (!valid(view)) return;
+    closeFloating(view);
     if (view.error) {
       view.ranges = [];
       view.cardsByIndex = [];
@@ -291,36 +520,15 @@ window.NoteAnnotations = (() => {
     const ranges = [];
     const hits = [];
     const cards = entries.map((record, index) => {
-      const card = node("li", "", "note-annotation-item");
-      card.dataset.annotationIndex = String(index);
-      if (record.id) card.dataset.annotationId = record.id;
-      card.tabIndex = -1;
-      const actions = node("div", "", "note-annotation-actions");
-      const edit = button("편집", () => openEditor(view, record), "btn btn-ghost btn-sm");
-      edit.setAttribute("aria-label", record.kind === "memo" ? "메모 편집" : "주석 편집");
-      actions.append(edit);
+      let range = null;
       if (record.kind === "underline") {
-        const range = findRange(model, record.anchor);
-        card.append(node("blockquote", record.anchor.quote, "note-annotation-quote"));
+        range = findRange(model, record.anchor);
         if (range) {
           ranges.push(range);
           hits.push({range, record, index});
-          actions.prepend(button("구절 보기", () => {
-            const freshRange = findRange(textModel(view.body), record.anchor);
-            if (freshRange) showRange(freshRange);
-          }, "btn btn-ghost btn-sm"));
-        } else {
-          card.append(node("span", "현재 본문에서 위치를 찾지 못했습니다.", "note-annotation-hint"));
         }
-      } else if (record.time_ms != null) {
-        const timestamp = formattedTime(record.time_ms);
-        card.append(view.seek
-          ? button(timestamp, () => view.seek(record.time_ms / 1000), "btn btn-ghost btn-sm note-annotation-time")
-          : node("span", timestamp, "note-annotation-time"));
       }
-      if (record.text) card.append(node("p", record.text, "note-annotation-text"));
-      card.append(actions);
-      return card;
+      return buildCard(view, record, {index, range});
     });
     view.ranges = hits;
     view.cardsByIndex = cards;
@@ -375,7 +583,8 @@ window.NoteAnnotations = (() => {
     const railTitle = node("h2", "메모", "note-annotations-rail-title");
     const view = {body, itemId, viewKey, entryBar, entryButton, label, entries, backdrop, rail, railTitle,
       closeButton: null, request, toast, seek, records: [], revision: 0, ranges: [], cardsByIndex: [],
-      railOpen: false, returnFocusTo: null, flashTimer: null, _onBodyClick: null, _onKeydown: null,
+      railOpen: false, returnFocusTo: null, floatingEl: null, floatingReturnFocusTo: null, _floatingEvent: null,
+      flashTimer: null, _onBodyClick: null, _onKeydown: null, _onDocClick: null, _onScrollClose: null,
       url: `/api/items/${encodeURIComponent(itemId)}/annotations`};
     const addButton = button("메모 추가", () => openEditor(view, {kind: "memo"}), "btn btn-primary btn-sm note-annotations-rail-add");
     const closeButton = button("×", () => closeRail(view), "btn btn-ghost btn-sm note-annotations-rail-close");
@@ -388,8 +597,26 @@ window.NoteAnnotations = (() => {
     backdrop.addEventListener("click", () => closeRail(view));
     view._onBodyClick = event => onBodyClick(view, event);
     body.addEventListener("click", view._onBodyClick);
+    view._onDocClick = event => {
+      if (!valid(view) || !view.floatingEl) return;
+      if (event === view._floatingEvent) {
+        view._floatingEvent = null;
+        return;
+      }
+      if (view.floatingEl.contains(event.target)) return;
+      closeFloating(view);
+    };
+    view._onScrollClose = () => {
+      if (valid(view)) closeFloating(view);
+    };
     view._onKeydown = event => {
-      if (event.key === "Escape" && valid(view) && view.railOpen && !dialog?.open) closeRail(view);
+      if (event.key !== "Escape" || !valid(view) || dialog?.open) return;
+      if (view.floatingEl) {
+        event.preventDefault();
+        closeFloating(view, {returnFocus: true});
+        return;
+      }
+      if (view.railOpen) closeRail(view);
     };
     document.addEventListener("keydown", view._onKeydown);
     body.before(entryBar);
@@ -400,6 +627,7 @@ window.NoteAnnotations = (() => {
 
   function openEditor(view, record) {
     if (!valid(view) || dialog?.open || document.querySelector("dialog[open]")) return;
+    closeFloating(view);
     dialog = node("dialog", "", "note-annotation-dialog");
     const heading = node("h2", record.kind === "memo" ? (record.id ? "메모 편집" : "메모 추가")
       : (record.id ? "주석 편집" : "밑줄·주석"));
@@ -419,14 +647,11 @@ window.NoteAnnotations = (() => {
     const cancel = button("취소", () => dialog.close());
     const save = node("button", "저장", "btn btn-primary");
     save.type = "submit";
-    const remove = record.id ? button("삭제", () => {
-      if (remove.dataset.confirm === "true") void send({action: "delete", id: record.id});
-      else {
-        remove.dataset.confirm = "true";
-        remove.textContent = "삭제 확인";
-        error.textContent = "이 항목을 삭제하려면 한 번 더 눌러 주세요.";
-      }
-    }) : null;
+    const remove = record.id ? node("button", "삭제", "btn btn-sm") : null;
+    if (remove) {
+      remove.type = "button";
+      wireDeleteConfirmation(remove, error, "삭제 확인", () => send({action: "delete", id: record.id}));
+    }
     if (remove) actions.append(remove);
     actions.append(cancel, save);
     if (record.anchor) form.append(node("blockquote", record.anchor.quote, "note-annotation-quote"));
@@ -449,11 +674,7 @@ window.NoteAnnotations = (() => {
       for (const control of form.elements) control.disabled = true;
       error.textContent = "저장 중…";
       try {
-        const {annotations} = await view.request(view.url, {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify(payload),
-        });
+        const annotations = await postAnnotations(view, payload);
         if (valid(view)) {
           view.revision++;
           view.records = annotations;
