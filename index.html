@@ -549,6 +549,9 @@
   .md-body hr:has(+ h2), .md-body hr + hr { display: none; }
   .md-body strong { color: var(--ink-strong); font-weight: 650; }
   .md-body a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+  .md-body .notion-citation { margin-inline: .15em; white-space: nowrap; }
+  .md-body .notion-citation a { text-decoration: none; font-weight: 600; }
+  .md-body .notion-citation a:hover { text-decoration: underline; }
   .md-body code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em;
     background: rgba(20, 22, 29, 0.055); padding: 2px 6px; border-radius: 5px;
@@ -3235,8 +3238,64 @@ function noteAssetUrl(itemId, group, filename) {
   return api(`/api/${group}/${encodeURIComponent(itemId)}/${encodeURIComponent(filename)}`);
 }
 
+const notionCitation = /\\?\[\\?\^<?(https:\/\/(?:app\.notion\.com|www\.notion\.so|notion\.so)\/[^\s<>\[\]\\]+)>?\\?\]/i;
+const notionMeetingTag = /^ {0,3}<\/?meeting-notes(?:-section-(?:summary|notes|transcript))?(?:[ \t][^>\n]*)?>[ \t]*(?:\n|$)/im;
+const notionEscapedHeading = /^ {0,3}(?=[\\#]*\\#)((?:\\?#){1,6})[ \t]+([^\n]+)(?:\n|$)/m;
+const citationAtStart = new RegExp(`^${notionCitation.source}`, "i");
+const meetingTagAtStart = new RegExp(notionMeetingTag.source, "i");
+const escapedHeadingAtStart = new RegExp(notionEscapedHeading.source);
+
+function editorialMarkdownParser(text, isNotion) {
+  const hasCitations = notionCitation.test(text);
+  const hasTags = notionMeetingTag.test(text);
+  if (!isNotion && !hasCitations && !hasTags) return marked;
+  const extensions = [];
+  const references = new Map();
+  if (hasCitations) extensions.push({
+    name: "notionCitation",
+    level: "inline",
+    start(src) { return src.match(notionCitation)?.index; },
+    tokenizer(src) {
+      const match = src.match(citationAtStart);
+      if (match) return {type: "notionCitation", raw: match[0], url: match[1]};
+    },
+    renderer({url}) {
+      if (!references.has(url)) references.set(url, references.size + 1);
+      const number = references.get(url);
+      const label = `Notion 출처 ${number}`;
+      return `<sup class="notion-citation"><a href="${escapeHtml(url)}" rel="noopener noreferrer" aria-label="${label}" title="${label}">[${number}]</a></sup>`;
+    },
+  });
+  if (hasTags) extensions.push({
+    name: "notionMeetingTag",
+    level: "block",
+    start(src) { return src.match(notionMeetingTag)?.index; },
+    tokenizer(src) {
+      const match = src.match(meetingTagAtStart);
+      if (match) return {type: "notionMeetingTag", raw: match[0]};
+    },
+    renderer() { return ""; },
+  });
+  if (notionEscapedHeading.test(text)) extensions.push({
+    name: "notionEscapedHeading",
+    level: "block",
+    start(src) { return src.match(notionEscapedHeading)?.index; },
+    tokenizer(src) {
+      const match = src.match(escapedHeadingAtStart);
+      if (!match) return;
+      return {
+        type: "notionEscapedHeading", raw: match[0], depth: match[1].replaceAll("\\", "").length,
+        tokens: this.lexer.inline(match[2].trim()),
+      };
+    },
+    renderer({depth, tokens}) { return `<h${depth}>${this.parser.parseInline(tokens)}</h${depth}>\n`; },
+  });
+  return extensions.length ? new marked.Marked({extensions}) : marked;
+}
+
 function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = true) {
   if (!window.marked || !window.DOMPurify) return `<pre>${escapeHtml(mdText)}</pre>`;
+  const parser = editorialMarkdownParser(mdText, itemId && state.detail?.meta?.source_type === "notion");
   // Handle inline math tokens cleanly outside code fences before Marked runs
   const fenceParts = mdText.split(/(```[\s\S]*?```)/g);
   const preprocessed = fenceParts.map((part, idx) => {
@@ -3258,13 +3317,13 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
         i++;
         bodyLines.push(lines[i].trim().replace(/^>\s?/, ""));
       }
-      const inner = marked.parse(bodyLines.join("\n"));
+      const inner = parser.parse(bodyLines.join("\n"));
       out.push(`\n<div class="callout callout-${ctype}"><div class="callout-title">${lblMap[ctype]}</div><div>${inner}</div></div>\n`);
     } else {
       out.push(ln);
     }
   }
-  let html = marked.parse(out.join("\n"));
+  let html = parser.parse(out.join("\n"));
   // Fix leftover **bold** spans followed immediately by Korean particles (e.g. **단어**야) outside code blocks
   html = html.split(/(<code[\s\S]*?<\/code>|<pre[\s\S]*?<\/pre>)/gi).map((seg, idx) =>
     idx % 2 === 1 ? seg : seg.replace(/\*\*([^<*\n]+?)\*\*/g, "<strong>$1</strong>")
@@ -3294,6 +3353,10 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
   if (!itemId) return DOMPurify.sanitize(html, options);
   const template = document.createElement("template");
   template.content.append(DOMPurify.sanitize(html, {...options, RETURN_DOM_FRAGMENT: true}));
+  for (const link of template.content.querySelectorAll(".notion-citation > a[href]")) {
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
   for (const image of template.content.querySelectorAll("img[src]")) {
     const local = image.getAttribute("src").match(/^(?:\.\/)?(?:(images)\/(view_[\w.-]+\.(?:png|jpe?g|webp))|(diagrams)\/(view_[\w.-]+\.svg))$/i);
     if (!local) continue;
@@ -3304,7 +3367,7 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     if (imageName) image.dataset.inlineImage = imageName;
     else image.dataset.inlineDiagram = diagramName;
   }
-  enableNoteTasks(template.content, mdText, itemId, viewKey);
+  enableNoteTasks(template.content, mdText, itemId, viewKey, parser);
   return template.innerHTML;
 }
 
@@ -3327,28 +3390,29 @@ function taskSourceLines(markdown) {
   return {lines, tasks};
 }
 
-function taskLabel(text) {
-  return text.replace(/\s+/g, " ").trim();
+function taskLabel(node) {
+  node.querySelectorAll(".notion-citation").forEach(citation => citation.remove());
+  return node.textContent.replace(/\s+/g, " ").trim();
 }
 
 function taskRequestKey(itemId, viewKey, text) { return JSON.stringify([itemId, viewKey, text]); }
 
-function enableNoteTasks(fragment, markdown, itemId, viewKey) {
+function enableNoteTasks(fragment, markdown, itemId, viewKey, parser) {
   fragment.querySelectorAll("[data-note-task]").forEach(el => el.removeAttribute("data-note-task"));
   if (!viewKey || !Object.hasOwn(state.detail?.views || {}, viewKey)) return;
   const checkboxes = [...fragment.querySelectorAll('li input[type="checkbox"][disabled]')];
   if (!checkboxes.length) return;
   const candidates = new Map();
   for (const {text, match} of taskSourceLines(markdown).tasks) {
-    const content = DOMPurify.sanitize(marked.parseInline(text), {RETURN_DOM_FRAGMENT: true});
-    const label = taskLabel(content.textContent);
+    const content = DOMPurify.sanitize(parser.parseInline(text), {RETURN_DOM_FRAGMENT: true});
+    const label = taskLabel(content);
     candidates.set(label, candidates.has(label) ? null : {text, done: match[2].toLowerCase() === "x"});
   }
   const displayed = new Map();
   for (const checkbox of checkboxes) {
     const item = checkbox.closest("li").cloneNode(true);
     item.querySelectorAll("ul, ol, input").forEach(el => el.remove());
-    const label = taskLabel(item.textContent);
+    const label = taskLabel(item);
     displayed.set(label, displayed.has(label) ? null : checkbox);
   }
   for (const [label, control] of displayed) {
@@ -3525,7 +3589,7 @@ async function renderReaderContent() {
       : meta.plaud_id ? "이 PLAUD 녹음의 음성 파일을 찾을 수 없습니다." : "음성 파일 없음 · 텍스트 전용 전사");
     const coverage = recordingCoverageNotice(d);
     if (coverage) notices.push(coverage);
-    bodyHtml = notices.map(text => `<div class="audio-missing-note">${escapeHtml(text)}</div>`).join("") + (isGoogleMeet(d)
+    bodyHtml = notices.map(text => `<div class="audio-missing-note">${escapeHtml(text)}</div>`).join("") + (isGoogleMeet(d) || meta.source_type === "notion"
       ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, "", true)}</div>`
       : renderFormattedTranscript(currentMarkdownText()));
   } else {
