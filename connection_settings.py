@@ -80,6 +80,7 @@ _MODELS_MAX_BYTES = 8 * 1024 * 1024
 _MODELS_MAX_PAGES = 5
 _MODELS_MAX_RESULTS = 16_384
 _MODELS_MAX_RESULT_BYTES = 2 * 1024 * 1024
+_GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 
 class ConnectionConflict(ValueError):
@@ -406,6 +407,28 @@ def _probe_settings(state_dir: Path, baseline: Mapping[str, str], payload: dict,
         raise ValueError("연결 테스트 요청 형식을 확인해 주세요.")
     provider = payload.get("provider")
     model_field = payload.get("model_field")
+    if provider == "gemini":
+        updates = _validated_patch({k: payload[k] for k in ("values", "clear") if k in payload})
+        if updates.keys() - {"GEMINI_API_KEY"} or model_field is not None:
+            raise ValueError("Gemini 키만 입력해 주세요.")
+        config = _resolve(baseline, {**_read_overrides(state_dir), **updates})
+        key = config.get("GEMINI_API_KEY", "").strip()
+        if not key or not re.fullmatch(r"[!-~]+", key):
+            raise ValueError("유효한 Gemini API 키를 입력해 주세요.")
+        try:
+            raw, _ = _provider_request(_GEMINI_API_URL, "", "/models?pageSize=1",
+                                       deadline=time.monotonic() + 12, max_bytes=_PROBE_MAX_BYTES,
+                                       headers={"x-goog-api-key": key})
+            response = json.loads(raw)
+            if not isinstance(response, dict) or not isinstance(response.get("models"), list) or not response["models"]:
+                raise ValueError
+        except ProbeFailure as error:
+            message = ("Gemini 연결 확인 시간이 초과됐습니다." if error.status == 504
+                       else "Gemini API에 연결하지 못했습니다. 키와 Google AI Studio의 프로젝트 설정을 확인해 주세요.")
+            raise ProbeFailure(error.status, message) from None
+        except (ValueError, UnicodeError):
+            raise ProbeFailure(502, "Gemini API에서 사용 가능한 모델 목록을 받지 못했습니다.") from None
+        return {"provider": "gemini"}
     if provider == "jev":
         from notes_jev import probe_connection
         updates = _validated_patch({k: payload[k] for k in ("values", "clear") if k in payload})

@@ -149,6 +149,51 @@ class ConnectionSettingsTest(unittest.TestCase):
         self.assertFalse(self.request(listener, login)[1]["configured"]["JEV_API_KEY"])
         self.assertEqual(self.request(listener, login, {"provider": "jev"}, probe=True)[0], 400)
 
+    def test_gemini_probes_draft_and_stored_keys_without_disclosing_them(self):
+        owner = "owner@example.org"
+        old_key, new_key = "old-gemini-fixture", "new-gemini-fixture"
+        self.env_file.write_text(self.env_data + f"GEMINI_API_KEY={old_key}\n")
+        endpoint, calls = self.model_fixture(lambda path: (200, {"models": [{"name": new_key}]}, {}))
+        listener = self.listen(server.NotesHandler)
+        draft = {"provider": "gemini", "values": {"GEMINI_API_KEY": f" {new_key} "}}
+        stored = {"provider": "gemini"}
+        with patch.object(settings, "_GEMINI_API_URL", endpoint):
+            self.assertEqual(self.request(listener, "member@example.org", draft, probe=True)[0], 403)
+            self.assertFalse(calls)
+            status, reply = self.request(listener, owner, draft, probe=True)
+            self.assertEqual(status, 200)
+            self.assertNotIn(new_key, json.dumps(reply))
+            self.assertFalse((self.state / settings.SETTINGS_FILE).exists())
+            self.assertEqual(self.request(listener, owner, stored, probe=True)[0], 200)
+            self.assertEqual([h["x-goog-api-key"] for _, h in calls], [new_key, old_key])
+            for path, headers in calls:
+                self.assertEqual(path, "/v1/models?pageSize=1")
+                self.assertIsNone(headers["Authorization"])
+            status, public = self.request(listener, owner, {"values": {"GEMINI_API_KEY": new_key}})
+            self.assertEqual(status, 200)
+            self.assertTrue(public["configured"]["GEMINI_API_KEY"])
+            self.assertNotIn(new_key, json.dumps(public))
+            self.assertEqual(engine.runtime_config()["GEMINI_API_KEY"], new_key)
+            self.assertEqual(self.request(listener, owner, {"clear": ["GEMINI_API_KEY"]})[0], 200)
+            self.assertEqual(self.request(listener, owner, stored, probe=True)[0], 400)
+            self.assertFalse(self.request(listener, owner)[1]["configured"]["GEMINI_API_KEY"])
+            self.assertEqual(len(calls), 2)
+
+    def test_gemini_probe_hides_provider_error_body_and_disallows_extra_settings(self):
+        key = "invalid-gemini-fixture"
+        endpoint, calls = self.model_fixture(lambda path: (400, {"error": key}, {}))
+        listener = self.listen(server.NotesHandler)
+        payload = {"provider": "gemini", "values": {"GEMINI_API_KEY": key}}
+        owner = "owner@example.org"
+        with patch.object(settings, "_GEMINI_API_URL", endpoint):
+            status, reply = self.request(listener, owner, payload, probe=True)
+            self.assertEqual(status, 502)
+            self.assertNotIn(key, json.dumps(reply))
+            self.assertIn("Gemini API", reply["error"])
+            payload["values"]["LLM_BASE_URL"] = "https://example.org/v1"
+            self.assertEqual(self.request(listener, owner, payload, probe=True)[0], 400)
+            self.assertEqual(len(calls), 1)
+
     def test_model_discovery_follows_only_opaque_pagination_and_masks_credentials(self):
         key = "actual-candidate-fixture-key"
 

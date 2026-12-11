@@ -1343,7 +1343,7 @@
   .ingest-footer { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; margin: auto -22px 0; padding: 14px 22px; border-top: 1px solid var(--rule); background: var(--surface); }
   .ingest-footer button { min-height: 37px; padding-inline: 16px; }
   .ingest-footer button:disabled { opacity: .48; cursor: default; }
-  .recording-progress { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); }
+  .recording-progress { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 9px; background: var(--canvas); width: min(440px, calc(100vw - 24px)); box-sizing: border-box; }
   .recording-progress p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
   .recording-progress progress { width: 100%; height: 5px; accent-color: var(--accent); }
   .recording-indicator { margin: 0 12px 7px; text-align: left; }
@@ -1360,7 +1360,7 @@
   }
   .rag-hit-card:hover { background: #EFEFEB; }
 
-  .toast-action { margin-left: 10px; padding: 2px 10px; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 99px;
+  .toast-action { margin-inline-start: 8px; padding: 2px 10px; border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 99px;
     background: transparent; color: #fff; font: inherit; cursor: pointer; }
   .chat-edit-change del { background: #fde2e1; color: #8a1c17; text-decoration: line-through; }
   .chat-edit-change ins { background: #dff3e4; color: #14532d; text-decoration: none; }
@@ -1374,8 +1374,10 @@
   @media (prefers-reduced-motion: reduce) { [aria-busy="true"]::before { animation-duration: 2s; } }
   .toast {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-    background: var(--ink-strong); color: #fff; padding: 9px 18px; border-radius: 99px;
-    font-size: var(--text-sm); font-weight: 600; z-index: 9999; display: none;
+    width: min(440px, calc(100vw - 24px)); box-sizing: border-box;
+    background: var(--ink-strong); color: #fff; padding: 9px 18px; border-radius: 14px;
+    font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums;
+    text-align: center; overflow-wrap: anywhere; z-index: 9999; display: none;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
   }
 
@@ -1463,7 +1465,7 @@
     .generation-notice { grid-template-columns: minmax(0, 1fr); padding: 9px 12px; gap: 8px; }
     .generation-notice-actions { width: 100%; }
     .meeting-schedule-grid { grid-template-columns: minmax(0, 1fr); }
-    .toast { bottom: max(80px, calc(env(safe-area-inset-bottom) + 72px)); max-width: calc(100vw - 24px); text-align: center; }
+    .toast { bottom: max(80px, calc(env(safe-area-inset-bottom) + 72px)); }
   }
 
   @media (max-width: 430px) {
@@ -2093,7 +2095,7 @@
         <div class="field"><label for="ingestSeries">시리즈</label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
       </div>
     </details>
-    <div class="ingest-footer"><button class="btn" type="button" id="ingestClose" onclick="closeIngestModal()">취소</button><button class="btn" type="button" id="ingestGeminiVideo" hidden disabled onclick="submitUrlIngest({analyzeVideo: true})">Gemini 시청 노트</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
+    <div class="ingest-footer"><button class="btn" type="button" id="ingestClose" onclick="closeIngestModal()">취소</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
   </form>
 </dialog>
 
@@ -7659,7 +7661,6 @@ const connectionGroups = [
   ]},
   {key: "embedding", title: "검색 임베딩 · PDF 문자 인식", fields: [
     ["NOTES_DESK_EMBED_PROVIDER", "임베딩 경로", "choice", [["auto", "자동 · Gemini API 우선"], ["openai", "일반 모델 API (OmniRoute 등)"], ["gemini", "Gemini API 직접 연결"]]],
-    ["GEMINI_API_KEY", "Gemini API 키", "secret"],
     ["NOTES_DESK_PDF_GEMINI_OCR", "PDF 확인 권장 페이지", "choice", [["0", "서버 OCR만 사용"], ["1", "확인 권장 페이지만 Gemini로 재인식"]]],
     ["NOTES_DESK_EMBED_MODEL", "Gemini 임베딩 모델"],
     ["OPENAI_EMBEDDING_MODEL", "일반 모델 API의 임베딩 모델"],
@@ -7711,7 +7712,7 @@ const modelChoiceLimit = 200;
 const connectionRequestResets = new WeakMap();
 
 function resetConnectionRequests(container) {
-  for (const control of container.querySelectorAll("[data-connection-test], [data-model-list-load], [data-mcp-settings], [data-meeting-settings]")) {
+  for (const control of container.querySelectorAll("[data-connection-test], [data-gemini-test], [data-model-list-load], [data-mcp-settings], [data-meeting-settings]")) {
     connectionRequestResets.get(control)?.();
   }
 }
@@ -8040,6 +8041,7 @@ function bindConnectionTest(form, button) {
 const aiConnectionTabs = [
   ["tutor", "튜터"],
   ["model", "일반 모델"],
+  ["gemini", "Gemini"],
   ["hermes", "Hermes"],
   ["jev", "JEV"],
   ["youtube", "크롤링"],
@@ -8098,6 +8100,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
       for (const panel of admin.querySelectorAll("[data-ai-panel]")) {
         panel.hidden = panel.dataset.aiPanel !== selected;
       }
+      admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini");
     }
   };
   for (const tab of card.querySelectorAll("[data-ai-tab]")) {
@@ -8235,6 +8238,109 @@ function renderTutorPersona(container, data, profile, onSaved) {
   };
 }
 
+function renderGeminiConnection(panel, data) {
+  panel.innerHTML = `
+    <div class="settings-card-head"><h4>Gemini API</h4></div>
+    <form class="settings-fields-inset" autocomplete="off">
+      <p class="form-note">YouTube 영상 분석, PDF 문자 인식, 검색 임베딩 등 Gemini 직접 연결에 사용합니다.</p>
+      ${connectionFieldMarkup(["GEMINI_API_KEY", "Gemini API 키", "secret"], data)}
+      <div class="connection-actions">
+        <button type="button" class="btn btn-sm" data-gemini-test>연결 테스트</button>
+        <button type="submit" class="btn btn-primary btn-sm">Gemini 키 저장</button>
+      </div>
+      <p class="settings-status" data-gemini-status role="status" aria-live="polite"></p>
+    </form>`;
+  const form = panel.querySelector("form");
+  const input = form.elements.GEMINI_API_KEY;
+  const remove = form.querySelector("[data-connection-clear]");
+  const test = form.querySelector("[data-gemini-test]");
+  const submit = form.querySelector('button[type="submit"]');
+  const status = form.querySelector("[data-gemini-status]");
+  input.maxLength = 8192;
+  let probe;
+  const invalidate = () => {
+    probe?.abort();
+    settingsMessage("", false, status);
+    test.disabled = Boolean(probe || remove?.checked);
+    submit.disabled = !input.value.trim() && !remove?.checked;
+  };
+  input.oninput = invalidate;
+  if (remove) remove.onchange = () => {
+    input.disabled = remove.checked;
+    if (remove.checked) input.value = "";
+    invalidate();
+  };
+  invalidate();
+  connectionRequestResets.set(test, invalidate);
+
+  test.onclick = async () => {
+    if (probe || form.dataset.saving) return;
+    const key = input.value.trim();
+    const controller = new AbortController();
+    probe = controller;
+    test.disabled = true;
+    const restore = setButtonBusy(test, "확인 중…");
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 18000);
+    settingsMessage("", false, status);
+    try {
+      await reqJson("/api/settings/connections/test", {
+        method: "POST", headers: {"Content-Type": "application/json"}, signal: controller.signal,
+        body: JSON.stringify({provider: "gemini", values: key ? {GEMINI_API_KEY: key} : {}}),
+      });
+      if (!controller.signal.aborted && form.isConnected) settingsMessage("Gemini API에 연결했습니다.", false, status);
+    } catch (error) {
+      if (form.isConnected && (timedOut || !controller.signal.aborted)) {
+        const message = timedOut ? "Gemini 연결 확인 시간이 초과됐습니다."
+          : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+        settingsMessage(message, true, status);
+      }
+    } finally {
+      clearTimeout(timer);
+      restore();
+      probe = null;
+      test.disabled = Boolean(remove?.checked || form.dataset.saving);
+    }
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.dataset.saving) return;
+    const key = input.value.trim();
+    const clear = Boolean(remove?.checked);
+    if (!key && !clear) return;
+    invalidate();
+    form.dataset.saving = "true";
+    input.disabled = test.disabled = submit.disabled = true;
+    if (remove) remove.disabled = true;
+    const restore = setButtonBusy(submit, "저장 중…");
+    try {
+      const saved = await settingsJson("/api/settings/connections", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(clear ? {clear: ["GEMINI_API_KEY"]} : {values: {GEMINI_API_KEY: key}}),
+      });
+      if (!form.isConnected || !document.getElementById("settingsModal").open) return;
+      data.configured.GEMINI_API_KEY = saved.configured.GEMINI_API_KEY;
+      renderGeminiConnection(panel, saved);
+      settingsMessage(clear ? "Gemini 키를 삭제했습니다." : "Gemini 키를 저장했습니다.", false,
+        panel.querySelector("[data-gemini-status]"));
+      panel.querySelector("[data-connection-secret]").focus({preventScroll: true});
+    } catch (error) {
+      if (form.isConnected) settingsMessage(error.message, true, status);
+    } finally {
+      delete form.dataset.saving;
+      restore();
+      input.disabled = Boolean(remove?.checked);
+      test.disabled = Boolean(remove?.checked);
+      submit.disabled = !input.value.trim() && !remove?.checked;
+      if (remove) remove.disabled = false;
+    }
+  };
+}
+
 function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model", syncAiTabs = () => {}) {
   resetConnectionRequests(card);
   const defaultBackend = data.values?.NOTES_DESK_TUTOR_BACKEND || "model";
@@ -8265,7 +8371,9 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
         ${settingsStatusMarkup}
         <button type="submit" class="btn btn-primary btn-sm">연결 설정 저장</button>
       </div>
-    </form>`;
+    </form>
+    <section class="ai-subpanel" data-ai-panel="gemini" id="geminiConnection" hidden></section>`;
+  renderGeminiConnection(card.querySelector("#geminiConnection"), data);
   syncAiTabs();
   const form = card.querySelector("#connectionSettingsForm");
   const jevPanel = form.querySelector("#jevConnection");
@@ -9385,6 +9493,14 @@ const liveRecorder = window.notesDeskRecording?.mount(document.getElementById("l
     return state.currentId === itemId;
   },
 });
+const ingestYoutubeHosts = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+  "youtube-nocookie.com", "www.youtube-nocookie.com", "youtu.be"]);
+
+function isYoutubeIngestUrl(value) {
+  try { return ingestYoutubeHosts.has(new URL(value).hostname); }
+  catch { return false; }
+}
+
 function updateIngestControls() {
   const isRecord = ingestSource === "record";
   liveRecorder?.setVisible(isRecord);
@@ -9405,18 +9521,12 @@ function updateIngestControls() {
   document.getElementById("ingestMeta").hidden = isAudio || isRecord;
   document.getElementById("ingestAi").hidden = isAudio || isRecord;
   url.disabled = !isUrl;
-  let youtube = false;
-  if (isUrl) {
-    try {
-      const host = new URL(url.value.trim()).hostname.toLowerCase();
-      youtube = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "www.youtube-nocookie.com", "youtu.be"].includes(host);
-    } catch {}
-  }
-  const geminiBtn = document.getElementById("ingestGeminiVideo");
-  geminiBtn.hidden = !(isUrl && youtube);
-  geminiBtn.disabled = !(isUrl && youtube);
+  const youtube = isUrl && isYoutubeIngestUrl(url.value.trim());
+  document.getElementById("ingestLinkHint").textContent = youtube
+    ? "자막을 먼저 가져오고, 자막을 가져올 수 없으면 Gemini로 분석합니다."
+    : "Notion 페이지·회의록, 유튜브, SNS 게시물, 웹페이지 링크";
   document.getElementById("ingestAiHint").textContent = youtube
-    ? "끄면 자막만 저장"
+    ? "켜면 가져온 내용으로 교재도 생성"
     : "끄면 원문만 저장";
   document.getElementById("ingestFileName").textContent = ingestFile?.name || "파일 선택 또는 끌어놓기";
   document.getElementById("ingestAudioName").textContent = recording.file?.name || "녹음 파일 선택 또는 끌어놓기";
@@ -9427,7 +9537,7 @@ function updateIngestControls() {
     submit.textContent = ({done: "전사 보기", paused: "상태 확인", running: "전사 중", uploading: "업로드 중"})[recording.status] || "전사 시작";
     submit.disabled = processing || !(recording.file || recording.itemId || recording.jobId);
   } else {
-    submit.textContent = "가져오기";
+    submit.textContent = youtube ? "영상 가져오기" : "가져오기";
     submit.disabled = isFile ? !ingestFile : !url.value.trim();
   }
   document.getElementById("ingestClose").textContent = isAudio && processing ? "백그라운드에서 계속"
@@ -9585,20 +9695,17 @@ async function openRecording() {
 try { recording.jobId = sessionStorage.getItem(recordingJobKey) || ""; } catch {}
 if (recording.jobId) monitorRecording();
 
-async function submitUrlIngest(options = {}) {
+async function submitUrlIngest() {
   const url = document.getElementById("ingestUrl").value.trim();
   if (!url) return;
-  const analyzeVideo = options?.analyzeVideo === true;
-  const generateNotes = analyzeVideo ? false : document.getElementById("ingestGenerateNotes").checked;
   closeIngestModal();
   const body = {
     url,
     title: document.getElementById("ingestTitle").value.trim(),
     series: document.getElementById("ingestSeries").value.trim(),
     difficulty: document.getElementById("ingestDiff").value,
-    generate_notes: generateNotes,
+    generate_notes: document.getElementById("ingestGenerateNotes").checked,
   };
-  if (analyzeVideo) body.analyze_video = true;
   await runUrlIngest(body);
 }
 
@@ -9614,7 +9721,7 @@ function stageToast(label) {
 }
 
 async function runUrlIngest(body) {
-  const label = window.NotionImport?.isNotionUrl(body.url) ? "Notion 가져오기" : body.analyze_video ? "Gemini 영상 시청 노트 생성"
+  const label = window.NotionImport?.isNotionUrl(body.url) ? "Notion 가져오기" : isYoutubeIngestUrl(body.url) ? "YouTube 영상 가져오기"
     : (body.generate_notes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
   const showStage = stageToast(label);
   try {
