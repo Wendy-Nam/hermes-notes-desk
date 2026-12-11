@@ -418,6 +418,8 @@ def fetch_page(row, cursor, since):
                 _field(details, "title", "name") or _field(project, "title", "name") or "Readray 회의"
             )
             script = _content(call("get_transcript", ids)) if "get_transcript" in schemas else ""
+            if len(script) >= 39500:
+                script += "\n\n[전사본이 길어 일부가 잘렸을 수 있습니다. 원본을 확인해 주세요.]"
             summary = _content(_field(details, "summary", "report"))
             notes = _field(details, "notes", "documents", "reports")
             if not summary and isinstance(notes, list) and notes:

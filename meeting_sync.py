@@ -188,7 +188,9 @@ def _get(provider, path, token, deadline, **params):
                        headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
         with client.getresponse() as response:
             if response.status == 429:
-                raise SyncError("회의 앱의 API 호출 한도에 도달했습니다. 다음 동기화에서 다시 시도합니다.", 429)
+                retry_after = response.headers.get("Retry-After", "")
+                hint = f" {retry_after}초 후 다시 시도해 주세요." if retry_after.isdigit() else " 다음 동기화에서 다시 시도합니다."
+                raise SyncError("회의 앱의 API 호출 한도에 도달했습니다." + hint, 429)
             if response.status in (401, 403):
                 raise SyncError("회의 앱의 키와 읽기 권한을 확인해 주세요.", response.status)
             if response.status == 404:
@@ -398,11 +400,11 @@ def _rest_page(provider, config, cursor, since, deadline):
         return _get(provider, path, config["token"], deadline, **params)
 
     if provider == "tiro":
-        response = get(_tiro_path(get, config), cursor=cursor, size=12, createdAtFrom=since.isoformat())
+        response = get(_tiro_path(get, config), cursor=cursor, size=100, createdAtFrom=since.isoformat())
         return _rows(response, "content"), _cursor(response.get("nextCursor")), lambda row: _tiro_record(get, row)
     workspace = config["workspace"]
     # Callabo date filters have day precision. Retain a one-day overlap for the workspace time zone.
-    response = get(f"/v2/workspaces/{workspace}/records", next_token=cursor, order="rec_date", limit=12,
+    response = get(f"/v2/workspaces/{workspace}/records", next_token=cursor, order="rec_date", limit=100,
                    start_date=(since - timedelta(days=1)).date().isoformat())
     return _rows(response, "items"), _cursor(response.get("next_token")), lambda row: _callabo_record(get, workspace, row)
 
