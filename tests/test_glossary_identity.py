@@ -245,6 +245,7 @@ class GlossaryIdentityTest(unittest.TestCase):
         self.assertEqual([p["name"] for p in engine.load_learned_glossary()["people"]], ["Keep Name"])
 
         (engine.APP_DIR / "glossary.example.yaml").write_text("terms:\n  - LoRA\n  - RAG\n", encoding="utf-8")
+        engine.set_glossary_options(include_example_glossary=True)
         engine.edit_glossary_entry("terms", "lora", {}, "purge")
         terms = {row["key"]: row for row in engine.load_glossary()["settings"]["terms"]}
         self.assertEqual(set(terms), {"rag"})
@@ -261,9 +262,9 @@ class GlossaryIdentityTest(unittest.TestCase):
             "terms:\n  - LoRA\n  - RAG\ncorrections:\n  라그: RAG\n", encoding="utf-8"
         )
         engine.edit_glossary_entry("terms", "", {"term": "MCP", "domain": "Protocol"}, "save")
-        self.assertTrue(engine.load_glossary()["include_example_glossary"])
-        self.assertIn("LoRA", engine.load_glossary()["terms"])
-        self.assertEqual(engine.load_glossary()["corrections"].get("라그"), "RAG")
+        self.assertFalse(engine.load_glossary()["include_example_glossary"])
+        self.assertNotIn("LoRA", engine.load_glossary()["terms"])
+        self.assertNotIn("라그", engine.load_glossary()["corrections"])
 
         toggled = engine.set_glossary_options(include_example_glossary=False)
         self.assertFalse(toggled["include_example_glossary"])
