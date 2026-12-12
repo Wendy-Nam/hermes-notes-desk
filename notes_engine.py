@@ -1613,6 +1613,7 @@ def llm_chat(
         for attempt in range(5):
             req = urllib.request.Request(f"{endpoint}/chat/completions", data=payload, headers=headers)
             retry_after = 0.0
+            gateway_retry = False
             try:
                 with _DIRECT_OPENER.open(req, timeout=timeout) as response:
                     txt = _read_chat_text(response, on_preview)
@@ -1630,7 +1631,8 @@ def llm_chat(
                         if e.code == 402:
                             balance_error = ModelBalanceError(_MODEL_BALANCE_MESSAGE)
                             break
-                        if e.code == 429:
+                        gateway_retry = e.code in (500, 502, 503, 504)
+                        if e.code in (429, 500, 502, 503, 504):
                             raw_retry = e.headers.get("Retry-After") if e.headers else None
                             try:
                                 retry_after = min(float(raw_retry), 30.0) if raw_retry else 0.0
@@ -1643,7 +1645,7 @@ def llm_chat(
                         e.close()
                 last_err = e
                 if attempt < 4:
-                    backoff = min(1.5 * (attempt + 1), 8.0)
+                    backoff = min(3.0 * (attempt + 1), 20.0) if gateway_retry else min(1.5 * (attempt + 1), 8.0)
                     time.sleep(max(backoff, retry_after) + random.uniform(0, 0.5))
     if balance_error:
         raise balance_error from None

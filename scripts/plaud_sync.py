@@ -308,6 +308,7 @@ def _dedupe_repeated_segments(segments: list[dict]) -> list[dict]:
 def transcribe_verbose(
     buf: bytes, filename: str, key: str, *, prompt: str = "", settings: dict[str, str] | None = None,
     content_type: str = "audio/mpeg", timeout: int = 600, retries: int = GROQ_RETRIES,
+    response_format: str = "verbose_json",
 ) -> tuple[str, list[dict]]:
     if settings is None:
         settings = _transcription_config()
@@ -322,7 +323,7 @@ def transcribe_verbose(
         boundary = "----formboundary" + str(int(time.time() * 1000))
         fields = [
             ("model", mdl),
-            ("response_format", "verbose_json"),
+            ("response_format", response_format),
             ("temperature", "0"),
         ]
         if language:

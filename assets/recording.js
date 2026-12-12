@@ -236,7 +236,7 @@
           const samples = new Int16Array(merged.buffer, merged.byteOffset, merged.byteLength >> 1);
           let peak = 0;
           for (let i = 0; i < samples.length; i++) { const v = Math.abs(samples[i]); if (v > peak) peak = v; }
-          if (peak > 12) enqueueCaption({c, pcm: merged.buffer, start: pendingStart, target: ui["target-language"].value});
+          if (peak > 100) enqueueCaption({c, pcm: merged.buffer, start: pendingStart, target: ui["target-language"].value});
         };
         processor.onprocessorerror = () => {
           c.captionDisabled = true;
