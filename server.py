@@ -26,7 +26,7 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import yaml
 
@@ -1295,6 +1295,76 @@ class NotesHandler(BaseHTTPRequestHandler):
             return self.send_json(200 if ok else 404, {"ok": ok})
         return self.send_json(404, {"ok": False, "error": "Not found"})
 
+    def convert_audio_download(self) -> None:
+        def fail(status: int, message: str) -> None:
+            self.close_connection = True
+            return self.send_json(status, {"ok": False, "error": message})
+
+        if self.headers.get_content_type() != "application/octet-stream":
+            return fail(415, "변환할 녹음 파일 형식을 확인해 주세요.")
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,12}", lengths[0]) or self.headers.get("Transfer-Encoding"):
+            return fail(411, "변환할 파일 크기를 확인할 수 없습니다.")
+        remaining = int(lengths[0])
+        if remaining > doc_ingest.AUDIO_UPLOAD_MAX_BYTES:
+            return fail(413, "최대 256MB까지 변환할 수 있습니다.")
+        if remaining <= 0:
+            return fail(400, "빈 녹음 파일입니다.")
+        try:
+            filename = unquote(self.headers.get("X-Notes-Filename", ""), errors="strict")
+        except UnicodeError:
+            return fail(400, "파일 이름을 읽지 못했습니다.")
+        convertible = {".webm", ".ogg", ".opus", ".mp3", ".m4a", ".aac", ".wav", ".flac", ".mp4"}
+        if (not 1 <= len(filename) <= 255 or any(char in filename for char in "\\/")
+                or not filename.isprintable() or Path(filename).suffix.lower() not in convertible):
+            return fail(400, "변환할 파일 이름이나 확장자를 확인해 주세요.")
+        if not AUDIO_UPLOAD_SLOTS.acquire(blocking=False):
+            return fail(429, "다른 녹음을 처리 중입니다. 잠시 후 다시 시도해 주세요.")
+        src_path = dst_path = None
+        try:
+            staging = ne.STATE_DIR / "audio-uploads"
+            staging.mkdir(mode=0o700, parents=True, exist_ok=True)
+            original_timeout = self.connection.gettimeout()
+            deadline = time.monotonic() + 10 * 60
+            try:
+                with tempfile.NamedTemporaryFile(dir=staging, prefix="convert-", suffix=Path(filename).suffix.lower(), delete=False) as target:
+                    src_path = Path(target.name)
+                    while remaining:
+                        time_left = deadline - time.monotonic()
+                        if time_left <= 0:
+                            raise TimeoutError
+                        self.connection.settimeout(min(120, time_left))
+                        block = self.rfile.read1(min(1024 * 1024, remaining))
+                        if not block:
+                            return fail(400, "파일 전송이 중간에 끊겼습니다. 다시 시도해 주세요.")
+                        target.write(block)
+                        remaining -= len(block)
+            finally:
+                self.connection.settimeout(original_timeout)
+            dst_path = src_path.with_suffix(".m4a")
+            result = subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(src_path), "-vn", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst_path)],
+                capture_output=True, timeout=900)
+            if result.returncode != 0 or not dst_path.is_file() or dst_path.stat().st_size == 0:
+                return fail(400, "녹음을 변환하지 못했습니다. 다시 시도해 주세요.")
+            data = dst_path.read_bytes()
+        except (TimeoutError, subprocess.TimeoutExpired):
+            return fail(408, "변환 시간이 초과됐습니다. 다시 시도해 주세요.")
+        finally:
+            AUDIO_UPLOAD_SLOTS.release()
+            for path in (src_path, dst_path):
+                if path is not None:
+                    path.unlink(missing_ok=True)
+        download_name = Path(filename).stem + ".m4a"
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/mp4")
+        self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(download_name)}")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self) -> None:
         if not self.guard_write():
             return
@@ -1315,6 +1385,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         meeting = MEETING_SETTINGS_ROUTE.fullmatch(path)
         if meeting and meeting[2]:
             return self.meeting_settings("sync", meeting[1])
+        if path == "/api/audio/convert":
+            return self.convert_audio_download()
         if path == "/api/ingest/audio":
             return self.receive_audio_upload()
         if path == "/api/ingest/video":

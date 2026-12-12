@@ -52,6 +52,9 @@
   flex-wrap: wrap;
   gap: 7px;
 }
+.live-controls-spacer { flex: 1 1 auto; min-width: 8px; }
+.live-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 37px; padding-inline: 0; }
+.live-icon-btn svg { flex: none; }
 .live-timer { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink-strong, #262522); border: 1px solid var(--rule, #d9d7d1); border-radius: 999px; padding: 3px 10px; background: var(--surface, #fff); }
 .live-pane {
   display: grid;

@@ -70,8 +70,9 @@
       <div class="live-controls">
         <button type="button" class="btn btn-primary" data-main>녹음 시작</button>
         <span class="live-timer" data-timer aria-label="녹음 시간">00:00</span>
-        <button type="button" class="btn" data-download hidden>음성 다운로드</button>
-        <button type="button" class="btn" data-reset hidden>새 녹음</button>
+        <span class="live-controls-spacer"></span>
+        <button type="button" class="btn live-icon-btn" data-download hidden aria-label="음성 다운로드" title="음성 다운로드"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></button>
+        <button type="button" class="btn live-icon-btn" data-reset hidden aria-label="새 녹음 (현재 녹음 버리기)" title="새 녹음 (현재 녹음 버리기)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
       </div>
       <p class="live-status" role="status" data-status hidden></p>
       <section class="live-pane" data-live-pane hidden>
@@ -96,7 +97,7 @@
       starting: ["마이크 연결 중…", "마이크 연결 중"],
       recording: ["녹음 종료", "녹음 중"],
       stopping: ["녹음 마무리 중…", "녹음 저장 대기"],
-      draft: ["전사 시작", "녹음 저장 대기"],
+      draft: ["전사 시작", "녹음 완료 · 변환 대기"],
       uploading: ["녹음 업로드 중…", "녹음 전사 중"],
       processing: ["전사 중…", "녹음 전사 중"],
       paused: ["전사 상태 확인", "녹음 전사 상태 확인"],
@@ -470,13 +471,40 @@
         : "아직 저장하지 못한 녹음이나 메모를 닫고 새 녹음을 시작할까요?";
       if (!losesUnsaved || window.confirm(message)) reset();
     };
-    ui.download.onclick = () => {
-      if (!file) return;
-      media ||= URL.createObjectURL(file);
+    ui.download.onclick = async () => {
+      if (!file || ui.download.disabled) return;
+      const type = (file.type || "").toLowerCase();
+      const convert = type.includes("webm") || type.includes("ogg");
+      const originalHTML = ui.download.innerHTML;
+      let blob = file;
+      let name = file.name;
+      if (convert) {
+        ui.download.disabled = true;
+        ui.download.textContent = "변환 중…";
+        try {
+          const base = assetUrl.endsWith("/assets/recording-pcm.js") ? assetUrl.slice(0, -"/assets/recording-pcm.js".length) : "";
+          const response = await fetch(`${base}/api/audio/convert`, {
+            method: "POST",
+            headers: {"Content-Type": "application/octet-stream", "X-Notes-Filename": encodeURIComponent(file.name)},
+            body: file,
+          });
+          if (!response.ok) throw new Error("convert failed");
+          blob = await response.blob();
+          name = file.name.replace(/\.[^.]+$/, ".m4a");
+        } catch {
+          blob = file;
+          name = file.name;
+        } finally {
+          ui.download.disabled = false;
+          ui.download.innerHTML = originalHTML;
+        }
+      }
+      const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      link.href = media;
-      link.download = file.name;
+      link.href = url;
+      link.download = name;
       link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
     ui.captions.onchange = () => render(stage, ui.status.textContent);
     ui["add-memo"].onclick = addMemo;
