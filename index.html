@@ -1017,6 +1017,7 @@
   .integration-detail[hidden] { display: none; }
   .integration-detail form { display: grid; gap: 13px; margin: 0; min-width: 0; }
   .integration-detail .field { margin: 0; min-width: 0; }
+  .integration-detail .settings-editor-grid { row-gap: 16px; }
   .integration-detail input:not([type="checkbox"]) { width: 100%; min-width: 0; }
   .integration-detail .connection-actions { margin: 0; }
   .integration-toggle { flex: 0 0 auto; }
@@ -5335,7 +5336,7 @@ function setVisualPickerPlacement(dialog, placement) {
 }
 
 function selectedVisualAnchor(form) {
-  return visualPickerAnchors.get(form.closest("dialog"))?.[form.elements.placement.value];
+  return visualPickerAnchors.get(form?.closest("dialog"))?.[form?.elements?.placement?.value];
 }
 
 function rememberPassageVisual(visual) {
@@ -6799,6 +6800,7 @@ function renderMcpSettings(card, connections) {
   const form = panel.querySelector("#mcpEditor");
   const list = panel.querySelector("#mcpList");
   const status = panel.querySelector("#mcpStatus");
+  if (!form) return;
   const editorStatus = form.querySelector("#mcpEditorStatus");
   const token = form.elements.token;
   const clear = form.querySelector("#mcpClearToken");
@@ -6886,7 +6888,7 @@ function renderMcpSettings(card, connections) {
   }
 
   async function mutate(path, method, payload, message, {entry, action, editor = false} = {}) {
-    if (saving) return;
+    if (saving || !form) return;
     const feedback = editor ? editorStatus : status;
     const busyBtn = editor ? form.querySelector('button[type="submit"]') : (entry && action ? findAction(entry.id, action) : null);
     const restoreBusy = setButtonBusy(busyBtn, action === "delete" ? "삭제 중…" : "저장 중…");
@@ -7196,11 +7198,11 @@ async function bindPlaudSettings(panel, sortCards) {
       ? [scheduleInfo, providerCount].filter(Boolean).join(" · ")
       : "PLAUD 계정을 연결하면 녹음을 가져올 수 있습니다.";
     subStatus.textContent = state.configured ? (runDetail ? `최근 수집 · ${runDetail}` : "아직 수집한 기록이 없습니다.") : "";
-    if (resetForm) {
+    if (resetForm && form) {
       form.elements.enabled.checked = enabled;
       form.elements.interval_minutes.value = state.interval_minutes;
     }
-    for (const control of form.elements) control.disabled = busy || !state.configured;
+    for (const control of form?.elements || []) control.disabled = busy || !state.configured;
     sync.disabled = busy || !state.configured || last?.status === "running";
     if (sync.dataset.idleLabel === undefined) sync.textContent = last?.status === "running" ? "동기화 중…" : "지금 동기화";
     sortCards();
@@ -7326,13 +7328,19 @@ function renderMeetingSettings(card, data, connData = null) {
     if (toggle) toggleIntegrationDetail(toggle.closest(".meeting-app"));
   });
   const grid = panel.querySelector(".meeting-apps");
-  const appCards = [...grid.children];
   const connected = row => ["connected", "enabled"].includes(row.dataset.connectionState);
+  const cardPriority = row => row.hasAttribute("data-google-meet-card") ? 0
+    : row.hasAttribute("data-notion-settings") ? 1
+    : row.dataset.meetingProvider === "tiro" ? 2
+    : row.id === "plaudCard" ? 3
+    : row.dataset.meetingProvider === "callabo" ? 4
+    : row.dataset.meetingProvider === "readray" ? 5 : 6;
   function sortCards() {
     const active = document.activeElement;
     const selection = typeof active?.selectionStart === "number"
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
-    const ordered = [...appCards].sort((first, second) => Number(connected(second)) - Number(connected(first)));
+    const ordered = [...grid.children].sort((first, second) =>
+      (Number(connected(second)) - Number(connected(first))) || (cardPriority(first) - cardPriority(second)));
     ordered.forEach((row, index) => {
       const before = grid.children[index];
       if (row !== before) grid.insertBefore(row, before);
@@ -7852,8 +7860,8 @@ function connectionAdvancedMarkup(data) {
 function connectionDraftControls(form, button, provider) {
   const group = button.closest("[data-connection-group]");
   const secret = provider === "model" ? "LLM_API_KEY" : "NOTES_DESK_HERMES_API_KEY";
-  const address = form.elements[connectionKeyEndpoints[secret]];
-  const key = form.elements[secret];
+  const address = form?.elements?.[connectionKeyEndpoints[secret]];
+  const key = form?.elements?.[secret];
   const clearKey = form.querySelector(`[data-connection-clear="${secret}"]`);
   return {group, address, key, clearKey};
 }
@@ -7867,6 +7875,7 @@ function connectionDraft(provider, {address, key, clearKey}) {
 }
 
 function bindConnectionModels(form, button) {
+  if (!form) return;
   const provider = button.dataset.modelListLoad;
   const controls = connectionDraftControls(form, button, provider);
   const pickers = [...form.querySelectorAll(`[data-model-provider="${provider}"]`)].map(select => ({
@@ -7979,6 +7988,7 @@ function bindConnectionModels(form, button) {
 }
 
 function bindConnectionTest(form, button) {
+  if (!form) return;
   const provider = button.dataset.connectionTest;
   const controls = connectionDraftControls(form, button, provider);
   const {group, address} = controls;
@@ -8674,7 +8684,7 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
   });
   jevButton.onclick = async () => {
     const revision = ++jevRevision;
-    const key = form.elements.JEV_API_KEY.value.trim();
+    const key = form?.elements?.JEV_API_KEY?.value.trim() ?? "";
     const clear = jevPanel.querySelector("[data-connection-clear]")?.checked ? ["JEV_API_KEY"] : [];
     const restoreJev = setButtonBusy(jevButton, "테스트 중…");
     jevButton.disabled = true;
@@ -8692,11 +8702,12 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
       if (revision === jevRevision) jevButton.disabled = false;
     }
   };
-  const backend = form.elements.NOTES_DESK_TUTOR_BACKEND;
-  backend.value = defaultBackend;
+  const backend = form?.elements?.NOTES_DESK_TUTOR_BACKEND;
+  if (backend) backend.value = defaultBackend;
   for (const clear of form.querySelectorAll("[data-connection-clear]")) {
     clear.addEventListener("change", () => {
-      const input = form.elements[clear.dataset.connectionClear];
+      const input = form?.elements?.[clear.dataset.connectionClear];
+      if (!input) return;
       input.disabled = clear.checked;
       if (clear.checked) input.value = "";
     });
@@ -9145,7 +9156,7 @@ function renderGlossaryEntry() {
     };
   });
   area.querySelector("#glossaryBack").onclick = returnToGlossaryList;
-  (row ? area.querySelector("h3") : form.elements[0]).focus({preventScroll: true});
+  (row ? area.querySelector("h3") : form?.elements?.[0])?.focus({preventScroll: true});
 }
 
 function returnToGlossaryList() {

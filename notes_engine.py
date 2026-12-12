@@ -15,6 +15,7 @@ import math
 import hashlib
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -1609,8 +1610,9 @@ def llm_chat(
             },
             ensure_ascii=False,
         ).encode("utf-8")
-        for attempt in range(2):
+        for attempt in range(5):
             req = urllib.request.Request(f"{endpoint}/chat/completions", data=payload, headers=headers)
+            retry_after = 0.0
             try:
                 with _DIRECT_OPENER.open(req, timeout=timeout) as response:
                     txt = _read_chat_text(response, on_preview)
@@ -1628,13 +1630,21 @@ def llm_chat(
                         if e.code == 402:
                             balance_error = ModelBalanceError(_MODEL_BALANCE_MESSAGE)
                             break
+                        if e.code == 429:
+                            raw_retry = e.headers.get("Retry-After") if e.headers else None
+                            try:
+                                retry_after = min(float(raw_retry), 30.0) if raw_retry else 0.0
+                            except (TypeError, ValueError):
+                                retry_after = 0.0
                         if detect_context_limit and e.code in (400, 413, 422) and _context_limit_error(
                                 e.code, e.read(8192).decode("utf-8", "replace")):
                             raise ModelContextLimit("모델이 한 번에 읽을 수 있는 분량을 초과했습니다.") from None
                     finally:
                         e.close()
                 last_err = e
-                time.sleep(1.5 * (attempt + 1))
+                if attempt < 4:
+                    backoff = min(1.5 * (attempt + 1), 8.0)
+                    time.sleep(max(backoff, retry_after) + random.uniform(0, 0.5))
     if balance_error:
         raise balance_error from None
     if isinstance(last_err, urllib.error.HTTPError):
@@ -3585,15 +3595,23 @@ def _map_reduce_prepare(source_text: str, goal_hint: str, *, chat=None) -> str:
             "2. `[MM:SS]` 타임스탬프나 `[p.N]` 페이지 번호가 있으면 근거로 반드시 유지하라.\n"
             "3. 요약해서 버리지 말고 상세한 팩트 노트 형태로 한국어로 정리하라."
         )
-        out, _ = chat(
-            [{"role": "system", "content": prompt}, {"role": "user", "content": ch}],
-            tier="fast",
-            max_tokens=3000,
-            temperature=0.15,
-        )
-        return idx, f"### [구간 {idx + 1}/{total} 상세 추출]\n{out.strip()}"
+        for attempt in range(3):
+            try:
+                out, _ = chat(
+                    [{"role": "system", "content": prompt}, {"role": "user", "content": ch}],
+                    tier="fast",
+                    max_tokens=3000,
+                    temperature=0.15,
+                )
+                return idx, f"### [구간 {idx + 1}/{total} 상세 추출]\n{out.strip()}"
+            except ModelBalanceError:
+                raise
+            except Exception:
+                if attempt < 2:
+                    time.sleep(5 * (attempt + 1) + random.uniform(0, 2))
+        return idx, f"### [구간 {idx + 1}/{total} 원문]\n{ch.strip()}"
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, max(1, len(chunks)))) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, max(1, len(chunks)))) as ex:
         mapped = list(ex.map(_extract_chunk, enumerate(chunks)))
     mapped.sort(key=lambda x: x[0])
     return "\n\n".join(x[1] for x in mapped)
