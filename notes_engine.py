@@ -1610,7 +1610,7 @@ def llm_chat(
             },
             ensure_ascii=False,
         ).encode("utf-8")
-        for attempt in range(5):
+        for attempt in range(8):
             req = urllib.request.Request(f"{endpoint}/chat/completions", data=payload, headers=headers)
             retry_after = 0.0
             gateway_retry = False
@@ -1644,7 +1644,7 @@ def llm_chat(
                     finally:
                         e.close()
                 last_err = e
-                if attempt < 4:
+                if attempt < 7:
                     backoff = min(3.0 * (attempt + 1), 20.0) if gateway_retry else min(1.5 * (attempt + 1), 8.0)
                     time.sleep(max(backoff, retry_after) + random.uniform(0, 0.5))
     if balance_error:
@@ -3613,7 +3613,7 @@ def _map_reduce_prepare(source_text: str, goal_hint: str, *, chat=None) -> str:
                     time.sleep(5 * (attempt + 1) + random.uniform(0, 2))
         return idx, f"### [구간 {idx + 1}/{total} 원문]\n{ch.strip()}"
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, max(1, len(chunks)))) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(2, max(1, len(chunks)))) as ex:
         mapped = list(ex.map(_extract_chunk, enumerate(chunks)))
     mapped.sort(key=lambda x: x[0])
     return "\n\n".join(x[1] for x in mapped)

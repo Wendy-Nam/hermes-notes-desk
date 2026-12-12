@@ -2195,7 +2195,7 @@ async function reqJson(url, opts = {}) {
 // ponytail: typical durations measured by hand; jobs without one still show elapsed seconds.
 const JOB_ETA = {};
 
-async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null, maxWaitMs = 6 * 60 * 1000) {
+async function pollJob(jobId, label, readJob = reqJson, verifyResult = null, onProgress = null, maxWaitMs = 12 * 60 * 1000) {
   const started = Date.now();
   const eta = JOB_ETA[label] ? ` · ${JOB_ETA[label]}` : "";
   const showProgress = () => toast(`${label} 진행 중… ${Math.round((Date.now() - started) / 1000)}초${eta}`, 60000, null, true);
@@ -4025,7 +4025,12 @@ async function jumpToTimestamp(ts) {
   const kind = state.detail?.meta?.kind;
   if (kind !== "transcript" && kind !== "study") return;
   if (kind === "study" && seekVideo(sec)) return;
-  const splitOpen = document.getElementById("workspaceBody").classList.contains("split");
+  let splitOpen = document.getElementById("workspaceBody").classList.contains("split");
+  if (!splitOpen && kind === "transcript" && !document.getElementById("splitBtn").hidden) {
+    toggleSplit();
+    splitOpen = document.getElementById("workspaceBody").classList.contains("split");
+    if (splitOpen) renderSplitSource();
+  }
   if (!splitOpen) {
     if (kind === "study") {
       if (!selectView("raw")) return;
