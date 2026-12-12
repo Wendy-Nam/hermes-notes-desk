@@ -620,6 +620,7 @@
 
   .turn-block.pulse, .ts-jump-pulse { background: var(--accent-tint); border-radius: 6px; }
   .md-body .topic-lead { font-weight: 600; }
+  .md-body .speaker-lead { font-weight: 500; }
 
   /* Visual Studio Gallery */
   .studio-section { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--rule); }
@@ -3323,7 +3324,8 @@ function transformNextStepsText(markdown) {
     }
     const leadMatch = line.match(/^\s*(\*\*|__)?([^*\n]{2,40}?)(?:\*\*|__)?([：:])\s*(.*)$/);
     if (leadMatch && /[가-힣A-Za-z]{2,}/.test(leadMatch[2]) && !/^\d/.test(leadMatch[2].trim()) && !/[.!?。]/.test(leadMatch[2]) && !/^\s*\[/.test(line) && !/^\s*[-*+>]/.test(line) && !leadMatch[4].startsWith("//")) {
-      out.push(`<strong class="topic-lead">${leadMatch[2].trim()}${leadMatch[3]}</strong> ${leadMatch[4]}`);
+      const leadClass = /^(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})$/.test(leadMatch[2].trim()) ? "speaker-lead" : "topic-lead";
+      out.push(`<strong class="${leadClass}">${leadMatch[2].trim()}${leadMatch[3]}</strong> ${leadMatch[4]}`);
       continue;
     }
     if (!inNext || /^\s*[-*+]\s+\[[ xX]\]/.test(line)) { out.push(line); continue; }
