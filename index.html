@@ -619,6 +619,7 @@
   .ts-badge:hover, .ts-badge:focus-visible { background: var(--link); border-color: var(--link); color: #fff; outline: none; }
 
   .turn-block.pulse, .ts-jump-pulse { background: var(--accent-tint); border-radius: 6px; }
+  .md-body .topic-lead { font-weight: 600; }
 
   /* Visual Studio Gallery */
   .studio-section { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--rule); }
@@ -3260,6 +3261,44 @@ function editorialMarkdownParser(text, isNotion) {
   return extensions.length ? new marked.Marked({extensions}) : marked;
 }
 
+function transformNextStepsText(markdown) {
+  let fence = "";
+  let inNext = false;
+  const out = [];
+  for (const line of markdown.split("\n")) {
+    const delimiter = line.trim().match(/^(`{3,}|~{3,})/)?.[1];
+    if (delimiter) {
+      if (!fence) fence = delimiter;
+      else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = "";
+      out.push(line);
+      continue;
+    }
+    if (fence) { out.push(line); continue; }
+    const heading = line.match(/^\s{0,3}#{1,6}\s+(.*)$/);
+    if (heading) {
+      inNext = /다음 단계|액션 아이템|할 일|후속 조치|next steps|action items/i.test(heading[1]);
+      out.push(line);
+      continue;
+    }
+    const leadMatch = line.match(/^\s*(\*\*|__)?([^*\n]{2,40}?)(?:\*\*|__)?([：:])\s+(.+)$/);
+    if (leadMatch && /[가-힣A-Za-z]{2,}/.test(leadMatch[2]) && !/^\d/.test(leadMatch[2].trim()) && !/[.!?。]/.test(leadMatch[2]) && !/^\s*\[/.test(line)) {
+      out.push(`<strong class="topic-lead">${leadMatch[2].trim()}${leadMatch[3]}</strong> ${leadMatch[4]}`);
+      continue;
+    }
+    if (!inNext || /^\s*[-*+]\s+\[[ xX]\]/.test(line)) { out.push(line); continue; }
+    const trimmed = line.trim();
+    if (!trimmed) { out.push(line); continue; }
+    const segments = trimmed.split(/(?<=[.!?])\s+(?=\[[^\]]{1,40}\]\s)/).map(s => s.trim()).filter(Boolean);
+    if (segments.length === 1 && !/^\[[^\]]{1,40}\]\s+\S/.test(segments[0])) { out.push(line); continue; }
+    for (const seg of segments) {
+      const clean = seg.replace(/^\s*[-*+]\s+/, "");
+      if (/^\[[^\]]{1,40}\]\s+\S/.test(clean) && !/^\[\d/.test(clean) && !/^\[p\.\d/.test(clean)) out.push(`- [ ] ${clean}`);
+      else out.push(clean);
+    }
+  }
+  return out.join("\n");
+}
+
 function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = true) {
   if (!window.marked || !window.DOMPurify) return `<pre>${escapeHtml(mdText)}</pre>`;
   const parser = editorialMarkdownParser(mdText, itemId && state.detail?.meta?.source_type === "notion");
@@ -3270,7 +3309,8 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     return part.replace(/\$([a-zA-Z0-9_\\^]{1,24})\$/g, (_, m) => `<code>${m.replace(/^\\/, "")}</code>`);
   }).join("");
 
-  const lines = preprocessed.split("\n");
+  const transformed = transformNextStepsText(preprocessed);
+  const lines = transformed.split("\n");
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
@@ -3339,7 +3379,7 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     if (imageName) image.dataset.inlineImage = imageName;
     else image.dataset.inlineDiagram = diagramName;
   }
-  enableNoteTasks(template.content, mdText, itemId, viewKey, parser);
+  enableNoteTasks(template.content, transformed, itemId, viewKey, parser);
   return template.innerHTML;
 }
 
@@ -3371,7 +3411,7 @@ function taskRequestKey(itemId, viewKey, text) { return JSON.stringify([itemId, 
 
 function enableNoteTasks(fragment, markdown, itemId, viewKey, parser) {
   fragment.querySelectorAll("[data-note-task]").forEach(el => el.removeAttribute("data-note-task"));
-  if (!viewKey || !Object.hasOwn(state.detail?.views || {}, viewKey)) return;
+  if (!viewKey || !(Object.hasOwn(state.detail?.views || {}, viewKey) || (viewKey === "refined" && state.detail?.refined_text))) return;
   const checkboxes = [...fragment.querySelectorAll('li input[type="checkbox"][disabled]')];
   if (!checkboxes.length) return;
   const candidates = new Map();
@@ -3404,7 +3444,7 @@ function enableNoteTasks(fragment, markdown, itemId, viewKey, parser) {
 document.getElementById("readerCard").addEventListener("change", async event => {
   const checkbox = event.target.closest("#mdRendered input[data-note-task]");
   const {currentId, activeView, detail} = state;
-  if (!checkbox || !currentId || !Object.hasOwn(detail?.views || {}, activeView)) return;
+  if (!checkbox || !currentId || !(Object.hasOwn(detail?.views || {}, activeView) || (activeView === "refined" && detail?.refined_text))) return;
   const text = checkbox.dataset.noteTask;
   const key = taskRequestKey(currentId, activeView, text);
   const pending = pendingNoteTasks.get(key);
@@ -3562,10 +3602,10 @@ async function renderReaderContent() {
     const coverage = recordingCoverageNotice(d);
     if (coverage) notices.push(coverage);
     bodyHtml = notices.map(text => `<div class="audio-missing-note">${escapeHtml(text)}</div>`).join("") + (isGoogleMeet(d) || meta.source_type === "notion"
-      ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, "", true)}</div>`
+      ? `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, "refined", true)}</div>`
       : renderFormattedTranscript(currentMarkdownText()));
   } else {
-    const taskView = isGoogleMeetSourceView(d, state.activeView) ? "" : state.activeView;
+    const taskView = state.activeView;
     bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, taskView, true)}</div>`;
   }
 
