@@ -101,7 +101,8 @@ def translate_caption(text: str, language: str) -> dict[str, str]:
     translated, _ = ne.llm_chat(
         messages, tier="fast", max_tokens=900, temperature=0, timeout=7, allow_fallback=False,
     )
-    return {"text": translated.strip()[:MAX_CAPTION_CHARS]}
+    translated = re.sub(r"^/(?:[^/\s]+/)+", "", translated.strip(), count=1)
+    return {"text": translated[:MAX_CAPTION_CHARS]}
 
 
 def handle_caption(handler, query, engine_call):
