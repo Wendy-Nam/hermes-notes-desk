@@ -72,7 +72,7 @@
         <span class="live-timer" data-timer aria-label="녹음 시간">00:00</span>
         <span class="live-controls-spacer"></span>
         <button type="button" class="btn live-icon-btn" data-download hidden aria-label="음성 다운로드" title="음성 다운로드"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></button>
-        <button type="button" class="btn live-icon-btn" data-reset hidden aria-label="새 녹음 (현재 녹음 버리기)" title="새 녹음 (현재 녹음 버리기)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+        <button type="button" class="btn live-icon-btn" data-reset hidden aria-label="현재 녹음 폐기" title="현재 녹음 폐기"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
       </div>
       <p class="live-status" role="status" data-status hidden></p>
       <section class="live-pane" data-live-pane hidden>
@@ -357,7 +357,7 @@
       c.parts.length = 0;
       render("draft", c.failed || file.size > limit
         ? "녹음이 중단됐습니다. 저장한 부분을 내려받거나 가능한 경우 전사해 주세요."
-        : "녹음이 끝났습니다. 전사하거나 새 녹음으로 버릴 수 있습니다.");
+        : "녹음이 끝났습니다. 전사하거나 폐기할 수 있습니다.");
     }
 
     async function saveMemos() {
@@ -468,7 +468,7 @@
       const losesUnsaved = stage !== "done";
       const message = jobId
         ? "전사 작업이 서버에서 계속 진행됩니다. 완료된 전사는 전사 목록에 올라갑니다. 새 녹음을 시작할까요?"
-        : "아직 저장하지 못한 녹음이나 메모를 닫고 새 녹음을 시작할까요?";
+        : "현재 녹음을 버릴까요? 버린 녹음은 복구할 수 없습니다.";
       if (!losesUnsaved || window.confirm(message)) reset();
     };
     ui.download.onclick = async () => {
