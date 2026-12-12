@@ -1320,14 +1320,9 @@
   .nb-refine-hint { margin: 0 22px 12px; }
   .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
-  .ingest-link-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .ingest-link-hint { color: var(--muted); font-size: 12px; }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
   .ingest-form .dropzone:hover { background: var(--accent-tint); }
   .ingest-form .dropzone:disabled { opacity: .48; cursor: not-allowed; }
-  .ingest-link-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
-  .ingest-link-divider::before, .ingest-link-divider::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
-  .ingest-link-row .btn { padding-inline: 20px; }
   .ingest-form .dropzone .ico { width: 21px; height: 21px; color: var(--muted); }
   .ingest-form small { color: var(--muted); font-size: 12px; font-weight: 400; }
   .ingest-form .field { min-width: 0; margin: 0; }
@@ -2059,11 +2054,6 @@
         <small>문서·영상·음성 파일 · 최대 256MB — 음성은 전사로, 문서는 자료로 자동 구분합니다</small>
       </button>
       <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"/>
-    </div>
-    <div class="ingest-link-divider" id="ingestLinkDivider" aria-hidden="true"><span>또는</span></div>
-    <div class="ingest-link-row" id="ingestLinkRow">
-      <button class="btn" type="button" id="ingestLinkToggle" aria-expanded="false" aria-controls="ingestUrlField">링크 넣기</button>
-      <span class="ingest-link-hint">파일 대신 링크로 가져옵니다 — 지원: Notion 페이지·회의록 · YouTube · SNS 게시물(Instagram, X 등) · 웹페이지</span>
     </div>
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
@@ -9724,12 +9714,8 @@ function updateIngestControls() {
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestFileField").hidden = isRecord || isAudio;
-  document.getElementById("ingestLinkRow").hidden = !isFileTab;
-  document.getElementById("ingestLinkDivider").hidden = !isFileTab;
-  document.getElementById("ingestLinkToggle").disabled = Boolean(ingestFile);
   document.getElementById("dropZone").disabled = Boolean(url.value.trim());
-  document.getElementById("ingestLinkToggle").setAttribute("aria-expanded", String(ingestLinkOpen && isFileTab));
-  document.getElementById("ingestUrlField").hidden = !isFileTab || !ingestLinkOpen;
+  document.getElementById("ingestUrlField").hidden = !isFileTab;
   const youtube = isYoutubeIngestUrl(url.value.trim());
   document.getElementById("ingestLinkHint").textContent = youtube
     ? "자막을 먼저 가져오고, 자막을 가져올 수 없으면 Gemini로 분석합니다."
@@ -9768,12 +9754,6 @@ for (const button of ingest.querySelectorAll("[data-source]")) {
   button.onclick = () => { ingestSource = button.dataset.source; ingestLinkOpen = false; updateIngestControls(); };
 }
 document.getElementById("ingestUrl").addEventListener("input", updateIngestControls);
-document.getElementById("ingestLinkToggle").addEventListener("click", () => {
-  ingestLinkOpen = !ingestLinkOpen;
-  ingestSource = ingestLinkOpen ? "url" : (recording.file ? "audio" : "file");
-  updateIngestControls();
-  if (ingestLinkOpen) document.getElementById("ingestUrl").focus();
-});
 document.getElementById("fileInput").addEventListener("change", e => {
   ingestFiles = [...e.target.files];
   ingestFile = ingestFiles[0] || null;

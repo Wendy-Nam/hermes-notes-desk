@@ -51,13 +51,15 @@
   flex-wrap: wrap;
   gap: 7px;
 }
-.live-timer { font-variant-numeric: tabular-nums; }
+.live-timer { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink-strong, #262522); }
 .live-pane {
   display: grid;
   gap: 8px;
   min-width: 0;
-  border-top: 1px solid var(--rule, #d9d7d1);
-  padding-top: 12px;
+  border: 1px solid var(--rule, #d9d7d1);
+  border-radius: 12px;
+  background: var(--canvas, #f7f6f2);
+  padding: 14px 16px;
 }
 .live-pane h4 { margin: 0; font-size: .9rem; }
 .live-pane .btn { justify-self: start; }
@@ -79,9 +81,14 @@
   line-height: 1.55;
   font-size: .84rem;
   overflow-wrap: anywhere;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--surface, #fff);
 }
+.live-lines li:last-child { background: var(--accent-tint, #fdeee7); }
 :is(.live-lines, .live-memos) time {
   color: var(--ink-muted, #675f59);
   font-variant-numeric: tabular-nums;
+  font-weight: 650;
 }
-.live-translation { grid-column: 2; color: var(--ink-muted, #675f59); }
+.live-translation { grid-column: 2; color: var(--ink-muted, #675f59); font-size: .82rem; }
