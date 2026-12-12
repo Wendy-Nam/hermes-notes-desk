@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import io
+import math
+import re
 import struct
 import threading
 import wave
@@ -23,6 +25,7 @@ MAX_WAV_BYTES = MAX_FRAMES * 2 + 512
 MAX_CAPTION_CHARS = 2000
 _CAPTION_SLOTS = threading.BoundedSemaphore(4)
 _TRANSLATION_SLOTS = threading.BoundedSemaphore(4)
+_HALLUCINATIONS = {"okay", "ok", "thankyou", "thanks", "mmhmm", "hmm", "you", "bye", "seeyou", "the", "so", "well", "yes"}
 
 
 def caption_chunk(audio_b64: str, language: str) -> dict[str, str]:
@@ -44,7 +47,15 @@ def caption_chunk(audio_b64: str, language: str) -> dict[str, str]:
     except (ValueError, TypeError, wave.Error, EOFError, struct.error) as exc:
         raise ValueError("실시간 자막의 녹음 구간 형식을 읽을 수 없습니다.") from exc
 
-    if not any(abs(sample) > 100 for (sample,) in struct.iter_unpack("<h", frames)):
+    peak = 0
+    total = 0
+    count = 0
+    for (sample,) in struct.iter_unpack("<h", frames):
+        peak = max(peak, abs(sample))
+        total += sample * sample
+        count += 1
+    rms = math.sqrt(total / count) if count else 0.0
+    if peak <= 100 or rms < 80:
         return {"text": ""}
     settings = ne.runtime_config()
     key = settings.get("GROQ_API_KEY", "").strip()
@@ -66,6 +77,9 @@ def caption_chunk(audio_b64: str, language: str) -> dict[str, str]:
     except Exception:
         raise RuntimeError("Live transcription temporarily unavailable") from None
     text = text.strip()[:MAX_CAPTION_CHARS]
+    compact = re.sub(r"[^a-z0-9가-힣]", "", text.lower())
+    if rms < 220 and compact in _HALLUCINATIONS:
+        return {"text": ""}
     return {"text": text if any(ch.isalnum() for ch in text) else ""}
 
 
