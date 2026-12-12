@@ -653,9 +653,9 @@ window.NoteAnnotations = (() => {
     error.setAttribute("role", "status");
     const actions = node("div", "", "note-annotation-dialog-actions");
     const cancel = button("취소", () => dialog.close());
-    const save = node("button", "저장", "btn btn-primary");
+    const save = node("button", "저장", "btn btn-primary btn-sm");
     save.type = "submit";
-    const remove = record.id ? node("button", "삭제", "btn btn-sm") : null;
+    const remove = record.id && record.text?.trim() ? node("button", "삭제", "btn btn-sm") : null;
     if (remove) {
       remove.type = "button";
       wireDeleteConfirmation(remove, error, "삭제 확인", () => send({action: "delete", id: record.id}));
