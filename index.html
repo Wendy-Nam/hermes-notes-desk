@@ -3122,8 +3122,8 @@ function splitParagraphFallback(txt) {
 
 function transcriptTurns(text) {
   // "**화자**", "**화자** [MM:SS]", "**화자**: 발화" and "**화자** [MM:SS] 발화" all open a turn.
-  const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?)?\s*[:：]?\s*(.*)$/;
-  const tsOnlyRe = /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s*(.*)$/;
+  const spkLineRe = /^\*\*([^\n*]{1,36})\*\*(?:\s+\[?(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)\]?)?\s*[:：]?\s*(.*)$/;
+  const tsOnlyRe = /^\[(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)\]\s*(.*)$/;
   const timedSpeakerRe = /^\*\*([^\n*]{1,36})\*\*\s*[:：]?\s*(.*)$/;
   const lines = text.split("\n");
   const turns = [];
@@ -3174,7 +3174,7 @@ function renderFormattedTranscript(rawText) {
     const joined = splitParagraphFallback(t.paras.join("\n"));
     const parasHtml = joined.split(/\n{2,}/).filter(Boolean).map(p => {
       let safe = escapeHtml(p).replace(
-        /\[(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*[,/]\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)*)\]/g,
+        /\[(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[~–-]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)?(?:\s*[,/]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[~–-]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)?)*)\]/g,
         (_, ts) => renderTimestampButtons(ts)
       );
       return `<p>${safe.replace(/\n/g, "<br/>")}</p>`;
@@ -3196,10 +3196,11 @@ function renderTimestampButtons(raw) {
   const shortTs = s => { const m2 = s.match(/^00:(\d{2}:\d{2})$/); return m2 ? m2[1] : s; };
   return items.map(item => {
     const clean = item.replace(/^\[|\]$/g, "").trim();
-    const m = clean.match(/^(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)$/);
+    const m = clean.match(/^(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[~–-]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)?)$/);
     if (!m) return `[${escapeHtml(clean)}]`;
-    const startTs = m[1];
-    const label = m[2] ? `${shortTs(m[1])}–${shortTs(m[2])}` : shortTs(m[1]);
+    const rangeParts = m[1].replace(/\s+/g, "").split(/[~–-]/).filter(Boolean);
+    const startTs = rangeParts[0];
+    const label = rangeParts.map(shortTs).join("–");
     return `<button type="button" class="ts-badge" data-timestamp="${escapeHtml(startTs)}">${escapeHtml(label)}</button>`;
   }).join(" ");
 }
@@ -3329,16 +3330,16 @@ function transformNextStepsText(markdown) {
       continue;
     }
     if (!/^\s*[-*+>]/.test(line) && !/^\s*\|/.test(line)) {
-      const turnStart = line.match(/^\s*(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?(?:\d{1,2}:\d{2}(?::\d{2})?\s+)?(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})[：:]/);
+      const turnStart = line.match(/^\s*(?:\[\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\]\s*)?(?:\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\s+)?(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})[：:]/);
       if (turnStart && out.length && out[out.length - 1].trim() && !/^\s*(#|[-*+>]|\|)/.test(out[out.length - 1])) out[out.length - 1] += "  ";
-      const parts = line.split(/(?<=[.!?])\s+(?=(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?(?:\d{1,2}:\d{2}(?::\d{2})?\s+)?(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})[：:](?:\s|$))/).map(s => s.trim()).filter(Boolean);
+      const parts = line.split(/(?<=[.!?])\s+(?=(?:\[\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\]\s*)?(?:\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\s+)?(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})[：:](?:\s|$))/).map(s => s.trim()).filter(Boolean);
       if (parts.length > 1) {
         parts.forEach((part, idx) => out.push(idx < parts.length - 1 ? `${part}  ` : part));
         continue;
       }
     }
     if (!/^\s*[-*+>]/.test(line) && !/^\s*\|/.test(line)) {
-      const topicParts = line.split(/(?<=[.!?])\s+(?=(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?(?:\d{1,2}:\d{2}(?::\d{2})?\s+)?[가-힣A-Za-z][^:：.!?\n]{1,40}[：:]\s)/).map(s => s.trim()).filter(Boolean);
+      const topicParts = line.split(/(?<=[.!?])\s+(?=(?:\[\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\]\s*)?(?:\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\s+)?[가-힣A-Za-z][^:：.!?\n]{1,40}[：:]\s)/).map(s => s.trim()).filter(Boolean);
       if (topicParts.length > 1) {
         for (const [idx, part] of topicParts.entries()) {
           if (idx) out.push("");
@@ -3409,9 +3410,9 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     idx % 2 === 1 ? seg : seg.replace(/\*\*([^<*\n]+?)\*\*/g, "<strong>$1</strong>")
   ).join("");
   if (timeLinks) {
-    const parenTsRe = /\((\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)\)/g;
-    const codeTsRe = /^(\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?\]?(?:\s*[,/]\s*)?)+$/;
-    const bracketTsRe = /\[(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*[,/]\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)*)\]/g;
+    const parenTsRe = /\((\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[~–-]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)?)\)/g;
+    const codeTsRe = /^(\[?\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[~–-]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)?\]?(?:\s*[,/]\s*)?)+$/;
+    const bracketTsRe = /\[(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[~–-]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)?(?:\s*[,/]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[~–-]\s*\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)?)*)\]/g;
     html = html.split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/gi).map(seg => {
       if (/^<pre[\s>]/i.test(seg)) return seg;
       if (/^<code[\s>]/i.test(seg)) {
@@ -6254,13 +6255,14 @@ function citationParts(source) {
     .replace(/^[\s#>|*+-]+/gm, "").replace(/[*_`~|]/g, "").replace(/\s+/g, " ").trim();
   const lines = (source.citation_snippet || source.snippet || source.text || "").split(/\n|…/).map(line => line.trim()).filter(Boolean);
   const pieces = lines.filter(line => !/^#{1,6}\s/.test(line))
-    .map(line => plain(line.replace(/^(?:\*\*[^*]+\*\*\s+)?\[\d{1,2}:\d{2}(?::\d{2})?\]\s*(?:\*\*[^*]+\*\*\s*[:：]?\s*)?/, "")
+    .map(line => plain(line.replace(/^(?:\*\*[^*]+\*\*\s+)?\[\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?\]\s*(?:\*\*[^*]+\*\*\s*[:：]?\s*)?/, "")
       .replace(/^[:：]\s*/, ""))).filter(Boolean);
   return {plain, pieces: pieces.sort((a, b) => b.length - a.length)};
 }
 
 function citationStamp(source) {
-  const text = source.timestamp ?? source.section_hint?.match(/^\[(\d{1,2}:\d{2}(?::\d{2})?)\]$/)?.[1];
+  const rawText = source.timestamp ?? source.section_hint?.match(/^\[\s*(\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?)\s*\]$/)?.[1];
+  const text = typeof rawText === "string" ? rawText.replace(/\s+/g, "") : rawText;
   return /^\d{1,2}:[0-5]\d(?::[0-5]\d)?$/.test(text || "") ? text : "";
 }
 
