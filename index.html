@@ -1313,12 +1313,11 @@
   .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
   .ingest-source { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
   #ingestForm .ingest-source { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #recordSubtabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #recordSubtabs[hidden] { display: none; }
   .ingest-link-row { display: flex; }
   .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
-  #recordLanding { display: grid; gap: 8px; }
-  #recordLanding .btn { justify-content: center; }
-  .record-landing-hint { margin: 0; color: var(--muted); font-size: var(--text-sm); text-align: center; }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
   .ingest-form .dropzone:hover { background: var(--accent-tint); }
   .ingest-form .dropzone .ico { width: 21px; height: 21px; color: var(--muted); }
@@ -2037,9 +2036,9 @@
       <button type="button" data-source="file" aria-pressed="true">자료</button>
       <button type="button" onclick="closeIngestModal(); openDiscover()">리서치</button>
     </div>
-    <div id="recordLanding" hidden>
-      <button type="button" class="btn btn-primary" id="recordStartBtn">실시간 녹음하기</button>
-      <p class="record-landing-hint">또는 아래에서 녹음 파일을 올려 전사할 수 있습니다.</p>
+    <div class="ingest-source" id="recordSubtabs" role="group" aria-label="전사 방식" hidden>
+      <button type="button" data-record-mode="record" aria-pressed="true">실시간 녹음</button>
+      <button type="button" data-record-mode="audio" aria-pressed="false">파일 올리기</button>
     </div>
     <div id="liveRecorder" hidden></div>
     <div id="ingestAudioField" hidden>
@@ -2075,23 +2074,6 @@
       <progress id="recordingProgressBar" aria-label="녹음 처리 중"></progress>
       <p id="recordingProgressMessage" role="status" aria-live="polite"></p>
     </div>
-    <div class="ingest-ai" id="ingestAi">
-      <label class="settings-switch-row"><span>AI 교재도 만들기 <small id="ingestAiHint">끄면 원문만 저장</small></span>
-        <input type="checkbox" role="switch" class="settings-switch" id="ingestGenerateNotes" aria-describedby="ingestAiHint"/></label>
-      <div class="field" id="ingestDifficultyField" hidden>
-        <label for="ingestDiff">교재 난이도</label>
-        <select id="ingestDiff" disabled>
-          <option value="beginner">입문 · 비유</option><option value="standard" selected>표준 · 상세</option><option value="deep">심화 · 실무</option>
-        </select>
-      </div>
-    </div>
-    <details class="ingest-more" id="ingestMeta">
-      <summary>제목·시리즈 직접 정하기</summary>
-      <div class="ingest-meta">
-        <div class="field"><label for="ingestTitle">제목</label><input id="ingestTitle" placeholder="비우면 자동"/></div>
-        <div class="field"><label for="ingestSeries">시리즈</label><input id="ingestSeries" placeholder="예: LLM 특강"/></div>
-      </div>
-    </details>
     <div class="ingest-footer"><button class="btn" type="button" id="ingestClose" onclick="closeIngestModal()">취소</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
   </form>
 </dialog>
@@ -8381,9 +8363,11 @@ function renderGeminiConnection(panel, data) {
 }
 
 function renderMonidConnection(panel, data) {
-  panel.innerHTML = `
-    <div class="settings-card-head"><h4>Monid API</h4></div>
-    <form class="settings-fields-inset" autocomplete="off">
+  panel.innerHTML = `<div class="settings-card-head"><h4>Monid API</h4></div>`;
+  const form = document.createElement("form");
+  form.className = "settings-fields-inset";
+  form.setAttribute("autocomplete", "off");
+  form.innerHTML = `
       <p class="form-note">TikTok 자막과 Reddit 게시물을 가져올 때 사용합니다. 연결 테스트는 과금되지 않습니다.</p>
       <div class="settings-editor-grid">
         ${connectionFieldMarkup(["MONID_API_KEY", "Monid API 키", "secret"], data)}
@@ -8393,9 +8377,8 @@ function renderMonidConnection(panel, data) {
         <button type="button" class="btn btn-sm" data-monid-test>연결 테스트</button>
         <button type="submit" class="btn btn-primary btn-sm">Monid 설정 저장</button>
       </div>
-      <p class="settings-status" data-monid-status role="status" aria-live="polite"></p>
-    </form>`;
-  const form = panel.querySelector("form");
+      <p class="settings-status" data-monid-status role="status" aria-live="polite"></p>`;
+  panel.append(form);
   const input = form.elements.MONID_API_KEY;
   const enabledInput = form.elements.NOTES_DESK_MONID_ENABLED;
   const remove = form.querySelector("[data-connection-clear]");
@@ -9769,7 +9752,6 @@ const recordingJobKey = `notes-desk-recording-job-v1:${apiBase}`;
 const recording = {file: null, jobId: "", itemId: "", status: "", message: ""};
 let ingestSource = "file";
 let ingestLinkOpen = false;
-let recordRevealed = false;
 let ingestFile = null;
 let ingestFiles = [];
 
@@ -9796,36 +9778,33 @@ function isYoutubeIngestUrl(value) {
 
 function updateIngestControls() {
   const isRecord = ingestSource === "record";
-  const showRecorder = isRecord && (recordRevealed || liveRecorder?.isRecording());
-  liveRecorder?.setVisible(showRecorder);
-  document.getElementById("recordLanding").hidden = !isRecord || showRecorder;
-  const isFileTab = !isRecord;
+  liveRecorder?.setVisible(isRecord);
+  const isFileTab = ingestSource === "file" || ingestSource === "url";
   const isFile = ingestSource === "file";
   const isAudio = ingestSource === "audio";
   const isUrl = ingestSource === "url";
   const processing = ["uploading", "running"].includes(recording.status);
   const url = document.getElementById("ingestUrl");
   for (const button of ingest.querySelectorAll("[data-source]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.source === "record" ? isRecord : isFileTab));
+    button.setAttribute("aria-pressed", String(button.dataset.source === "record" ? (isRecord || isAudio) : isFileTab));
   }
-  document.getElementById("ingestAudioField").hidden = (isRecord ? showRecorder : false) || Boolean(recording.jobId);
+  document.getElementById("ingestAudioField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
-  document.getElementById("ingestFileField").hidden = isRecord;
+  document.getElementById("ingestFileField").hidden = isRecord || isAudio;
   document.getElementById("ingestLinkRow").hidden = !isFileTab;
   document.getElementById("ingestLinkToggle").setAttribute("aria-expanded", String(ingestLinkOpen && isFileTab));
   document.getElementById("ingestUrlField").hidden = !isFileTab || !ingestLinkOpen;
-  document.getElementById("ingestMeta").hidden = isAudio || isRecord;
-  document.getElementById("ingestAi").hidden = isAudio || isRecord;
+  document.getElementById("recordSubtabs").hidden = !(isRecord || isAudio);
+  for (const button of ingest.querySelectorAll("[data-record-mode]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.recordMode === ingestSource));
+  }
   url.disabled = !isUrl;
   const youtube = isUrl && isYoutubeIngestUrl(url.value.trim());
   document.getElementById("ingestLinkHint").textContent = youtube
     ? "자막을 먼저 가져오고, 자막을 가져올 수 없으면 Gemini로 분석합니다."
     : "Notion 페이지·회의록, 유튜브, SNS 게시물, 웹페이지 링크";
-  document.getElementById("ingestAiHint").textContent = youtube
-    ? "켜면 가져온 내용으로 교재도 생성"
-    : "끄면 원문만 저장";
   document.getElementById("ingestFileName").textContent = ingestFile?.name || "파일 선택 또는 끌어놓기";
   document.getElementById("ingestAudioName").textContent = recording.file?.name || "녹음 파일 선택 또는 끌어놓기";
   const submit = document.getElementById("ingestSubmit");
@@ -9847,13 +9826,9 @@ function updateIngestControls() {
   const indicator = document.getElementById("recordingIndicator");
   indicator.hidden = !recording.status || recording.status === "invalid";
   indicator.textContent = ({uploading: "녹음 업로드 중", running: "녹음 전사 중", done: "녹음 전사 완료", paused: "녹음 전사 상태 확인"})[recording.status] || "녹음 전사 다시 시도";
-  const generate = document.getElementById("ingestGenerateNotes").checked;
-  document.getElementById("ingestDifficultyField").hidden = !generate;
-  document.getElementById("ingestDiff").disabled = !generate || isAudio;
 }
 function openIngestModal(source) {
   ingestSource = source || (liveRecorder?.isRecording() ? "record" : state.nav === "study" ? "file" : "audio");
-  if (ingestSource === "record" && !liveRecorder?.isRecording()) recordRevealed = false;
   ingestLinkOpen = source === "url";
   updateIngestControls();
   if (!ingest.open) ingest.showModal();
@@ -9863,7 +9838,9 @@ function closeIngestModal() { ingest.close(); }
 for (const button of ingest.querySelectorAll("[data-source]")) {
   button.onclick = () => { ingestSource = button.dataset.source; ingestLinkOpen = false; updateIngestControls(); };
 }
-document.getElementById("recordStartBtn").onclick = () => { recordRevealed = true; updateIngestControls(); };
+for (const button of ingest.querySelectorAll("[data-record-mode]")) {
+  button.onclick = () => { ingestSource = button.dataset.recordMode; ingestLinkOpen = false; updateIngestControls(); };
+}
 document.getElementById("ingestLinkToggle").addEventListener("click", () => {
   ingestLinkOpen = !ingestLinkOpen;
   ingestSource = ingestLinkOpen ? "url" : (recording.file ? "audio" : "file");
@@ -9871,7 +9848,6 @@ document.getElementById("ingestLinkToggle").addEventListener("click", () => {
   if (ingestLinkOpen) document.getElementById("ingestUrl").focus();
 });
 document.getElementById("ingestUrl").addEventListener("input", updateIngestControls);
-document.getElementById("ingestGenerateNotes").addEventListener("change", updateIngestControls);
 document.getElementById("fileInput").addEventListener("change", e => {
   ingestFiles = [...e.target.files];
   ingestFile = ingestFiles[0] || null;
@@ -10011,10 +9987,10 @@ async function submitUrlIngest() {
   closeIngestModal();
   const body = {
     url,
-    title: document.getElementById("ingestTitle").value.trim(),
-    series: document.getElementById("ingestSeries").value.trim(),
-    difficulty: document.getElementById("ingestDiff").value,
-    generate_notes: document.getElementById("ingestGenerateNotes").checked,
+    title: "",
+    series: "",
+    difficulty: "standard",
+    generate_notes: false,
   };
   await runUrlIngest(body);
 }
@@ -10056,17 +10032,12 @@ async function uploadVideo(file) {
     toast(`${file.name}: 영상은 256MB까지 분석할 수 있습니다. 해상도를 낮추거나 나눠서 올려 주세요.`, 7000);
     return;
   }
-  const generateNotes = document.getElementById("ingestGenerateNotes").checked;
   const headers = {
     "Content-Type": "application/octet-stream",
     "X-Notes-Filename": encodeURIComponent(file.name),
-    "X-Notes-Difficulty": document.getElementById("ingestDiff").value,
-    "X-Notes-Generate": generateNotes ? "1" : "0",
+    "X-Notes-Difficulty": "standard",
+    "X-Notes-Generate": "0",
   };
-  const title = document.getElementById("ingestTitle").value.trim();
-  const series = document.getElementById("ingestSeries").value.trim();
-  if (title) headers["X-Notes-Title"] = encodeURIComponent(title);
-  if (series) headers["X-Notes-Series"] = encodeURIComponent(series);
   closeIngestModal();
   const label = "영상 파일 Gemini 분석";
   toast(`${file.name} 업로드 중...`, 600000);
@@ -10278,7 +10249,7 @@ async function uploadFilesAsRollup(files) {
   const docs = files.filter(file => !VIDEO_FILE_RE.test(file.name) && file.size <= 28 * 1024 * 1024);
   if (docs.length < files.length) toast("영상과 28MB를 넘는 파일은 묶음에서 빠집니다. 하나씩 올려 주세요.", 6000);
   if (!docs.length) return;
-  const title = document.getElementById("ingestTitle").value.trim() || `자료 ${docs.length}개 통합`;
+  const title = `자료 ${docs.length}개 통합`;
   closeIngestModal();
   const ids = [];
   for (const [i, file] of docs.entries()) {
@@ -10287,8 +10258,8 @@ async function uploadFilesAsRollup(files) {
       let bin = "";
       for (let j = 0; j < bytes.byteLength; j += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 8192));
       const r = await reqJson("/api/ingest/upload", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({filename: file.name, content_b64: btoa(bin), difficulty: document.getElementById("ingestDiff").value,
-          generate_notes: document.getElementById("ingestGenerateNotes").checked})});
+        body: JSON.stringify({filename: file.name, content_b64: btoa(bin), difficulty: "standard",
+          generate_notes: false})});
       const res = await waitForFileImport(r.job_id, `파일 가져오기 (${i + 1}/${docs.length})`, file.name);
       if (res?.item_id) ids.push(res.item_id);
       if (res?.warning) toast(`${file.name} · ${res.warning}`, 7000);
@@ -10301,7 +10272,6 @@ async function uploadFilesAsRollup(files) {
 
 async function uploadFile(file) {
   if (VIDEO_FILE_RE.test(file.name)) return uploadVideo(file);
-  const generateNotes = document.getElementById("ingestGenerateNotes").checked;
   // Base64 in JSON grows ~4/3; the server accepts 40 MiB request bodies.
   if (file.size > 28 * 1024 * 1024) {
     toast(`${file.name}: 파일이 28MB를 넘어 올릴 수 없습니다. 나눠서 올려 주세요.`, 6000);
@@ -10320,13 +10290,13 @@ async function uploadFile(file) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         filename: file.name, content_b64: btoa(bin),
-        title: document.getElementById("ingestTitle").value.trim(),
-        series: document.getElementById("ingestSeries").value.trim(),
-        difficulty: document.getElementById("ingestDiff").value,
-        generate_notes: generateNotes,
+        title: "",
+        series: "",
+        difficulty: "standard",
+        generate_notes: false,
       }),
     });
-    const label = generateNotes ? "파일 가져오기 및 AI 교재 생성" : "파일 원문 가져오기";
+    const label = "파일 원문 가져오기";
     const res = await waitForFileImport(r.job_id, label, file.name);
     await switchNav("study", res?.item_id);
     if (res?.warning) toast(res.warning, 7000);
