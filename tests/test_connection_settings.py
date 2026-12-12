@@ -801,18 +801,19 @@ class AiConnectionTabsMarkupTests(unittest.TestCase):
         tabs = self.index[start:self.index.index("];", start)]
         expected = [
             '["tutor", "튜터"]',
-            '["model", "일반 모델"]',
-            '["gemini", "Gemini·이미지"]',
-            '["hermes", "Hermes"]',
-            '["jev", "JEV"]',
+            '["model", "모델 연결"]',
+            '["gemini", "영상/이미지"]',
             '["youtube", "크롤링"]',
             '["advanced", "고급"]',
         ]
         positions = [tabs.index(entry) for entry in expected]
         self.assertEqual(positions, sorted(positions))
-        self.assertEqual(tabs.count('["'), 7)
+        self.assertEqual(tabs.count('["'), 5)
         self.assertNotIn('["monid",', tabs)
         self.assertNotIn('["image",', tabs)
+        self.assertNotIn('["hermes",', tabs)
+        self.assertNotIn('["jev",', tabs)
+        self.assertNotIn('id="connectionTutorBackend"', self.index)
 
     def test_gemini_and_image_sections_share_one_panel(self):
         self.assertEqual(self.index.count('data-ai-panel="gemini"'), 1)
@@ -820,9 +821,11 @@ class AiConnectionTabsMarkupTests(unittest.TestCase):
         self.assertLess(self.index.index('id="geminiConnection"'), self.index.index('id="imageConnection"'))
         self.assertIn('renderGeminiConnection(card.querySelector("#geminiConnection"), data);', self.index)
         self.assertIn('renderImageConnection(card.querySelector("#imageConnection"), data);', self.index)
-        # Main form is hidden only for the merged Gemini·이미지 tab; the crawling
+        # Main form is hidden only for the merged 영상/이미지 tab; the crawling
         # (youtube) tab keeps the form visible exactly as before.
         self.assertIn('toggleAttribute("hidden", selected === "gemini")', self.index)
+        self.assertIn('(selected === "model" && key === "hermes")', self.index)
+        self.assertIn('(selected === "advanced" && key === "jev")', self.index)
         self.assertNotIn('selected === "monid"', self.index)
         self.assertNotIn('selected === "youtube"', self.index)
 

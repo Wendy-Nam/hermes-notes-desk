@@ -7385,8 +7385,8 @@ function renderMeetingSettings(card, data, connData = null) {
     const remove = row.querySelector("[data-meeting-remove]");
     const authorize = row.querySelector("[data-meeting-authorize]");
     const feedback = row.querySelector("[data-meeting-status]");
-    const token = controls.elements.token;
-    const clearToken = controls.elements.clear_token;
+    const token = controls?.elements?.token;
+    const clearToken = controls?.elements?.clear_token;
     const status = row.querySelector("[data-meeting-last]");
     const subStatus = row.querySelector("[data-meeting-sub]");
     const getEntry = () => entries.get(provider) || {enabled: false, has_token: false};
@@ -7427,21 +7427,22 @@ function renderMeetingSettings(card, data, connData = null) {
         authorize.disabled = busy;
         if (authorize.dataset.idleLabel === undefined) authorize.textContent = entry.has_token ? "Readray 계정 다시 연결" : "Readray 계정 연결";
       }
-      for (const control of controls.elements) control.disabled = busy;
+      for (const control of controls?.elements || []) control.disabled = busy;
       if (token) {
         row.querySelector("[data-meeting-clear]").hidden = !entry.has_token;
-        token.disabled = busy || clearToken.checked;
+        token.disabled = busy || clearToken?.checked;
         token.placeholder = entry.has_token ? "새 토큰을 입력해 교체" : "발급받은 API 토큰";
       }
       sortCards();
       if (!resetForm) return;
+      if (!controls) return;
       controls.elements.workspace.value = entry.workspace || "";
       for (const [field, value] of Object.entries(schedule)) {
         if (controls.elements[field]) controls.elements[field].value = value;
       }
       if (token) {
         token.value = "";
-        clearToken.checked = false;
+        if (clearToken) clearToken.checked = false;
         token.disabled = busy;
       }
     }
@@ -7449,7 +7450,7 @@ function renderMeetingSettings(card, data, connData = null) {
     async function save(payload, message, method = "PUT") {
       if (pending.has(provider)) return;
       const trigger = document.activeElement;
-      const busyBtn = trigger && row.contains(trigger) && trigger.tagName === "BUTTON" ? trigger : controls.querySelector('button[type="submit"]');
+      const busyBtn = trigger && row.contains(trigger) && trigger.tagName === "BUTTON" ? trigger : controls?.querySelector('button[type="submit"]');
       const restoreBusy = setButtonBusy(busyBtn, method === "DELETE" ? "삭제 중…" : "저장 중…");
       pending.add(provider);
       paint();
@@ -7526,7 +7527,7 @@ function renderMeetingSettings(card, data, connData = null) {
       }
     };
     if (clearToken) clearToken.onchange = () => paint();
-    controls.onsubmit = event => {
+    if (controls) controls.onsubmit = event => {
       event.preventDefault();
       const {workspace, timezone, start, end, interval_minutes: interval} = controls.elements;
       const payload = {workspace: workspace.value.trim(), schedule: {timezone: timezone.value.trim(),
@@ -7537,7 +7538,7 @@ function renderMeetingSettings(card, data, connData = null) {
       } else if (token?.value.trim()) payload.token = token.value.trim();
       save(payload, "연결 설정을 저장했습니다.");
     };
-    controls.addEventListener("invalid", () => { setIntegrationDetailOpen(row, true); }, true);
+    controls?.addEventListener("invalid", () => { setIntegrationDetailOpen(row, true); }, true);
     if (authorize) authorize.onclick = async () => {
       const restoreAuth = setButtonBusy(authorize, "준비 중…");
       pending.add(provider);
@@ -7830,14 +7831,6 @@ function connectionAdvancedMarkup(data) {
       <span class="settings-note">용도별 모델 · 임베딩 · 전사</span>
     </div>
     <div class="settings-fields-inset">
-      <div class="field">
-        <label for="connectionTutorBackend">작업공간 기본 제공자</label>
-        <select id="connectionTutorBackend" name="NOTES_DESK_TUTOR_BACKEND">
-          <option value="model">일반 모델 API</option>
-          <option value="hermes">Hermes</option>
-        </select>
-        <p class="form-note">제공자를 따로 지정하지 않은 계정에 적용됩니다.</p>
-      </div>
       ${keys.length ? `<div class="connection-key-controls">${keys.map(([key, label]) => connectionClearMarkup(key, label)).join("")}</div>` : ""}
       ${groups.map(({key, title, hint, fields}) => `<section class="connection-advanced-sub" data-connection-advanced-group="${key}">
         <h4>${title}</h4>
@@ -8054,16 +8047,17 @@ function bindConnectionTest(form, button) {
 
 const aiConnectionTabs = [
   ["tutor", "튜터"],
-  ["model", "일반 모델"],
-  ["gemini", "Gemini·이미지"],
-  ["hermes", "Hermes"],
-  ["jev", "JEV"],
+  ["model", "모델 연결"],
+  ["gemini", "영상/이미지"],
   ["youtube", "크롤링"],
   ["advanced", "고급"],
 ];
 
 function renderAiConnectionSettings(card, profile, {connections, error}) {
   if (!connections) activeAiTab = "tutor";
+  if (activeAiTab === "hermes" || activeAiTab === "monid" || activeAiTab === "image" || activeAiTab === "jev") {
+    activeAiTab = {hermes: "model", monid: "youtube", image: "gemini", jev: "advanced"}[activeAiTab];
+  }
   const subtabs = connections ? `<div class="settings-subtabs" role="tablist" aria-label="AI 연결 항목">${aiConnectionTabs.map(([key, label]) =>
     `<button type="button" role="tab" data-ai-tab="${key}" aria-selected="${key === activeAiTab ? "true" : "false"}">${label}</button>`
   ).join("")}</div>` : "";
@@ -8112,7 +8106,8 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
     if (admin) {
       admin.hidden = selected === "tutor";
       for (const panel of admin.querySelectorAll("[data-ai-panel]")) {
-        panel.hidden = panel.dataset.aiPanel !== selected;
+        const key = panel.dataset.aiPanel;
+        panel.hidden = !(key === selected || (selected === "model" && key === "hermes") || (selected === "advanced" && key === "jev"));
       }
       admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini");
     }
