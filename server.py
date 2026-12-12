@@ -1112,6 +1112,12 @@ class NotesHandler(BaseHTTPRequestHandler):
             if ap is None or not ap.is_file():
                 return self.send_json(404, {"ok": False, "error": "Audio file not found"})
             ctype = mimetypes.guess_type(ap.name)[0] or "audio/mpeg"
+            with ap.open("rb") as fh:
+                magic = fh.read(8)
+            if magic.startswith(b"OggS"):
+                ctype = 'audio/ogg; codecs="opus"'
+            elif len(magic) >= 8 and magic[4:8] == b"ftyp":
+                ctype = "audio/mp4"
             return self.send_file_range(ap, ctype)
 
         for prefix, sub, default_ctype in (
