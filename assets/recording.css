@@ -45,13 +45,14 @@
   line-height: 1.5;
 }
 .live-hint { color: var(--ink-muted, #675f59); }
+.live-status { color: var(--ink-strong, #262522); font-weight: 600; }
 .live-controls {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 7px;
 }
-.live-timer { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink-strong, #262522); }
+.live-timer { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--ink-strong, #262522); border: 1px solid var(--rule, #d9d7d1); border-radius: 999px; padding: 3px 10px; background: var(--surface, #fff); }
 .live-pane {
   display: grid;
   gap: 8px;

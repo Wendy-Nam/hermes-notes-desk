@@ -82,7 +82,7 @@
       <section class="live-pane" data-memo-pane hidden>
         <h4>녹음 메모</h4>
         <label class="live-field">현재 시점에 남기기 <textarea data-memo maxlength="4000" rows="2"></textarea></label>
-        <button type="button" class="btn btn-sm" data-add-memo>메모 추가</button>
+        <button type="button" class="btn" data-add-memo>메모 추가</button>
         <ul class="live-memos" data-memos aria-label="녹음 메모"></ul>
       </section>`;
     const ui = Object.fromEntries(["title", "source-language", "target-language", "captions", "main", "timer",

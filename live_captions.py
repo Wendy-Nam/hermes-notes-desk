@@ -25,7 +25,7 @@ MAX_WAV_BYTES = MAX_FRAMES * 2 + 512
 MAX_CAPTION_CHARS = 2000
 _CAPTION_SLOTS = threading.BoundedSemaphore(4)
 _TRANSLATION_SLOTS = threading.BoundedSemaphore(4)
-_HALLUCINATIONS = {"okay", "ok", "thankyou", "thanks", "mmhmm", "hmm", "you", "bye", "seeyou", "the", "so", "well", "yes"}
+_HALLUCINATIONS = {"okay", "ok", "thankyou", "thanks", "mmhmm", "hmm", "you", "bye", "seeyou", "the", "so", "well", "yes", "продолжениеследует", "tobecontinued", "thankyouforwatching", "pleasesubscribe", "ご視聴ありがとうございました"}
 
 
 def caption_chunk(audio_b64: str, language: str) -> dict[str, str]:
@@ -77,7 +77,7 @@ def caption_chunk(audio_b64: str, language: str) -> dict[str, str]:
     except Exception:
         raise RuntimeError("Live transcription temporarily unavailable") from None
     text = text.strip()[:MAX_CAPTION_CHARS]
-    compact = re.sub(r"[^a-z0-9가-힣]", "", text.lower())
+    compact = re.sub(r"[^\w]", "", text.lower())
     if rms < 220 and compact in _HALLUCINATIONS:
         return {"text": ""}
     return {"text": text if any(ch.isalnum() for ch in text) else ""}
