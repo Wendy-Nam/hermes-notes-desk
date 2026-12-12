@@ -3038,7 +3038,7 @@ function renderViewTabs() {
   box.scrollLeft = previousScroll;
   if (previousKey) focusViewTab(previousKey, Boolean(previousFocus.dataset.viewMore));
 
-  document.getElementById("editNoteBtn").hidden = !state.activeView || isGoogleMeetSourceView(d, state.activeView);
+  document.getElementById("editNoteBtn").hidden = !state.activeView;
   renderGenerationNotice();
   resumeGenerationForItem(state.currentId);
 }
@@ -4212,7 +4212,7 @@ const tutorEditPreviewButton = document.getElementById("chatEditPreviewBtn");
 
 function canTutorEditCurrentView() {
   return Boolean(state.currentId && state.activeView && !state.openingItemId && !state.editMode
-    && !isGoogleMeetSourceView(state.detail, state.activeView) && !isRetiredView(state.activeView)
+    && !isRetiredView(state.activeView)
     && currentMarkdownText().trim());
 }
 
@@ -4774,7 +4774,7 @@ window.addEventListener("beforeunload", event => {
 });
 
 function toggleEditMode() {
-  if (!state.activeView || isGoogleMeetSourceView(state.detail, state.activeView)) return;
+  if (!state.activeView) return;
   if (state.editMode && !confirmLeaveInlineEdit()) return;
   if (!state.editMode && pendingViewChanges.has(viewChangeKey(state.currentId, state.activeView))) {
     return toast("현재 보기를 갱신 중입니다.");

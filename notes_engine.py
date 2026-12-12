@@ -5884,8 +5884,8 @@ def _editable_note_view(conn: sqlite3.Connection, item_id: str, view_key: str) -
         raise NoteEditError(404, "수정할 노트를 찾을 수 없습니다.")
     directory = item_dir(item_id)
     meta = load_meta(item_id)
-    if google_meet_managed_view(meta, view_key):
-        raise NoteEditError(403, "Google Meet가 제공한 요약과 스크립트는 Google 문서에서 관리합니다.")
+    if google_meet_managed_view(meta, view_key) and view_key.casefold().split("__", 1)[0] == "raw":
+        raise NoteEditError(403, "Google Meet 원본 스크립트는 Google 문서에서 관리합니다.")
     if view_key == "raw" and meta.get("kind") != "study":
         raise NoteEditError(403, "녹음 원본은 보존됩니다. 스크립트를 열어 수정해 주세요.")
     path = _visual_view_source(directory, view_key, google_meet=False)
