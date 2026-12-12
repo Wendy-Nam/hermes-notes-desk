@@ -78,7 +78,7 @@ def caption_chunk(audio_b64: str, language: str) -> dict[str, str]:
         raise RuntimeError("Live transcription temporarily unavailable") from None
     text = text.strip()[:MAX_CAPTION_CHARS]
     compact = re.sub(r"[^\w]", "", text.lower())
-    if rms < 220 and compact in _HALLUCINATIONS:
+    if compact in _HALLUCINATIONS:
         return {"text": ""}
     return {"text": text if any(ch.isalnum() for ch in text) else ""}
 
