@@ -1355,6 +1355,8 @@
     background: transparent; color: #fff; font: inherit; cursor: pointer; }
   .chat-edit-change del { background: #fde2e1; color: #8a1c17; text-decoration: line-through; }
   .chat-edit-change ins { background: #dff3e4; color: #14532d; text-decoration: none; }
+  .chat-edit-inline-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .chat-edit-done { color: var(--accent-ink); font-weight: 600; }
   /* Spinner for anything marked busy: setButtonBusy buttons, job toasts, inline statuses. */
   [aria-busy="true"]::before {
     content: ""; display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.45em; vertical-align: -0.12em;
@@ -1778,26 +1780,9 @@
   <section class="chat-tabpanel" id="chatConversationPanel" role="tabpanel" aria-labelledby="chatConversationTab">
     <div class="chat-content" id="chatContent">
       <div class="chat-messages" id="chatMessages" role="log" aria-label="AI 튜터 대화" aria-live="polite" aria-atomic="false" tabindex="0"></div>
-      <section class="chat-note-edit" id="chatNoteEdit" aria-labelledby="chatNoteEditTitle" hidden>
-        <h3 id="chatNoteEditTitle">노트 편집</h3>
-        <p class="chat-quote" id="chatEditSelection" hidden></p>
-        <form id="chatEditForm">
-          <div class="field">
-            <label for="chatEditInstruction">편집 요청</label>
-            <textarea id="chatEditInstruction" placeholder="어떻게 고칠지 적어 주세요" maxlength="4000" required></textarea>
-          </div>
-          <button type="submit" class="btn btn-sm" id="chatEditPreviewBtn">수정 미리보기</button>
-        </form>
-        <div class="chat-edit-preview" id="chatEditPreview" aria-label="수정 제안" hidden></div>
-        <p class="form-note settings-status" id="chatEditStatus" role="status" aria-live="polite"></p>
-        <div class="chat-edit-actions">
-          <button type="button" class="btn btn-sm" id="chatEditCancel">취소</button>
-          <button type="button" class="btn btn-primary btn-sm" id="chatEditApply" hidden>본문에 적용</button>
-        </div>
-      </section>
       <form class="chat-composer" id="chatComposer">
     <div id="pendingQuoteBox" class="chat-quote-preview" hidden>
-      <div><strong>선택한 문장</strong><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기">지우기</button></div>
+      <div><strong>선택한 문장</strong><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기" title="지우기">×</button></div>
       <p id="pendingQuoteText"></p>
     </div>
     <div class="chat-options">
@@ -4096,6 +4081,7 @@ let tutorHistoryRequest = 0;
 let chatSearchStatusRequest = 0;
 let lastTutorMode = "question";
 let tutorEditDraft = null;
+let pendingWholeEdit = false;
 const chatTabs = document.getElementById("chatTabs");
 const tutorTabs = [...chatTabs.querySelectorAll('[role="tab"]')];
 const chatContent = document.getElementById("chatContent");
@@ -4148,8 +4134,7 @@ chatTabs.addEventListener("keydown", event => {
 
 function focusTutorInput() {
   const input = document.getElementById("chatInput");
-  const target = tutorEditDraft && state.chatAction === "question" ? document.getElementById("chatEditInstruction")
-    : document.getElementById("chatComposer").hidden ? document.getElementById("chatMessages") : input;
+  const target = document.getElementById("chatComposer").hidden ? document.getElementById("chatMessages") : input;
   target.focus();
 }
 
@@ -4202,14 +4187,6 @@ function tutorUnavailable(thread) {
   return target.scope === "note" && (target.note_available === false || state.deletedItemIds.has(target.item_id));
 }
 
-const tutorEditForm = document.getElementById("chatEditForm");
-const tutorEditInstruction = document.getElementById("chatEditInstruction");
-const tutorEditPreview = document.getElementById("chatEditPreview");
-const tutorEditStatus = document.getElementById("chatEditStatus");
-const tutorEditApply = document.getElementById("chatEditApply");
-const tutorEditCancel = document.getElementById("chatEditCancel");
-const tutorEditPreviewButton = document.getElementById("chatEditPreviewBtn");
-
 function canTutorEditCurrentView() {
   return Boolean(state.currentId && state.activeView && !state.openingItemId && !state.editMode
     && !isRetiredView(state.activeView)
@@ -4225,23 +4202,14 @@ function tutorEditIsCurrent(draft) {
 function discardTutorNoteEdit() {
   tutorEditDraft?.controller?.abort();
   tutorEditDraft = null;
-  tutorEditInstruction.value = "";
-  tutorEditPreview.replaceChildren();
-  tutorEditPreview.hidden = true;
-  settingsMessage("", false, tutorEditStatus);
+  pendingWholeEdit = false;
+  document.getElementById("chatInput").placeholder = "궁금한 내용을 입력하세요";
 }
 
-function renderTutorEditControls() {
-  const busy = tutorEditDraft?.busy;
-  tutorEditInstruction.disabled = Boolean(busy);
-  tutorEditPreviewButton.disabled = Boolean(busy || !tutorEditInstruction.value.trim());
-  tutorEditCancel.disabled = busy === "applying";
-  tutorEditApply.hidden = !tutorEditDraft?.proposal?.edits.length;
-  tutorEditApply.disabled = Boolean(busy);
-}
-
-function startTutorNoteEdit(selection = null) {
+function startTutorInlineEdit(selection, instruction) {
   if (!canTutorEditCurrentView()) return;
+  const thread = activeChatThread();
+  if (!thread || state.chatAction === "search") return;
   const {currentId: itemId, activeView: viewKey, itemRequest: readerRequest} = state;
   if (pendingViewChanges.has(viewChangeKey(itemId, viewKey))) {
     toast("현재 보기를 갱신 중입니다.");
@@ -4249,27 +4217,109 @@ function startTutorNoteEdit(selection = null) {
   }
   discardTutorNoteEdit();
   tutorEditDraft = {itemId, viewKey, readerRequest, selection, title: state.detail?.meta?.title || "현재 노트",
-    source: currentMarkdownText(), proposal: null, busy: null, controller: null};
-  const quote = document.getElementById("chatEditSelection");
-  quote.hidden = !selection;
-  quote.textContent = selection?.selection || "";
-  renderTutorEditControls();
-  toggleChat(true);
-  tutorEditInstruction.focus();
+    source: currentMarkdownText(), proposal: null, busy: "preview", controller: new AbortController(), turn: null};
+  const turn = {action: "note-edit", itemId, viewKey, question: instruction, quote: selection?.selection || "", status: "pending"};
+  tutorEditDraft.turn = turn;
+  thread.turns.push(turn);
+  renderChatThread();
+  runTutorEditProposal(tutorEditDraft, turn, instruction);
 }
 
-function showTutorEditProposal(proposal) {
-  const nodes = [];
-  if (proposal.summary) {
-    const summary = document.createElement("p");
-    summary.className = "form-note";
-    summary.textContent = proposal.summary;
-    nodes.push(summary);
+async function runTutorEditProposal(draft, turn, instruction) {
+  const expectedText = draft.source.replace(/\r\n?/g, "\n");
+  const payload = {view_key: draft.viewKey, instruction, ...draft.selection};
+  if (expectedText.length <= 100000) payload.expected_text = expectedText;
+  try {
+    const proposal = await reqJson(`/api/items/${encodeURIComponent(draft.itemId)}/edit-proposals`, {
+      method: "POST", headers: {"Content-Type": "application/json"}, signal: draft.controller.signal, body: JSON.stringify(payload),
+    });
+    if (!tutorEditIsCurrent(draft)) return;
+    draft.proposal = proposal;
+    draft.busy = null;
+    turn.status = "done";
+    turn.proposal = proposal;
+    if (!proposal.edits.length) turn.summary = proposal.summary || "제안된 변경이 없습니다.";
+    renderChatThread();
+  } catch (error) {
+    if (!tutorEditIsCurrent(draft)) return;
+    draft.busy = null;
+    turn.status = "error";
+    turn.error = error.message;
+    renderChatThread();
+  } finally {
+    if (tutorEditDraft === draft) draft.controller = null;
   }
-  for (const edit of proposal.edits) {
-    const change = document.createElement("article");
-    change.className = "chat-edit-change";
-    // Show only what changed, with a little shared context on each side.
+}
+
+function retryTutorInlineEdit(turn) {
+  const draft = tutorEditDraft;
+  if (!draft || draft.turn !== turn || draft.busy || !tutorEditIsCurrent(draft)) return;
+  draft.busy = "preview";
+  draft.controller = new AbortController();
+  turn.status = "pending";
+  delete turn.error;
+  renderChatThread();
+  runTutorEditProposal(draft, turn, turn.question);
+}
+
+function cancelTutorInlineEdit(turn) {
+  if (tutorEditDraft?.turn === turn) discardTutorNoteEdit();
+  turn.cancelled = true;
+  renderChatThread();
+}
+
+async function applyTutorInlineEdit(turn) {
+  const draft = tutorEditDraft;
+  if (!draft || draft.turn !== turn || !draft.proposal?.edits.length || draft.busy || !tutorEditIsCurrent(draft)) return;
+  const {itemId, viewKey, proposal} = draft;
+  const change = viewChangeKey(itemId, viewKey);
+  if (pendingViewChanges.has(change)) {
+    toast("현재 보기를 갱신 중입니다.");
+    return;
+  }
+  pendingViewChanges.add(change);
+  draft.busy = "applying";
+  turn.applying = true;
+  renderChatThread();
+  try {
+    await reqJson(`/api/items/${encodeURIComponent(itemId)}/edit-proposals/apply`, {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({view_key: viewKey, base_hash: proposal.base_hash, edits: proposal.edits}),
+    });
+    turn.applied = true;
+    turn.applying = false;
+    const wasCurrent = tutorEditIsCurrent(draft);
+    discardTutorNoteEdit();
+    renderChatThread();
+    if (wasCurrent) {
+      await openItem(itemId, viewKey, {closeSidebar: false});
+      if (state.chatOpen && state.chatAction === "question") focusTutorInput();
+    }
+    toast("노트 본문에 적용했습니다.", 12000, {label: "되돌리기", onClick: () => undoTutorNoteEdit(itemId, viewKey)});
+  } catch (error) {
+    turn.applying = false;
+    if (tutorEditIsCurrent(draft)) {
+      if (error.status === 409) {
+        draft.proposal = null;
+        turn.status = "error";
+        turn.error = error.message;
+      } else {
+        toast(error.message, 6000);
+      }
+      draft.busy = null;
+      renderChatThread();
+    } else {
+      toast(error.message, 6000);
+    }
+  } finally {
+    pendingViewChanges.delete(change);
+    if (tutorEditDraft === draft) draft.busy = null;
+  }
+}
+
+function tutorEditDiffHtml(proposal) {
+  let html = proposal.summary ? `<p class="form-note">${escapeHtml(proposal.summary)}</p>` : "";
+  for (const edit of proposal.edits || []) {
     const before = edit.before, after = edit.after;
     let head = 0;
     while (head < before.length && head < after.length && before[head] === after[head]) head++;
@@ -4281,109 +4331,10 @@ function showTutorEditProposal(proposal) {
     const context = 60;
     const prefix = (head > context ? "…" : "") + before.slice(Math.max(0, head - context), head);
     const suffix = before.slice(before.length - tail, before.length - tail + context) + (tail > context ? "…" : "");
-    const value = document.createElement("pre");
-    const removed = document.createElement("del");
-    const added = document.createElement("ins");
-    removed.textContent = before.slice(head, before.length - tail);
-    added.textContent = after.slice(head, after.length - tail);
-    value.append(prefix, removed, added, suffix);
-    if (!after) value.append(" (삭제)");
-    change.append(value);
-    nodes.push(change);
+    html += `<article class="chat-edit-change"><pre>${escapeHtml(prefix)}<del>${escapeHtml(before.slice(head, before.length - tail))}</del><ins>${escapeHtml(after.slice(head, after.length - tail))}</ins>${escapeHtml(suffix)}${after ? "" : " (삭제)"}</pre></article>`;
   }
-  tutorEditPreview.replaceChildren(...nodes);
-  tutorEditPreview.hidden = !nodes.length;
+  return html;
 }
-
-tutorEditInstruction.addEventListener("input", () => {
-  if (!tutorEditDraft) return;
-  tutorEditDraft.proposal = null;
-  showTutorEditProposal({edits: []});
-  settingsMessage("", false, tutorEditStatus);
-  renderTutorEditControls();
-});
-
-tutorEditForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const draft = tutorEditDraft;
-  const instruction = tutorEditInstruction.value.trim();
-  if (!draft || draft.busy || !instruction || !tutorEditIsCurrent(draft)) return;
-  const controller = new AbortController();
-  draft.controller = controller;
-  draft.busy = "preview";
-  draft.proposal = null;
-  showTutorEditProposal({edits: []});
-  renderTutorEditControls();
-  settingsMessage("수정안을 만드는 중…", false, tutorEditStatus);
-  const expectedText = draft.source.replace(/\r\n?/g, "\n");
-  const payload = {view_key: draft.viewKey, instruction, ...draft.selection};
-  if (expectedText.length <= 100000) payload.expected_text = expectedText;
-  try {
-    const proposal = await reqJson(`/api/items/${encodeURIComponent(draft.itemId)}/edit-proposals`, {
-      method: "POST", headers: {"Content-Type": "application/json"}, signal: controller.signal, body: JSON.stringify(payload),
-    });
-    if (!tutorEditIsCurrent(draft)) return;
-    draft.proposal = proposal;
-    showTutorEditProposal(proposal);
-    settingsMessage(proposal.edits.length ? "" : "제안된 변경이 없습니다.", false, tutorEditStatus);
-  } catch (error) {
-    if (tutorEditIsCurrent(draft)) settingsMessage(error.message, true, tutorEditStatus);
-  } finally {
-    if (tutorEditDraft === draft) {
-      draft.controller = null;
-      draft.busy = null;
-      renderTutorEditControls();
-    }
-  }
-});
-
-tutorEditCancel.addEventListener("click", () => {
-  discardTutorNoteEdit();
-  returnToTutor();
-});
-
-tutorEditApply.addEventListener("click", async () => {
-  const draft = tutorEditDraft;
-  if (!draft?.proposal?.edits.length || draft.busy || !tutorEditIsCurrent(draft)) return;
-  const {itemId, viewKey, proposal} = draft;
-  const change = viewChangeKey(itemId, viewKey);
-  if (pendingViewChanges.has(change)) {
-    settingsMessage("현재 보기를 갱신 중입니다.", true, tutorEditStatus);
-    return;
-  }
-  pendingViewChanges.add(change);
-  draft.busy = "applying";
-  renderTutorEditControls();
-  settingsMessage("본문에 적용하는 중…", false, tutorEditStatus);
-  try {
-    await reqJson(`/api/items/${encodeURIComponent(itemId)}/edit-proposals/apply`, {
-      method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({view_key: viewKey, base_hash: proposal.base_hash, edits: proposal.edits}),
-    });
-    if (tutorEditIsCurrent(draft)) {
-      discardTutorNoteEdit();
-      await openItem(itemId, viewKey, {closeSidebar: false});
-      if (state.chatOpen && state.chatAction === "question") focusTutorInput();
-    }
-    toast("노트 본문에 적용했습니다.", 12000, {label: "되돌리기", onClick: () => undoTutorNoteEdit(itemId, viewKey)});
-  } catch (error) {
-    if (tutorEditIsCurrent(draft)) {
-      if (error.status === 409) {
-        draft.proposal = null;
-        showTutorEditProposal({edits: []});
-      }
-      settingsMessage(error.message, true, tutorEditStatus);
-    } else {
-      toast(error.message, 6000);
-    }
-  } finally {
-    pendingViewChanges.delete(change);
-    if (tutorEditDraft === draft) {
-      draft.busy = null;
-      renderTutorEditControls();
-    }
-  }
-});
 
 async function undoTutorNoteEdit(itemId, viewKey) {
   const change = viewChangeKey(itemId, viewKey);
@@ -4436,10 +4387,9 @@ function updateChatScope(remember = false) {
   context.title = context.textContent;
   document.getElementById("chatHistory").hidden = !isHistory;
   const messages = document.getElementById("chatMessages");
-  messages.hidden = isHistory || editingNote;
+  messages.hidden = isHistory;
   messages.setAttribute("aria-label", isSearch ? "노트 검색 결과" : "AI 튜터 대화");
-  document.getElementById("chatComposer").hidden = isHistory || editingNote || Boolean(unavailable);
-  document.getElementById("chatNoteEdit").hidden = !editingNote;
+  document.getElementById("chatComposer").hidden = isHistory || Boolean(unavailable);
   if (isHistory || editingNote) return;
   scope.options[0].disabled = !state.currentId && !thread.target;
   scope.value = isNote ? "note" : "workspace";
@@ -6297,7 +6247,14 @@ function renderChatThread() {
   } else {
     contents = thread.turns.map((turn, index) => {
       let answer;
-      if (turn.status === "pending") {
+      if (turn.action === "note-edit") {
+        if (turn.status === "pending") answer = "수정안을 만드는 중…";
+        else if (turn.status === "error") answer = `<p class="chat-error">수정안을 만들지 못했습니다. ${escapeHtml(turn.error || "")}</p><button type="button" class="btn btn-sm" data-edit-retry="${index}">다시 시도</button>`;
+        else if (turn.applied) answer = `<p class="chat-edit-done">본문에 적용했습니다.</p>`;
+        else if (turn.cancelled) answer = `<p class="chat-edit-done">수정을 취소했습니다.</p>`;
+        else if (!turn.proposal?.edits?.length) answer = `<p class="chat-edit-done">${escapeHtml(turn.proposal?.summary || turn.summary || "제안된 변경이 없습니다.")}</p>`;
+        else answer = `${tutorEditDiffHtml(turn.proposal)}<div class="chat-edit-inline-actions"><button type="button" class="btn btn-sm" data-edit-cancel="${index}" ${turn.applying ? "disabled" : ""}>취소</button><button type="button" class="btn btn-primary btn-sm" data-edit-accept="${index}" ${turn.applying ? "disabled" : ""}>${turn.applying ? "적용하는 중…" : "본문에 적용"}</button></div>`;
+      } else if (turn.status === "pending") {
         answer = turn.action === "search" ? "관련 구간 찾는 중…" : "답변 작성 중…";
       } else if (turn.status === "error") {
         const retry = unavailable ? "" : `<button type="button" class="btn btn-sm" data-chat-retry="${index}">다시 시도</button>`;
@@ -6410,6 +6367,12 @@ function sendChat() {
   const searching = state.chatAction === "search";
   if (!searching && tutorUnavailable(thread)) return;
   const target = searching ? null : tutorTarget(thread);
+  if (!searching && pendingWholeEdit && target?.scope === "note" && target.item_id === state.currentId && canTutorEditCurrentView()
+      && !pendingViewChanges.has(viewChangeKey(state.currentId, state.activeView))) {
+    thread.draft = "";
+    startTutorInlineEdit(null, question);
+    return;
+  }
   if (!searching && target?.scope === "note" && target.item_id === state.currentId && canTutorEditCurrentView()
       && NOTE_EDIT_INTENT.test(question) && !NOTE_QUESTION_INTENT.test(question)
       && !pendingViewChanges.has(viewChangeKey(state.currentId, state.activeView))) {
@@ -6418,9 +6381,7 @@ function sendChat() {
     thread.draft = "";
     thread.quote = "";
     thread.quoteEditTarget = null;
-    startTutorNoteEdit(quoteEditTarget || (quote ? {selection: quote} : null));
-    tutorEditInstruction.value = question;
-    tutorEditForm.requestSubmit();
+    startTutorInlineEdit(quoteEditTarget || (quote ? {selection: quote} : null), question);
     return;
   }
   if (!searching) thread.target = target;
@@ -6488,7 +6449,14 @@ document.getElementById("chatInput").addEventListener("keydown", event => {
 document.getElementById("chatMode").addEventListener("change", event => {
   if (event.target.value === "note-edit") {
     event.target.value = activeChatThread().mode;
-    startTutorNoteEdit();
+    if (canTutorEditCurrentView()) {
+      pendingWholeEdit = true;
+      toggleChat(true);
+      const input = document.getElementById("chatInput");
+      input.placeholder = "전체 노트 수정 요청을 입력하세요…";
+      input.focus();
+      toast("다음 메시지를 전체 노트 수정 요청으로 보냅니다.");
+    }
   } else {
     tutorModeUserOverrode = true;
     activeChatThread().mode = event.target.value;
@@ -6501,6 +6469,16 @@ document.getElementById("chatSearchCategory").addEventListener("change", event =
 });
 document.getElementById("chatMessages").addEventListener("click", event => {
   const thread = activeChatThread();
+  const editBtn = event.target.closest("[data-edit-accept], [data-edit-cancel], [data-edit-retry]");
+  if (editBtn) {
+    const turn = thread?.turns[Number(editBtn.dataset.editAccept ?? editBtn.dataset.editCancel ?? editBtn.dataset.editRetry)];
+    if (turn) {
+      if ("editAccept" in editBtn.dataset) applyTutorInlineEdit(turn);
+      else if ("editCancel" in editBtn.dataset) cancelTutorInlineEdit(turn);
+      else retryTutorInlineEdit(turn);
+    }
+    return;
+  }
   const marker = event.target.closest(".chat-cite-ref");
   if (marker && citationTargets.has(marker)) return previewCitation(marker);
   const link = event.target.closest("[data-chat-note]");
