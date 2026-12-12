@@ -3352,6 +3352,7 @@ function transformNextStepsText(markdown) {
     }
     const leadMatch = line.match(/^\s*(\*\*|__)?([^*\n]{2,40}?)(?:\*\*|__)?([：:])\s*(.*)$/);
     if (leadMatch && /[가-힣A-Za-z]{2,}/.test(leadMatch[2]) && !/^\d/.test(leadMatch[2].trim()) && !/[.!?。]/.test(leadMatch[2]) && !/^\s*\[/.test(line) && !/^\s*[-*+>]/.test(line) && !leadMatch[4].startsWith("//")) {
+      if (out.length && out[out.length - 1].trim() && !/^\s*(#|[-*+>]|\|)/.test(out[out.length - 1])) out.push("");
       const leadClass = /^(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})$/.test(leadMatch[2].trim()) ? "speaker-lead" : "topic-lead";
       out.push(`<strong class="${leadClass}">${leadMatch[2].trim()}${leadMatch[3]}</strong> ${leadMatch[4]}`);
       continue;
