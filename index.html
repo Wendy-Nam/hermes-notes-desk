@@ -1324,6 +1324,10 @@
   .ingest-link-hint { color: var(--muted); font-size: 12px; }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
   .ingest-form .dropzone:hover { background: var(--accent-tint); }
+  .ingest-form .dropzone:disabled { opacity: .48; cursor: not-allowed; }
+  .ingest-link-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+  .ingest-link-divider::before, .ingest-link-divider::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+  .ingest-link-row .btn { padding-inline: 20px; }
   .ingest-form .dropzone .ico { width: 21px; height: 21px; color: var(--muted); }
   .ingest-form small { color: var(--muted); font-size: 12px; font-weight: 400; }
   .ingest-form .field { min-width: 0; margin: 0; }
@@ -2010,7 +2014,7 @@
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
   <div class="ingest-source nb-tabs" aria-label="추가할 유형" role="group">
     <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('record')">실시간 녹음</button>
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">자료</button>
+    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">파일</button>
     <button type="button" aria-pressed="true">리서치</button>
   </div>
   <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="무엇을 조사할까요?" aria-label="조사할 주제" />
@@ -2036,7 +2040,7 @@
   <form class="ingest-form" id="ingestForm">
     <div class="ingest-source" aria-label="추가할 유형" role="group">
       <button type="button" data-source="record" aria-pressed="false">실시간 녹음</button>
-      <button type="button" data-source="file" aria-pressed="true">자료</button>
+      <button type="button" data-source="file" aria-pressed="true">파일</button>
       <button type="button" onclick="closeIngestModal(); openDiscover()">리서치</button>
     </div>
     <div id="liveRecorder" hidden></div>
@@ -2056,9 +2060,10 @@
       </button>
       <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"/>
     </div>
+    <div class="ingest-link-divider" id="ingestLinkDivider" aria-hidden="true"><span>또는</span></div>
     <div class="ingest-link-row" id="ingestLinkRow">
-      <button class="btn btn-sm" type="button" id="ingestLinkToggle" aria-expanded="false" aria-controls="ingestUrlField">링크 넣기</button>
-      <span class="ingest-link-hint">지원 링크: Notion 페이지·회의록 · YouTube · SNS 게시물(Instagram, X 등) · 웹페이지</span>
+      <button class="btn" type="button" id="ingestLinkToggle" aria-expanded="false" aria-controls="ingestUrlField">링크 넣기</button>
+      <span class="ingest-link-hint">파일 대신 링크로 가져옵니다 — 지원: Notion 페이지·회의록 · YouTube · SNS 게시물(Instagram, X 등) · 웹페이지</span>
     </div>
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
@@ -7690,8 +7695,8 @@ const connectionGroups = [
     ["NOTES_DESK_COMPOSIO_USER_ID", "Composio 사용자 ID"],
   ]},
   {key: "youtube", title: "크롤링", hint: "Firecrawl: 웹 검색·웹페이지 · Apify: SNS·유튜브 자막", fields: [
-    ["APIFY_API_TOKEN", "Apify API 토큰", "secret"],
     ["FIRECRAWL_API_KEY", "Firecrawl API 키", "secret"],
+    ["APIFY_API_TOKEN", "Apify API 토큰", "secret"],
   ]},
   {key: "transcription", title: "음성 전사", fields: [
     ["GROQ_API_KEY", "Groq API 키", "secret"],
@@ -8352,70 +8357,52 @@ function renderGeminiConnection(panel, data) {
 }
 
 function renderMonidConnection(panel, data) {
-  const form = document.createElement("form");
-  form.className = "settings-fields-inset";
-  form.setAttribute("autocomplete", "off");
-  form.innerHTML = `
+  panel.innerHTML = `
+    <div class="settings-fields-inset">
       <p class="form-note">TikTok 자막과 Reddit 게시물을 가져올 때 사용합니다. 연결 테스트는 과금되지 않습니다.</p>
       <div class="settings-editor-grid">
         ${connectionFieldMarkup(["MONID_API_KEY", "Monid API 키", "secret"], data)}
         ${connectionFieldMarkup(["NOTES_DESK_MONID_ENABLED", "Monid 사용", "choice", [["0", "꺼짐"], ["1", "켜짐"]]], data)}
       </div>
-      <div class="connection-actions">
-        <button type="button" class="btn btn-sm" data-monid-test>연결 테스트</button>
-        <button type="submit" class="btn btn-primary btn-sm">Monid 설정 저장</button>
-      </div>
-      <p class="settings-status" data-monid-status role="status" aria-live="polite"></p>`;
-  panel.append(form);
-  const input = form.elements.MONID_API_KEY;
-  const enabledInput = form.elements.NOTES_DESK_MONID_ENABLED;
-  const remove = form.querySelector("[data-connection-clear]");
-  const test = form.querySelector("[data-monid-test]");
-  const submit = form.querySelector('button[type="submit"]');
-  const status = form.querySelector("[data-monid-status]");
-  input.maxLength = 8192;
+    </div>
+    <div class="connection-actions">
+      <button type="button" class="btn btn-sm" data-monid-test>연결 테스트</button>
+    </div>
+    <p class="settings-status" data-monid-status role="status" aria-live="polite"></p>`;
+  const test = panel.querySelector("[data-monid-test]");
+  const status = panel.querySelector("[data-monid-status]");
   let probe;
-  const enabledChanged = () => enabledInput.value !== (data.values?.NOTES_DESK_MONID_ENABLED ?? "0");
   const invalidate = () => {
     probe?.abort();
     settingsMessage("", false, status);
-    test.disabled = Boolean(probe || remove?.checked);
-    submit.disabled = !input.value.trim() && !remove?.checked && !enabledChanged();
+    test.disabled = Boolean(probe);
   };
-  input.oninput = invalidate;
-  enabledInput.onchange = invalidate;
-  if (remove) remove.onchange = () => {
-    input.disabled = remove.checked;
-    if (remove.checked) input.value = "";
-    invalidate();
-  };
-  invalidate();
+  panel.addEventListener("input", invalidate);
   connectionRequestResets.set(test, invalidate);
-
   test.onclick = async () => {
-    if (probe || form.dataset.saving) return;
-    const key = input.value.trim();
+    if (probe) return;
+    const mainForm = panel.closest("form");
+    const key = mainForm?.elements?.MONID_API_KEY?.value.trim() || "";
+    const enabled = mainForm?.elements?.NOTES_DESK_MONID_ENABLED?.value || "0";
+    const clear = mainForm?.querySelector('[data-connection-clear="MONID_API_KEY"]')?.checked ? ["MONID_API_KEY"] : [];
     const controller = new AbortController();
     probe = controller;
     test.disabled = true;
     const restore = setButtonBusy(test, "확인 중…");
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, 18000);
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 18000);
     settingsMessage("", false, status);
     try {
       await reqJson("/api/settings/connections/test", {
         method: "POST", headers: {"Content-Type": "application/json"}, signal: controller.signal,
         body: JSON.stringify({provider: "monid", values: {
           ...(key ? {MONID_API_KEY: key} : {}),
-          NOTES_DESK_MONID_ENABLED: enabledInput.value,
-        }}),
+          NOTES_DESK_MONID_ENABLED: enabled,
+        }, clear}),
       });
-      if (!controller.signal.aborted && form.isConnected) settingsMessage("Monid API에 연결했습니다.", false, status);
+      if (!controller.signal.aborted && panel.isConnected) settingsMessage("Monid API에 연결했습니다.", false, status);
     } catch (error) {
-      if (form.isConnected && (timedOut || !controller.signal.aborted)) {
+      if (panel.isConnected && (timedOut || !controller.signal.aborted)) {
         const message = timedOut ? "Monid 연결 확인 시간이 초과됐습니다."
           : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
         settingsMessage(message, true, status);
@@ -8424,44 +8411,7 @@ function renderMonidConnection(panel, data) {
       clearTimeout(timer);
       restore();
       probe = null;
-      test.disabled = Boolean(remove?.checked || form.dataset.saving);
-    }
-  };
-
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (form.dataset.saving) return;
-    const key = input.value.trim();
-    const clear = Boolean(remove?.checked);
-    if (!key && !clear && !enabledChanged()) return;
-    invalidate();
-    form.dataset.saving = "true";
-    input.disabled = enabledInput.disabled = test.disabled = submit.disabled = true;
-    if (remove) remove.disabled = true;
-    const restore = setButtonBusy(submit, "저장 중…");
-    const values = {NOTES_DESK_MONID_ENABLED: enabledInput.value};
-    if (key) values.MONID_API_KEY = key;
-    try {
-      const saved = await settingsJson("/api/settings/connections", {
-        method: "PUT", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(clear ? {clear: ["MONID_API_KEY"], values} : {values}),
-      });
-      if (!form.isConnected || !document.getElementById("settingsModal").open) return;
-      data.configured.MONID_API_KEY = saved.configured?.MONID_API_KEY;
-      renderMonidConnection(panel, saved);
-      settingsMessage(clear ? "Monid 키를 삭제했습니다." : "Monid 설정을 저장했습니다.", false,
-        panel.querySelector("[data-monid-status]"));
-      panel.querySelector("[data-connection-secret]")?.focus({preventScroll: true});
-    } catch (error) {
-      if (form.isConnected) settingsMessage(error.message, true, status);
-    } finally {
-      delete form.dataset.saving;
-      restore();
-      input.disabled = Boolean(remove?.checked);
-      enabledInput.disabled = false;
-      test.disabled = Boolean(remove?.checked);
-      submit.disabled = !input.value.trim() && !remove?.checked && !enabledChanged();
-      if (remove) remove.disabled = false;
+      test.disabled = false;
     }
   };
 }
@@ -9775,6 +9725,9 @@ function updateIngestControls() {
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestFileField").hidden = isRecord || isAudio;
   document.getElementById("ingestLinkRow").hidden = !isFileTab;
+  document.getElementById("ingestLinkDivider").hidden = !isFileTab;
+  document.getElementById("ingestLinkToggle").disabled = Boolean(ingestFile);
+  document.getElementById("dropZone").disabled = Boolean(url.value.trim());
   document.getElementById("ingestLinkToggle").setAttribute("aria-expanded", String(ingestLinkOpen && isFileTab));
   document.getElementById("ingestUrlField").hidden = !isFileTab || !ingestLinkOpen;
   const youtube = isYoutubeIngestUrl(url.value.trim());
