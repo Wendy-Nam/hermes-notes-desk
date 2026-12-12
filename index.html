@@ -3336,6 +3336,20 @@ function transformNextStepsText(markdown) {
         continue;
       }
     }
+    if (!/^\s*[-*+>]/.test(line) && !/^\s*\|/.test(line)) {
+      const topicParts = line.split(/(?<=[.!?])\s+(?=(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?(?:\d{1,2}:\d{2}(?::\d{2})?\s+)?[가-힣A-Za-z][^:：.!?\n]{1,40}[：:]\s)/).map(s => s.trim()).filter(Boolean);
+      if (topicParts.length > 1) {
+        for (const [idx, part] of topicParts.entries()) {
+          if (idx) out.push("");
+          const partLead = part.match(/^(\*\*|__)?([^*\n]{2,40}?)(?:\*\*|__)?([：:])\s*(.*)$/);
+          if (partLead && /[가-힣A-Za-z]{2,}/.test(partLead[2]) && !/^\d/.test(partLead[2].trim()) && !/[.!?。]/.test(partLead[2]) && !partLead[4].startsWith("//")) {
+            const leadClass = /^(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})$/.test(partLead[2].trim()) ? "speaker-lead" : "topic-lead";
+            out.push(`<strong class="${leadClass}">${partLead[2].trim()}${partLead[3]}</strong> ${partLead[4]}`);
+          } else out.push(part);
+        }
+        continue;
+      }
+    }
     const leadMatch = line.match(/^\s*(\*\*|__)?([^*\n]{2,40}?)(?:\*\*|__)?([：:])\s*(.*)$/);
     if (leadMatch && /[가-힣A-Za-z]{2,}/.test(leadMatch[2]) && !/^\d/.test(leadMatch[2].trim()) && !/[.!?。]/.test(leadMatch[2]) && !/^\s*\[/.test(line) && !/^\s*[-*+>]/.test(line) && !leadMatch[4].startsWith("//")) {
       const leadClass = /^(?:[가-힣]{2,10}|[A-Z][A-Za-z .'-]{1,30})$/.test(leadMatch[2].trim()) ? "speaker-lead" : "topic-lead";
