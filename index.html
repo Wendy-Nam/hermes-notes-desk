@@ -3262,6 +3262,20 @@ function editorialMarkdownParser(text, isNotion) {
   return extensions.length ? new marked.Marked({extensions}) : marked;
 }
 
+function stripMeetBoilerplate(markdown) {
+  let fence = "";
+  return markdown.split("\n").map(line => {
+    const delimiter = line.trim().match(/^(`{3,}|~{3,})/)?.[1];
+    if (delimiter) {
+      if (!fence) fence = delimiter;
+      else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = "";
+      return line;
+    }
+    if (fence) return line;
+    return line.replace(/(?:Gemini가 작성한 회의록이 정확한지 검토해야 합니다\.?|Gemini가 회의록을 작성하는 방법에 관한 도움말을 알아보세요\.?|이 특정 메모의 품질은 어떤가요\??|간단한 설문조사에 참여하여 의견을 들려 주세요\.?|특히 해당 메모가 얼마나 유익했는지 알고 싶습니다\.?)\s*/g, "");
+  }).join("\n");
+}
+
 function transformDetailBullets(markdown) {
   let fence = "";
   let inDetails = false;
@@ -3352,7 +3366,7 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     return part.replace(/\$([a-zA-Z0-9_\\^]{1,24})\$/g, (_, m) => `<code>${m.replace(/^\\/, "")}</code>`);
   }).join("");
 
-  const transformed = transformDetailBullets(transformNextStepsText(preprocessed));
+  const transformed = transformDetailBullets(transformNextStepsText(stripMeetBoilerplate(preprocessed)));
   const lines = transformed.split("\n");
   const out = [];
   for (let i = 0; i < lines.length; i++) {
