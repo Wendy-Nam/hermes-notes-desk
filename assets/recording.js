@@ -56,7 +56,7 @@
     };
   }
 
-  function mount(root, {request, assetUrl, storageKey, onOpenNote, onStatus} = {}) {
+  function mount(root, {request, assetUrl, storageKey, onOpenNote, onStatus, onStage} = {}) {
     if (!root) return null;
     root.classList.add("live-recorder");
     root.innerHTML = `
@@ -118,10 +118,12 @@
 
     function render(next, message = "") {
       stage = next;
+      onStage?.(next);
       const [label, indicator] = stages[next];
       const capturing = stage === "recording";
       ui.main.textContent = label;
       ui.main.disabled = !supported && stage === "idle" || ["starting", "stopping", "uploading", "processing"].includes(stage);
+      ui.main.hidden = stage === "draft";
       ui.status.textContent = message;
       ui.status.hidden = !message;
       ui.download.hidden = !file;
@@ -130,8 +132,8 @@
       ui["source-language"].disabled = stage !== "idle";
       ui["target-language"].disabled = !canCaption || !ui.captions.checked;
       ui.captions.disabled = !canCaption || stage !== "idle";
-      ui["memo-pane"].hidden = stage === "idle" || stage === "starting";
-      ui.memo.disabled = !capturing || memos.length >= 200;
+      ui["memo-pane"].hidden = !(stage === "recording" || stage === "draft");
+      ui.memo.disabled = !(capturing || stage === "draft") || memos.length >= 200;
       ui["add-memo"].disabled = ui.memo.disabled || !ui.memo.value.trim();
       if (indicator !== lastIndicator) {
         lastIndicator = indicator;
@@ -307,13 +309,13 @@
 
     function addMemo() {
       const text = ui.memo.value.trim();
-      if (!text || stage !== "recording" || memos.length >= 200) return;
-      const time_ms = Math.round(performance.now() - capture.startedAt);
+      if (!text || !(stage === "recording" || stage === "draft") || memos.length >= 200) return;
+      const time_ms = stage === "recording" ? Math.round(performance.now() - capture.startedAt) : Math.round(elapsed);
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, "0")).join("");
       memos.push({id, time_ms, text});
       ui.memo.value = "";
       renderMemos();
-      render("recording");
+      render(stage);
       if (!ui.memo.disabled) ui.memo.focus();
     }
 
@@ -503,7 +505,7 @@
         else saveMemos();
       }
     } catch {}
-    return {setVisible: visible => { root.hidden = !visible; }, isRecording: () => stage === "recording"};
+    return {setVisible: visible => { root.hidden = !visible; }, isRecording: () => stage === "recording", isDraft: () => stage === "draft", submitDraft: () => { if (stage === "draft") return submit(); }};
   }
 
   window.notesDeskRecording = {mount};
