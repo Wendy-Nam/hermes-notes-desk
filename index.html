@@ -394,7 +394,7 @@
 
   /* Workspace Body: Split Pane + Editorial Paper + Floating TOC */
   .workspace-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
-  .nb-hint { color: var(--muted); font-size: 13px; }
+  .nb-hint { color: var(--soft); font-size: 12px; }
   .nb-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 5px; margin: 0 1px; border-radius: 999px; border: 0; background: var(--accent-tint); color: var(--accent); font: 700 11px/1 inherit; cursor: pointer; vertical-align: 1px; }
   .nb-cite:hover { background: var(--accent); color: #fff; }
   /* ponytail: same box as the 추가 window so switching tabs never resizes */
@@ -975,6 +975,7 @@
   .settings-switch:checked { background: var(--accent); }
   .settings-switch:checked::after { transform: translateX(16px); }
   .settings-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .form-note { color: var(--soft); font-size: 12px; line-height: 1.55; }
   .settings-fields-inset > .form-note { margin: 0 0 4px; }
   .ai-subpanel[hidden] { display: none; }
   #imageConnection { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); }
@@ -1324,7 +1325,7 @@
   .ingest-form .dropzone:hover { background: var(--accent-tint); }
   .ingest-form .dropzone:disabled { opacity: .48; cursor: not-allowed; }
   .ingest-form .dropzone .ico { width: 21px; height: 21px; color: var(--muted); }
-  .ingest-form small { color: var(--muted); font-size: 12px; font-weight: 400; }
+  .ingest-form small { color: var(--soft); font-size: 11px; font-weight: 400; }
   .ingest-form .field { min-width: 0; margin: 0; }
   .ingest-form .field > small { display: block; margin-top: 8px; line-height: 1.5; }
   .ingest-footer { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; margin: auto -22px 0; padding: 14px 22px; border-top: 1px solid var(--rule); background: var(--surface); }

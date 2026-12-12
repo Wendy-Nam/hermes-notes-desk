@@ -44,7 +44,7 @@
   font-size: .82rem;
   line-height: 1.5;
 }
-.live-hint { color: var(--ink-muted, #675f59); }
+.live-hint { color: var(--ink-muted, #675f59); font-size: .78rem; opacity: .85; }
 .live-status { color: var(--ink-strong, #262522); font-weight: 600; }
 .live-controls {
   display: flex;
