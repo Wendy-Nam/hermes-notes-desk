@@ -5313,6 +5313,7 @@ async function runViewChange(action, accepted = () => {}) {
       if (state.currentId === itemId) {
         delete state.detail.views[viewKey];
         if (Array.isArray(state.detail.deletable_views)) state.detail.deletable_views = state.detail.deletable_views.filter(k => k !== viewKey);
+        pendingViewChanges.delete(key);
         if (state.activeView === viewKey) state.activeView = defaultViewKey(state.detail);
         updateAudioView();
         renderViewTabs();
