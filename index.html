@@ -423,8 +423,7 @@
   .nb-result .nb-summary { font-size: 13px; color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .nb-result input, .nb-bar input { width: 18px; height: 18px; accent-color: var(--accent); }
   .nb-more { padding: 14px 0; text-align: center; }
-  .nb-discover textarea { margin: 12px 22px 0; min-height: 48px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 10px 12px; font: inherit; resize: vertical; }
-  .nb-discover footer { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--rule); margin-top: 12px; }
+  .nb-discover footer { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-top: 1px solid var(--rule); background: var(--surface); }
   .nb-discover footer .btn { min-height: 37px; padding-inline: 16px; }
   .nb-discover footer .nb-hint { flex: 1; }
   .split-source {
@@ -919,7 +918,7 @@
   }
   .settings-pill.is-active { background: var(--accent-tint); border-color: transparent; color: var(--ink-strong); }
   .settings-pill.is-cool { background: rgba(37, 84, 163, 0.09); border-color: transparent; color: var(--link); }
-  .settings-stack { display: grid; gap: 10px; }
+  .settings-stack { display: grid; gap: 18px; }
   .settings-subcard {
     padding: 13px 15px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface);
   }
@@ -962,9 +961,9 @@
   .connection-clear .connection-clear-label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-sm); }
   .connection-clear input[type="checkbox"] { flex: none; width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--accent); }
   .connection-clear-label span { word-break: keep-all; overflow-wrap: normal; }
-  .connection-advanced-sub { padding: 14px 0 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent; margin-top: 14px; }
-  .connection-advanced-sub h4 { margin: 0 0 8px; font-size: var(--text-sm); color: var(--ink-strong); }
-  .connection-advanced-sub .connection-fields { padding: 8px 0 0; }
+  .connection-advanced-sub { padding: 14px 0 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: transparent; margin-top: 20px; }
+  .connection-advanced-sub h4 { margin: 0 0 12px; font-size: var(--text-sm); color: var(--ink-strong); }
+  .connection-advanced-sub .connection-fields { padding: 12px 0 0; }
   .connection-primary { margin: 0; padding: 0; border: 0; min-width: 0; }
   .settings-fields-inset { display: grid; gap: 12px; padding: 0; }
   .settings-fields-inset .field { margin-bottom: 0; }
@@ -1311,11 +1310,11 @@
   .ingest-modal[open] { display: flex; flex-direction: column; overflow: hidden; }
   .ingest-form { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 0; }
   .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
-  .ingest-source { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
-  #ingestForm .ingest-source { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  #recordSubtabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #recordSubtabs[hidden] { display: none; }
-  .ingest-link-row { display: flex; }
+  .ingest-source { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
+  #ingestForm .ingest-source { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .nb-refine { display: flex; gap: 8px; margin: 0 22px 10px; }
+  .nb-refine input { flex: 1; min-width: 0; }
+  .nb-refine-hint { margin: 0 22px 12px; }
   .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
@@ -1324,15 +1323,6 @@
   .ingest-form small { color: var(--muted); font-size: 12px; font-weight: 400; }
   .ingest-form .field { min-width: 0; margin: 0; }
   .ingest-form .field > small { display: block; margin-top: 5px; }
-  .ingest-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .ingest-ai { display: grid; gap: 12px; }
-  .ingest-ai .settings-switch-row small { margin-left: 6px; }
-  .ingest-more { margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; }
-  .ingest-more > summary { color: var(--muted); font-size: 13px; font-weight: 500; }
-  .ingest-more[open] > summary { margin-bottom: 12px; padding-bottom: 0; border-bottom: 0; color: var(--ink); }
-  .ingest-ai > label { padding: 0; font-size: 14px; }
-  .ingest-ai input { margin: 0; accent-color: var(--accent); }
-  .ingest-ai small { color: var(--muted); line-height: 1.5; }
   .ingest-footer { justify-content: flex-end; gap: 8px; position: sticky; bottom: 0; margin: auto -22px 0; padding: 14px 22px; border-top: 1px solid var(--rule); background: var(--surface); }
   .ingest-footer button { min-height: 37px; padding-inline: 16px; }
   .ingest-footer button:disabled { opacity: .48; cursor: default; }
@@ -1446,7 +1436,10 @@
     .ingest-head { padding: 14px 16px; }
     .ingest-form { padding: 16px 16px 0; gap: 16px; }
     .ingest-footer { margin-inline: -16px; padding-inline: 16px; }
-    .ingest-meta { grid-template-columns: 1fr; gap: 12px; }
+    .nb-discover header { padding: 14px 16px; }
+    .nb-tabs, .nb-refine, .nb-refine-hint { margin-inline: 16px; }
+    .nb-search, .nb-related, .nb-bar, .nb-results { padding-inline: 16px; }
+    .nb-discover footer { padding-inline: 16px; }
     .settings-pane-heading { flex-wrap: wrap; gap: 8px; }
     .settings-subcard-row { flex-wrap: wrap; }
     .settings-task { grid-template-columns: minmax(0, 1fr); gap: 8px; min-height: 0; padding: 12px 0; }
@@ -2010,7 +2003,8 @@
   <header><h2 id="nbDiscoverTitle">자료 추가</h2>
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
   <div class="ingest-source nb-tabs" aria-label="추가할 유형" role="group">
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('record')">전사</button>
+    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('record')">실시간 녹음</button>
+    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('audio')">파일 올리기</button>
     <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">자료</button>
     <button type="button" aria-pressed="true">리서치</button>
   </div>
@@ -2020,7 +2014,11 @@
   <div class="nb-related" id="nbRelated"></div>
   <div class="nb-bar" id="nbBar" hidden><label><input type="checkbox" id="nbAll" /> 전체 선택</label><span class="nb-hint" id="nbCount"></span></div>
   <ul class="nb-results" id="nbResults"></ul>
-  <textarea id="nbLinks" placeholder="링크 직접 붙여 넣기 (한 줄에 하나)" aria-label="직접 넣을 링크"></textarea>
+  <div class="nb-refine" id="nbRefine">
+    <input id="nbRefineText" placeholder="검색 방향 조정 (예: 2024년 이후, 한국어만, 논문 위주로)" aria-label="추가 검색 방향" />
+    <button type="button" class="btn btn-sm" id="nbRefineBtn">방향 반영해 다시 찾기</button>
+  </div>
+  <p class="nb-hint nb-refine-hint" id="nbRefineHint">관련 검색어나 범위를 골라 방향을 좁히거나, 여기에 조건을 덧붙여 다시 찾을 수 있습니다. 링크는 자료 탭에서 넣습니다.</p>
   <footer><span class="nb-hint" id="nbDiscoverStatus" role="status" aria-live="polite"></span>
     <button type="button" class="btn btn-primary btn-sm" id="nbImportBtn">선택한 자료 가져오기</button></footer>
 </dialog>
@@ -2032,13 +2030,10 @@
   </div>
   <form class="ingest-form" id="ingestForm">
     <div class="ingest-source" aria-label="추가할 유형" role="group">
-      <button type="button" data-source="record" aria-pressed="false">전사</button>
+      <button type="button" data-source="record" aria-pressed="false">실시간 녹음</button>
+      <button type="button" data-source="audio" aria-pressed="false">파일 올리기</button>
       <button type="button" data-source="file" aria-pressed="true">자료</button>
       <button type="button" onclick="closeIngestModal(); openDiscover()">리서치</button>
-    </div>
-    <div class="ingest-source" id="recordSubtabs" role="group" aria-label="전사 방식" hidden>
-      <button type="button" data-record-mode="record" aria-pressed="true">실시간 녹음</button>
-      <button type="button" data-record-mode="audio" aria-pressed="false">파일 올리기</button>
     </div>
     <div id="liveRecorder" hidden></div>
     <div id="ingestAudioField" hidden>
@@ -2057,12 +2052,9 @@
       </button>
       <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp"/>
     </div>
-    <div class="ingest-link-row" id="ingestLinkRow" hidden>
-      <button class="btn btn-sm" type="button" id="ingestLinkToggle" aria-expanded="false" aria-controls="ingestUrlField">링크 추가</button>
-    </div>
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
-      <input type="url" id="ingestUrl" placeholder="https://" disabled aria-describedby="ingestLinkHint"/>
+      <input type="url" id="ingestUrl" placeholder="https://" aria-describedby="ingestLinkHint"/>
       <small id="ingestLinkHint">Notion 페이지·회의록, 유튜브, SNS 게시물, 웹페이지 링크</small>
     </div>
     <div class="field" id="ingestAudioTitleField" hidden>
@@ -4957,6 +4949,7 @@ async function runNoteGeneration(form, endpoint, payload, label, onSuccess, veri
   button.disabled = true;
   status.setAttribute("role", "status");
   status.textContent = `${label} 중…`;
+  dialog.close();
   try {
     const request = await reqJson(`/api/items/${encodeURIComponent(itemId)}/${endpoint}`, {
       method: "POST",
@@ -4964,7 +4957,6 @@ async function runNoteGeneration(form, endpoint, payload, label, onSuccess, veri
       body: JSON.stringify({...payload, view_key: viewKey}),
     });
     const result = await pollJob(request.job_id, label, reqJson, verifyResult && (value => verifyResult(value, itemId)));
-    if (dialog.open) dialog.close();
     if (state.currentId === itemId && state.itemRequest === readerRequest && !state.editMode) {
       await onSuccess(result, itemId, () => state.currentId === itemId && state.itemRequest === readerRequest
         && state.activeView === viewKey && !state.editMode);
@@ -9786,25 +9778,18 @@ function updateIngestControls() {
   const processing = ["uploading", "running"].includes(recording.status);
   const url = document.getElementById("ingestUrl");
   for (const button of ingest.querySelectorAll("[data-source]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.source === "record" ? (isRecord || isAudio) : isFileTab));
+    button.setAttribute("aria-pressed", String(button.dataset.source === "file" ? isFileTab : button.dataset.source === ingestSource));
   }
   document.getElementById("ingestAudioField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestFileField").hidden = isRecord || isAudio;
-  document.getElementById("ingestLinkRow").hidden = !isFileTab;
-  document.getElementById("ingestLinkToggle").setAttribute("aria-expanded", String(ingestLinkOpen && isFileTab));
-  document.getElementById("ingestUrlField").hidden = !isFileTab || !ingestLinkOpen;
-  document.getElementById("recordSubtabs").hidden = !(isRecord || isAudio);
-  for (const button of ingest.querySelectorAll("[data-record-mode]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.recordMode === ingestSource));
-  }
-  url.disabled = !isUrl;
-  const youtube = isUrl && isYoutubeIngestUrl(url.value.trim());
+  document.getElementById("ingestUrlField").hidden = !isFileTab;
+  const youtube = isYoutubeIngestUrl(url.value.trim());
   document.getElementById("ingestLinkHint").textContent = youtube
     ? "자막을 먼저 가져오고, 자막을 가져올 수 없으면 Gemini로 분석합니다."
-    : "Notion 페이지·회의록, 유튜브, SNS 게시물, 웹페이지 링크";
+    : "지원 링크: Notion 페이지·회의록 · YouTube · SNS 게시물(Instagram, X 등) · 웹페이지 — 예: notion.so/…, youtube.com/watch?v=…, instagram.com/p/…, 일반 웹페이지 URL";
   document.getElementById("ingestFileName").textContent = ingestFile?.name || "파일 선택 또는 끌어놓기";
   document.getElementById("ingestAudioName").textContent = recording.file?.name || "녹음 파일 선택 또는 끌어놓기";
   const submit = document.getElementById("ingestSubmit");
@@ -9815,7 +9800,7 @@ function updateIngestControls() {
     submit.disabled = processing || !(recording.file || recording.itemId || recording.jobId);
   } else {
     submit.textContent = youtube ? "영상 가져오기" : "가져오기";
-    submit.disabled = isFile ? !ingestFile : !url.value.trim();
+    submit.disabled = !(ingestFile || url.value.trim());
   }
   document.getElementById("ingestClose").textContent = isAudio && processing ? "백그라운드에서 계속"
     : isAudio && recording.jobId ? "닫기" : "취소";
@@ -9838,15 +9823,6 @@ function closeIngestModal() { ingest.close(); }
 for (const button of ingest.querySelectorAll("[data-source]")) {
   button.onclick = () => { ingestSource = button.dataset.source; ingestLinkOpen = false; updateIngestControls(); };
 }
-for (const button of ingest.querySelectorAll("[data-record-mode]")) {
-  button.onclick = () => { ingestSource = button.dataset.recordMode; ingestLinkOpen = false; updateIngestControls(); };
-}
-document.getElementById("ingestLinkToggle").addEventListener("click", () => {
-  ingestLinkOpen = !ingestLinkOpen;
-  ingestSource = ingestLinkOpen ? "url" : (recording.file ? "audio" : "file");
-  updateIngestControls();
-  if (ingestLinkOpen) document.getElementById("ingestUrl").focus();
-});
 document.getElementById("ingestUrl").addEventListener("input", updateIngestControls);
 document.getElementById("fileInput").addEventListener("change", e => {
   ingestFiles = [...e.target.files];
@@ -9859,9 +9835,9 @@ document.getElementById("ingestForm").addEventListener("submit", e => {
   e.preventDefault();
   if (ingestSource === "record") return;
   if (ingestSource === "audio") submitRecording();
-  else if (ingestSource === "url") submitUrlIngest();
   else if (ingestFiles.length > 1) uploadFilesAsRollup(ingestFiles);
   else if (ingestFile) uploadFile(ingestFile);
+  else submitUrlIngest();
 });
 
 function bindIngestDrop(zone, takeFile) {
@@ -10148,12 +10124,9 @@ document.getElementById("nbAll").addEventListener("change", event => {
 
 function updateDiscoverCount() {
   if (research.importing) return;
-  const links = document.getElementById("nbLinks").value.split(/\s+/).filter(line => /^https?:\/\//.test(line)).length;
   const picked = research.results.filter(item => item.on && !item.state).length;
-  document.getElementById("nbImportBtn").textContent = picked + links ? `${picked + links}개로 통합 노트 만들기` : "통합 노트 만들기";
+  document.getElementById("nbImportBtn").textContent = picked ? `${picked}개로 통합 노트 만들기` : "통합 노트 만들기";
 }
-
-document.getElementById("nbLinks").addEventListener("input", updateDiscoverCount);
 // New searches add to the list (selections kept, duplicates dropped), like NotebookLM's source discovery.
 async function runDiscoverSearch(query, page = 0) {
   const status = document.getElementById("nbDiscoverStatus");
@@ -10192,14 +10165,21 @@ document.getElementById("nbSearchForm").addEventListener("submit", event => {
   event.preventDefault();
   runDiscoverSearch(document.getElementById("nbQuery").value.trim());
 });
+function refineDiscoverSearch() {
+  const extra = document.getElementById("nbRefineText").value.trim();
+  if (!extra) return;
+  const base = (research.query || document.getElementById("nbQuery").value.trim()).trim();
+  const combined = [base, extra].filter(Boolean).join(" ");
+  document.getElementById("nbQuery").value = combined;
+  runDiscoverSearch(combined);
+}
+document.getElementById("nbRefineBtn").addEventListener("click", refineDiscoverSearch);
+document.getElementById("nbRefineText").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); refineDiscoverSearch(); }
+});
 
 document.getElementById("nbImportBtn").addEventListener("click", async () => {
   if (research.importing) return;
-  const linkBox = document.getElementById("nbLinks");
-  const typed = linkBox.value.split(/\s+/).filter(line => /^https?:\/\//.test(line))
-    .map(url => ({url, title: url, summary: "", on: true}));
-  research.results = [...typed, ...research.results];
-  linkBox.value = "";
   const queue = research.results.filter(item => item.on && !item.state);
   if (!queue.length) return;
   const title = document.getElementById("nbQuery").value.trim() || "웹 리서치";
