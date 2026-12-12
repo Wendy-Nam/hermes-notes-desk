@@ -3441,6 +3441,24 @@ function taskLabel(node) {
 
 function taskRequestKey(itemId, viewKey, text) { return JSON.stringify([itemId, viewKey, text]); }
 
+function boldTaskTitle(li) {
+  if (!li) return;
+  for (const node of li.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE) continue;
+    const text = node.data;
+    const colon = text.search(/[：:]/);
+    if (colon <= 0 || colon > 42) continue;
+    const head = text.slice(0, colon + 1);
+    if (/[.!?。]/.test(head)) continue;
+    const strong = document.createElement("strong");
+    strong.className = "topic-lead";
+    strong.textContent = head;
+    const rest = document.createTextNode(text.slice(colon + 1));
+    node.replaceWith(strong, rest);
+    return;
+  }
+}
+
 function enableNoteTasks(fragment, markdown, itemId, viewKey, parser) {
   fragment.querySelectorAll("[data-note-task]").forEach(el => el.removeAttribute("data-note-task"));
   if (!viewKey || !(Object.hasOwn(state.detail?.views || {}, viewKey) || (viewKey === "refined" && state.detail?.refined_text))) return;
@@ -3465,6 +3483,7 @@ function enableNoteTasks(fragment, markdown, itemId, viewKey, parser) {
     control.disabled = false;
     control.dataset.noteTask = source.text;
     control.setAttribute("aria-label", label);
+    boldTaskTitle(control.closest("li"));
     const pending = pendingNoteTasks.get(taskRequestKey(itemId, viewKey, source.text));
     if (pending) {
       control.setAttribute("aria-disabled", "true");
