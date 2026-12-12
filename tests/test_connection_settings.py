@@ -788,3 +788,50 @@ class ConnectionSettingsTest(unittest.TestCase):
         self.assertEqual(runtime["NOTES_DESK_COMPOSIO_DOCS_ACCOUNT_ID"], "")
         self.assertEqual(runtime["NOTES_DESK_COMPOSIO_USER_ID"], "")
         self.assertEqual(runtime["NOTES_DESK_COMPOSIO_DRIVE_ACCOUNT_ID"], "drive-account")
+
+
+class AiConnectionTabsMarkupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parent.parent
+        cls.index = (root / "index.html").read_text(encoding="utf-8")
+
+    def test_ai_connection_tabs_are_seven_with_merged_gemini_image_label(self):
+        start = self.index.index("const aiConnectionTabs = [")
+        tabs = self.index[start:self.index.index("];", start)]
+        expected = [
+            '["tutor", "튜터"]',
+            '["model", "일반 모델"]',
+            '["gemini", "Gemini·이미지"]',
+            '["hermes", "Hermes"]',
+            '["jev", "JEV"]',
+            '["youtube", "크롤링"]',
+            '["advanced", "고급"]',
+        ]
+        positions = [tabs.index(entry) for entry in expected]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(tabs.count('["'), 7)
+        self.assertNotIn('["monid",', tabs)
+        self.assertNotIn('["image",', tabs)
+
+    def test_gemini_and_image_sections_share_one_panel(self):
+        self.assertEqual(self.index.count('data-ai-panel="gemini"'), 1)
+        self.assertNotIn('data-ai-panel="image"', self.index)
+        self.assertLess(self.index.index('id="geminiConnection"'), self.index.index('id="imageConnection"'))
+        self.assertIn('renderGeminiConnection(card.querySelector("#geminiConnection"), data);', self.index)
+        self.assertIn('renderImageConnection(card.querySelector("#imageConnection"), data);', self.index)
+        # Main form is hidden only for the merged Gemini·이미지 tab; the crawling
+        # (youtube) tab keeps the form visible exactly as before.
+        self.assertIn('toggleAttribute("hidden", selected === "gemini")', self.index)
+        self.assertNotIn('selected === "monid"', self.index)
+        self.assertNotIn('selected === "youtube"', self.index)
+
+    def test_monid_section_lives_inside_crawling_panel(self):
+        start = self.index.index("function connectionYoutubeMarkup")
+        end = self.index.index("function connectionAdvancedMarkup", start)
+        youtube = self.index[start:end]
+        self.assertIn('data-ai-panel="youtube"', youtube)
+        self.assertIn("Monid (소셜 수집)", youtube)
+        self.assertIn('id="monidConnection"', youtube)
+        self.assertNotIn('data-ai-panel="monid"', self.index)
+        self.assertIn('renderMonidConnection(card.querySelector("#monidConnection"), data);', self.index)

@@ -1114,7 +1114,7 @@
   .settings-list-row.has-check { grid-template-columns: auto minmax(0, 1fr) auto; }
   .glossary-bulk-bar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 8px 12px; padding: 8px 0 4px; font-size: var(--text-xs); color: var(--muted);
+    gap: 8px 12px; padding: 12px 0 4px; font-size: var(--text-xs); color: var(--muted);
   }
   .glossary-bulk-left, .glossary-bulk-right, .glossary-bulk-actions {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -1126,7 +1126,7 @@
   .glossary-select-all input, .glossary-example-toggle input, .glossary-row-check input {
     accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
   }
-  .glossary-select-all { padding-left: 13px; }
+  .glossary-select-all { padding-left: 13px; font-size: calc(var(--text-xs) - 1px); }
   .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
   .glossary-row-check {
     display: inline-flex; align-items: center; justify-content: center;
@@ -7808,6 +7808,10 @@ function connectionYoutubeMarkup(data) {
     <div class="settings-fields-inset">
       <div class="settings-editor-grid">${fields.map(field => connectionFieldMarkup(field, data)).join("")}</div>
     </div>
+    <section class="connection-advanced-sub">
+      <h4>Monid (소셜 수집)</h4>
+      <div id="monidConnection"></div>
+    </section>
   </section>`;
 }
 
@@ -8051,9 +8055,7 @@ function bindConnectionTest(form, button) {
 const aiConnectionTabs = [
   ["tutor", "튜터"],
   ["model", "일반 모델"],
-  ["gemini", "Gemini"],
-  ["monid", "Monid"],
-  ["image", "이미지 API"],
+  ["gemini", "Gemini·이미지"],
   ["hermes", "Hermes"],
   ["jev", "JEV"],
   ["youtube", "크롤링"],
@@ -8112,7 +8114,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
       for (const panel of admin.querySelectorAll("[data-ai-panel]")) {
         panel.hidden = panel.dataset.aiPanel !== selected;
       }
-      admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini" || selected === "monid" || selected === "image");
+      admin.querySelector("#connectionSettingsForm")?.toggleAttribute("hidden", selected === "gemini");
     }
   };
   for (const tab of card.querySelectorAll("[data-ai-tab]")) {
@@ -8657,9 +8659,10 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
         <button type="submit" class="btn btn-primary btn-sm">연결 설정 저장</button>
       </div>
     </form>
-    <section class="ai-subpanel" data-ai-panel="gemini" id="geminiConnection" hidden></section>
-    <section class="ai-subpanel" data-ai-panel="monid" id="monidConnection" hidden></section>
-    <section class="ai-subpanel" data-ai-panel="image" id="imageConnection" hidden></section>`;
+    <section class="ai-subpanel" data-ai-panel="gemini" hidden>
+      <div id="geminiConnection"></div>
+      <div id="imageConnection"></div>
+    </section>`;
   renderGeminiConnection(card.querySelector("#geminiConnection"), data);
   renderMonidConnection(card.querySelector("#monidConnection"), data);
   renderImageConnection(card.querySelector("#imageConnection"), data);
@@ -8713,6 +8716,8 @@ function renderConnectionSettings(card, data, activeBackend = data.values?.NOTES
     }
   }, true);
   form.addEventListener("submit", event => {
+    // The Monid form nested in the crawling panel submits separately; ignore its bubbled submit.
+    if (event.target !== form) return;
     event.preventDefault();
     saveConnectionSettings(form, data, syncAiTabs);
   });
