@@ -3190,12 +3190,13 @@ function renderFormattedTranscript(rawText) {
 
 function renderTimestampButtons(raw) {
   const items = String(raw || "").replace(/^\[|\]$/g, "").split(/\s*[,/]\s*/).map(s => s.trim()).filter(Boolean);
+  const shortTs = s => { const m2 = s.match(/^00:(\d{2}:\d{2})$/); return m2 ? m2[1] : s; };
   return items.map(item => {
     const clean = item.replace(/^\[|\]$/g, "").trim();
-    const m = clean.match(/^(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*[~–-]\s*(\d{1,2}:\d{2}(?::\d{2})?))?$/);
+    const m = clean.match(/^(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)$/);
     if (!m) return `[${escapeHtml(clean)}]`;
     const startTs = m[1];
-    const label = m[2] ? `${m[1]}–${m[2]}` : m[1];
+    const label = m[2] ? `${shortTs(m[1])}–${shortTs(m[2])}` : shortTs(m[1]);
     return `<button type="button" class="ts-badge" data-timestamp="${escapeHtml(startTs)}">${escapeHtml(label)}</button>`;
   }).join(" ");
 }
