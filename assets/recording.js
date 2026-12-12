@@ -94,7 +94,7 @@
     const stages = {
       idle: ["녹음 시작", ""],
       starting: ["마이크 연결 중…", "마이크 연결 중"],
-      recording: ["종료 및 전사", "녹음 중"],
+      recording: ["녹음 종료", "녹음 중"],
       stopping: ["녹음 마무리 중…", "녹음 저장 대기"],
       draft: ["전사 시작", "녹음 저장 대기"],
       uploading: ["녹음 업로드 중…", "녹음 전사 중"],
@@ -352,11 +352,9 @@
       const suffix = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
       file = new File(c.parts, `브라우저 녹음 ${suffix}.${ext}`, {type});
       c.parts.length = 0;
-      if (c.failed || file.size > limit) {
-        render("draft", "녹음이 중단됐습니다. 저장한 부분을 내려받거나 가능한 경우 전사해 주세요.");
-        return;
-      }
-      await submit();
+      render("draft", c.failed || file.size > limit
+        ? "녹음이 중단됐습니다. 저장한 부분을 내려받거나 가능한 경우 전사해 주세요."
+        : "녹음이 끝났습니다. 전사하거나 새 녹음으로 버릴 수 있습니다.");
     }
 
     async function saveMemos() {
@@ -465,7 +463,10 @@
     };
     ui.reset.onclick = () => {
       const losesUnsaved = stage !== "done";
-      if (!losesUnsaved || window.confirm("아직 저장하지 못한 녹음이나 메모를 닫고 새 녹음을 시작할까요?")) reset();
+      const message = jobId
+        ? "전사 작업이 서버에서 계속 진행됩니다. 완료된 전사는 전사 목록에 올라갑니다. 새 녹음을 시작할까요?"
+        : "아직 저장하지 못한 녹음이나 메모를 닫고 새 녹음을 시작할까요?";
+      if (!losesUnsaved || window.confirm(message)) reset();
     };
     ui.download.onclick = () => {
       if (!file) return;

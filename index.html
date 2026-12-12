@@ -1127,11 +1127,11 @@
   .glossary-select-all input, .glossary-example-toggle input, .glossary-row-check input {
     accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
   }
-  .glossary-select-all { padding-left: 13px; font-size: calc(var(--text-xs) - 1px); }
+  .glossary-select-all { padding-left: 0; font-size: calc(var(--text-xs) - 1px); }
   .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
   .glossary-row-check {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-width: 36px; min-height: 44px; padding-left: 4px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: flex-start;
+    min-width: 36px; min-height: 44px; padding-left: 0; cursor: pointer;
   }
   .settings-list .settings-row-open {
     display: grid; grid-template-columns: minmax(0, 1fr) auto 14px; align-items: center; gap: 10px;
@@ -1316,6 +1316,9 @@
   .ingest-link-row { display: flex; }
   .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
+  #recordLanding { display: grid; gap: 8px; }
+  #recordLanding .btn { justify-content: center; }
+  .record-landing-hint { margin: 0; color: var(--muted); font-size: var(--text-sm); text-align: center; }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
   .ingest-form .dropzone:hover { background: var(--accent-tint); }
   .ingest-form .dropzone .ico { width: 21px; height: 21px; color: var(--muted); }
@@ -2009,8 +2012,8 @@
   <header><h2 id="nbDiscoverTitle">자료 추가</h2>
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
   <div class="ingest-source nb-tabs" aria-label="추가할 유형" role="group">
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('record')">녹음</button>
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">파일</button>
+    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('record')">전사</button>
+    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">자료</button>
     <button type="button" aria-pressed="true">리서치</button>
   </div>
   <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="무엇을 조사할까요?" aria-label="조사할 주제" />
@@ -2031,9 +2034,13 @@
   </div>
   <form class="ingest-form" id="ingestForm">
     <div class="ingest-source" aria-label="추가할 유형" role="group">
-      <button type="button" data-source="record" aria-pressed="false">녹음</button>
-      <button type="button" data-source="file" aria-pressed="true">파일</button>
+      <button type="button" data-source="record" aria-pressed="false">전사</button>
+      <button type="button" data-source="file" aria-pressed="true">자료</button>
       <button type="button" onclick="closeIngestModal(); openDiscover()">리서치</button>
+    </div>
+    <div id="recordLanding" hidden>
+      <button type="button" class="btn btn-primary" id="recordStartBtn">실시간 녹음하기</button>
+      <p class="record-landing-hint">또는 아래에서 녹음 파일을 올려 전사할 수 있습니다.</p>
     </div>
     <div id="liveRecorder" hidden></div>
     <div id="ingestAudioField" hidden>
@@ -9749,6 +9756,7 @@ const recordingJobKey = `notes-desk-recording-job-v1:${apiBase}`;
 const recording = {file: null, jobId: "", itemId: "", status: "", message: ""};
 let ingestSource = "file";
 let ingestLinkOpen = false;
+let recordRevealed = false;
 let ingestFile = null;
 let ingestFiles = [];
 
@@ -9775,7 +9783,9 @@ function isYoutubeIngestUrl(value) {
 
 function updateIngestControls() {
   const isRecord = ingestSource === "record";
-  liveRecorder?.setVisible(isRecord);
+  const showRecorder = isRecord && (recordRevealed || liveRecorder?.isRecording());
+  liveRecorder?.setVisible(showRecorder);
+  document.getElementById("recordLanding").hidden = !isRecord || showRecorder;
   const isFileTab = !isRecord;
   const isFile = ingestSource === "file";
   const isAudio = ingestSource === "audio";
@@ -9785,7 +9795,7 @@ function updateIngestControls() {
   for (const button of ingest.querySelectorAll("[data-source]")) {
     button.setAttribute("aria-pressed", String(button.dataset.source === "record" ? isRecord : isFileTab));
   }
-  document.getElementById("ingestAudioField").hidden = isRecord || Boolean(recording.jobId);
+  document.getElementById("ingestAudioField").hidden = (isRecord ? showRecorder : false) || Boolean(recording.jobId);
   document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
@@ -9830,6 +9840,7 @@ function updateIngestControls() {
 }
 function openIngestModal(source) {
   ingestSource = source || (liveRecorder?.isRecording() ? "record" : state.nav === "study" ? "file" : "audio");
+  if (ingestSource === "record" && !liveRecorder?.isRecording()) recordRevealed = false;
   ingestLinkOpen = source === "url";
   updateIngestControls();
   if (!ingest.open) ingest.showModal();
@@ -9839,6 +9850,7 @@ function closeIngestModal() { ingest.close(); }
 for (const button of ingest.querySelectorAll("[data-source]")) {
   button.onclick = () => { ingestSource = button.dataset.source; ingestLinkOpen = false; updateIngestControls(); };
 }
+document.getElementById("recordStartBtn").onclick = () => { recordRevealed = true; updateIngestControls(); };
 document.getElementById("ingestLinkToggle").addEventListener("click", () => {
   ingestLinkOpen = !ingestLinkOpen;
   ingestSource = ingestLinkOpen ? "url" : (recording.file ? "audio" : "file");
