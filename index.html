@@ -1799,7 +1799,7 @@
       </section>
       <form class="chat-composer" id="chatComposer">
     <div id="pendingQuoteBox" class="chat-quote-preview" hidden>
-      <div><strong>선택한 문장</strong><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기">지우기</button></div>
+      <div><strong>선택한 문장</strong><button type="button" class="btn btn-ghost btn-sm" id="quoteEditBtn" onclick="requestQuoteEdit()" hidden>편집 요청</button><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기">지우기</button></div>
       <p id="pendingQuoteText"></p>
     </div>
     <div class="chat-options">
@@ -1814,7 +1814,7 @@
         <option value="work">실무 적용</option>
         <option value="evidence">원문 근거</option>
         <option value="quiz">복습 퀴즈</option>
-        <option value="note-edit">노트 편집</option>
+        <option value="note-edit">노트 편집 (전체)</option>
       </select>
       <select id="chatSearchCategory" class="btn btn-sm" aria-label="검색할 노트 분류" hidden>
         <option value="">전체</option>
@@ -2002,7 +2002,6 @@
   <button type="button" role="menuitem" data-selection-action="question">질문하기</button>
   <button type="button" role="menuitem" data-selection-action="highlight">하이라이트</button>
   <button type="button" role="menuitem" data-selection-action="comment">메모 추가</button>
-  <button type="button" role="menuitem" data-selection-action="edit">노트 편집</button>
   <button type="button" role="menuitem" data-selection-action="diagram">도식 추가</button>
   <button type="button" role="menuitem" data-selection-action="image">포스터 생성</button>
 </div>
@@ -5811,7 +5810,7 @@ function showNoteSelection(body, {text, range, rect, placement}, focusMenu = fal
   noteSelectionTarget = {body, text: text.slice(0, 600), range, placement, itemId: state.currentId, viewKey: state.activeView};
   for (const option of noteSelectionOptions) {
     const action = option.dataset.selectionAction;
-    option.hidden = (action === "highlight" || action === "comment") ? !range || !window.NoteAnnotations : action === "edit" ? !range || !canTutorEditCurrentView()
+    option.hidden = (action === "highlight" || action === "comment") ? !range || !window.NoteAnnotations
       : action !== "question" && !placement?.before && !placement?.after;
   }
   noteSelectionMenu.classList.add("show");
@@ -5908,15 +5907,10 @@ noteSelectionMenu.addEventListener("click", event => {
   const action = event.target.closest("[data-selection-action]")?.dataset.selectionAction;
   const target = noteSelectionTarget;
   if (!action || !target || target.itemId !== state.currentId || target.viewKey !== state.activeView || !target.body.isConnected) return;
-  const editTarget = action === "edit" ? selectedTutorEditTarget(target) : null;
   closeNoteSelection(true);
   if (action === "highlight") window.NoteAnnotations.createHighlight(target);
   else if (action === "comment") window.NoteAnnotations.create(target);
-  else if (action === "question") askSelection(target.text);
-  else if (action === "edit") {
-    if (editTarget) startTutorNoteEdit(editTarget);
-    else toast("선택한 구절을 원문에서 특정하지 못했습니다. 한 문단 안에서 다시 선택해 주세요.", 6000);
-  }
+  else if (action === "question") askSelection(target.text, selectedTutorEditTarget(target));
   else if (action === "image") openImagePicker(target.text, target.placement);
   else if (action === "diagram") openDiagramPicker(target.text, target.placement);
 });
@@ -5942,18 +5936,33 @@ document.addEventListener("pointerdown", event => {
 window.addEventListener("resize", () => closeNoteSelection(noteSelectionMenu.contains(document.activeElement)));
 
 function renderChatQuote() {
-  const quote = activeChatThread()?.quote || "";
+  const thread = activeChatThread();
+  const quote = thread?.quote || "";
   document.getElementById("pendingQuoteBox").hidden = !quote;
   document.getElementById("pendingQuoteText").textContent = quote;
+  document.getElementById("quoteEditBtn").hidden = !quote || !canTutorEditCurrentView();
 }
 
 function clearQuote() {
   const thread = activeChatThread();
-  if (thread) thread.quote = "";
+  if (thread) {
+    thread.quote = "";
+    thread.quoteEditTarget = null;
+  }
   renderChatQuote();
 }
 
-function askSelection(text) {
+function requestQuoteEdit() {
+  const thread = activeChatThread();
+  if (!thread?.quote) return;
+  const target = thread.quoteEditTarget || {selection: thread.quote};
+  thread.quote = "";
+  thread.quoteEditTarget = null;
+  renderChatQuote();
+  startTutorNoteEdit(target);
+}
+
+function askSelection(text, editTarget = null) {
   state.chatScopePreference = "note";
   const target = currentTutorTarget();
   const existing = state.tutorThread;
@@ -5966,6 +5975,7 @@ function askSelection(text) {
   setChatAction("question");
   const thread = activeChatThread();
   thread.quote = text;
+  thread.quoteEditTarget = editTarget;
   renderChatQuote();
   toggleChat(true);
   document.getElementById("chatInput").focus();
@@ -6435,9 +6445,11 @@ function sendChat() {
       && NOTE_EDIT_INTENT.test(question) && !NOTE_QUESTION_INTENT.test(question)
       && !pendingViewChanges.has(viewChangeKey(state.currentId, state.activeView))) {
     const quote = thread.quote;
+    const quoteEditTarget = thread.quoteEditTarget;
     thread.draft = "";
     thread.quote = "";
-    startTutorNoteEdit(quote ? {selection: quote} : null);
+    thread.quoteEditTarget = null;
+    startTutorNoteEdit(quoteEditTarget || (quote ? {selection: quote} : null));
     tutorEditInstruction.value = question;
     tutorEditForm.requestSubmit();
     return;
@@ -6454,6 +6466,7 @@ function sendChat() {
   thread.turns.push(turn);
   thread.draft = "";
   thread.quote = "";
+  thread.quoteEditTarget = null;
   return runChatTurn(thread, turn);
 }
 
