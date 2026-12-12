@@ -977,6 +977,7 @@
   .settings-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .settings-fields-inset > .form-note { margin: 0 0 4px; }
   .ai-subpanel[hidden] { display: none; }
+  #imageConnection { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); }
   .settings-row-actions { display: flex; align-items: stretch; flex: 0 0 auto; }
   #connectionSettingsForm.settings-editor { max-width: none; }
   .connection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -1127,6 +1128,7 @@
     accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
   }
   .glossary-select-all { padding-left: 0; font-size: calc(var(--text-xs) - 1px); }
+  .glossary-select-all span { margin-left: 24px; }
   .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
   .glossary-row-check {
     display: inline-flex; align-items: center; justify-content: flex-start;
@@ -8078,7 +8080,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
         </div>
       </div>
       <p class="settings-status" id="tutorSettingsStatus" role="status" aria-live="polite"></p>
-      ${connections ? '<div id="tutorPersonaSettings" style="margin-top:20px; padding-top:18px; border-top:1px solid var(--rule);"></div>' : ""}
+      ${connections ? '<div id="tutorPersonaSettings" style="margin-top:20px; padding-top:14px; border-top:1px solid var(--rule);"></div>' : ""}
     </div>
     ${connections ? '<div id="connectionAdmin"></div>' : ""}
     ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ""}`;
@@ -8843,7 +8845,7 @@ function renderGlossarySettings() {
       </label>
       <div class="glossary-bulk-bar">
         <div class="glossary-bulk-left">
-          <label class="glossary-select-all"><input type="checkbox" id="glossarySelectAll" /> 전체 선택</label>
+          <label class="glossary-select-all"><input type="checkbox" id="glossarySelectAll" /><span>전체 선택</span></label>
           <span class="glossary-selected-count" id="glossarySelectedCount" hidden></span>
         </div>
         <div class="glossary-bulk-right">
