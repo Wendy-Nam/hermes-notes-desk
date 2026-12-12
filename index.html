@@ -1310,8 +1310,8 @@
   .ingest-modal[open] { display: flex; flex-direction: column; overflow: hidden; }
   .ingest-form { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 0; }
   .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
-  .ingest-source { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
-  #ingestForm .ingest-source { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ingest-source { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
+  #ingestForm .ingest-source { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .nb-refine { display: flex; gap: 8px; margin: 0 22px 10px; }
   .nb-refine input { flex: 1; min-width: 0; }
   .nb-refine-hint { margin: 0 22px 12px; }
@@ -1791,7 +1791,7 @@
       </section>
       <form class="chat-composer" id="chatComposer">
     <div id="pendingQuoteBox" class="chat-quote-preview" hidden>
-      <div><strong>선택한 문장</strong><button type="button" class="btn btn-ghost btn-sm" id="quoteEditBtn" onclick="requestQuoteEdit()" hidden>편집 요청</button><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기">지우기</button></div>
+      <div><strong>선택한 문장</strong><button type="button" class="icon-btn" onclick="clearQuote()" aria-label="선택한 문장 지우기">지우기</button></div>
       <p id="pendingQuoteText"></p>
     </div>
     <div class="chat-options">
@@ -2004,7 +2004,6 @@
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
   <div class="ingest-source nb-tabs" aria-label="추가할 유형" role="group">
     <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('record')">실시간 녹음</button>
-    <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('audio')">파일 올리기</button>
     <button type="button" aria-pressed="false" onclick="nbDiscover.close(); openIngestModal('file')">자료</button>
     <button type="button" aria-pressed="true">리서치</button>
   </div>
@@ -2031,7 +2030,6 @@
   <form class="ingest-form" id="ingestForm">
     <div class="ingest-source" aria-label="추가할 유형" role="group">
       <button type="button" data-source="record" aria-pressed="false">실시간 녹음</button>
-      <button type="button" data-source="audio" aria-pressed="false">파일 올리기</button>
       <button type="button" data-source="file" aria-pressed="true">자료</button>
       <button type="button" onclick="closeIngestModal(); openDiscover()">리서치</button>
     </div>
@@ -5914,7 +5912,6 @@ function renderChatQuote() {
   const quote = thread?.quote || "";
   document.getElementById("pendingQuoteBox").hidden = !quote;
   document.getElementById("pendingQuoteText").textContent = quote;
-  document.getElementById("quoteEditBtn").hidden = !quote || !canTutorEditCurrentView();
 }
 
 function clearQuote() {
@@ -5924,16 +5921,6 @@ function clearQuote() {
     thread.quoteEditTarget = null;
   }
   renderChatQuote();
-}
-
-function requestQuoteEdit() {
-  const thread = activeChatThread();
-  if (!thread?.quote) return;
-  const target = thread.quoteEditTarget || {selection: thread.quote};
-  thread.quote = "";
-  thread.quoteEditTarget = null;
-  renderChatQuote();
-  startTutorNoteEdit(target);
 }
 
 function askSelection(text, editTarget = null) {
@@ -6405,7 +6392,7 @@ async function runChatTurn(thread, turn) {
 }
 
 // A request that names the note and asks for a change goes to the edit preview, never straight into the note.
-const NOTE_EDIT_INTENT = /(노트|본문|문서|섹션|문단|이 부분|여기|위 내용|제목|표로|표를|목록).{0,40}(고쳐|수정해|바꿔|추가해|넣어|빼 ?줘|삭제해|지워|다듬어|보완해|채워|반영해|정리해 ?줘|만들어 ?줘)/;
+const NOTE_EDIT_INTENT = /(노트|본문|문서|섹션|문단|문장|구절|이 부분|여기|위 내용|제목|표로|표를|목록).{0,40}(고쳐|수정해|바꿔|추가해|넣어|빼 ?줘|삭제해|지워|다듬어|보완해|채워|반영해|정리해 ?줘|만들어 ?줘)/;
 const NOTE_QUESTION_INTENT = /(설명해|알려 ?줘|뭐야|무슨 뜻|왜 |어떻게 생각)/;
 
 function sendChat() {
@@ -9778,9 +9765,9 @@ function updateIngestControls() {
   const processing = ["uploading", "running"].includes(recording.status);
   const url = document.getElementById("ingestUrl");
   for (const button of ingest.querySelectorAll("[data-source]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.source === "file" ? isFileTab : button.dataset.source === ingestSource));
+    button.setAttribute("aria-pressed", String(button.dataset.source === "record" ? isRecord : (isFileTab || isAudio)));
   }
-  document.getElementById("ingestAudioField").hidden = !isAudio || Boolean(recording.jobId);
+  document.getElementById("ingestAudioField").hidden = isRecord || Boolean(recording.jobId);
   document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
