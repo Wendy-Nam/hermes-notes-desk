@@ -611,9 +611,9 @@
 
   .ts-badge {
     display: inline-flex; align-items: center; gap: 3px;
-    border: 1px solid rgba(37, 84, 163, 0.16); background: rgba(37, 84, 163, 0.08); color: var(--link);
-    padding: 1px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 650; line-height: 1.45;
-    font-variant-numeric: tabular-nums; margin: 0 2px; cursor: pointer; vertical-align: baseline;
+    border: 1px solid var(--rule); background: transparent; color: var(--soft);
+    padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 550; line-height: 1.5;
+    font-variant-numeric: tabular-nums; margin: 0 1px; cursor: pointer; vertical-align: baseline;
     transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
   }
   .ts-badge:hover, .ts-badge:focus-visible { background: var(--link); border-color: var(--link); color: #fff; outline: none; }
@@ -760,8 +760,8 @@
     font-size: 12px; padding: 5px 8px; margin-bottom: 6px; border-left: 2px solid var(--accent);
     background: rgba(130, 130, 130, 0.12); border-radius: 3px;
   }
-  .chat-cite-ref { color:var(--link); font:inherit; font-weight:650; padding:1px 3px; border:0; border-radius:4px; background:var(--surface-alt, #f2f1ed); cursor:pointer; }
-.chat-cite-ref:focus-visible, .chat-cite-ref:hover { outline:1px solid currentColor; }
+  .chat-cite-ref { color:var(--soft); font:inherit; font-size:11px; font-weight:550; padding:0 3px; border:0; border-radius:4px; background:transparent; cursor:pointer; }
+.chat-cite-ref:focus-visible, .chat-cite-ref:hover { outline:1px solid currentColor; color: var(--link); }
 #citationPreview { position:fixed; z-index:1200; box-sizing:border-box; width:min(350px, calc(100vw - 16px)); max-height:min(380px, 75dvh); overflow:auto; padding:14px; background:white; color:var(--text); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 28px #0002; }
 #citationPreview[hidden] { display:none; }
 .citation-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
@@ -3295,6 +3295,7 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     idx % 2 === 1 ? seg : seg.replace(/\*\*([^<*\n]+?)\*\*/g, "<strong>$1</strong>")
   ).join("");
   if (timeLinks) {
+    const parenTsRe = /\((\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)\)/g;
     const codeTsRe = /^(\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?\]?(?:\s*[,/]\s*)?)+$/;
     const bracketTsRe = /\[(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*[,/]\s*\d{1,2}:\d{2}(?::\d{2})?(?:\s*[~–-]\s*\d{1,2}:\d{2}(?::\d{2})?)?)*)\]/g;
     html = html.split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/gi).map(seg => {
@@ -3305,6 +3306,7 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
       }
       return seg.split(/(<[^>]+>)/g).map((part, idx) =>
         idx % 2 === 1 ? part : part.replace(bracketTsRe, (_, ts) => renderTimestampButtons(ts))
+          .replace(parenTsRe, (_, ts) => `(${renderTimestampButtons(ts)})`)
       ).join("");
     }).join("");
     html = html.replace(/(<\/button>)\s*[,/]\s*(<button type="button" class="ts-badge")/g, "$1 $2");
