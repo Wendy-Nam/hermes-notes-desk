@@ -621,6 +621,7 @@
   .turn-block.pulse, .ts-jump-pulse { background: var(--accent-tint); border-radius: 6px; }
   .md-body .topic-lead { font-weight: 600; }
   .md-body .speaker-lead { font-weight: 500; }
+  .md-body p:has(> strong.speaker-lead) { margin-block: 2px; line-height: 1.55; }
 
   /* Visual Studio Gallery */
   .studio-section { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--rule); }
@@ -6214,28 +6215,31 @@ function wireCitationMarkers(container, sources) {
     if (node.parentElement.closest("a,button,code,kbd,samp,svg,math") ||
         (window.marked && window.DOMPurify && node.parentElement.closest("pre"))) continue;
     // When Markdown assets are offline, leave raw code and link labels intact.
-    const pattern = /```[\s\S]*?(?:```|$)|`[^`\n]*`|(?:(?<![a-zA-Z0-9_\\])|(?<=[A-Z]{2}))\[(\d{1,8})\](?![(:])/g;
+    const pattern = /```[\s\S]*?(?:```|$)|`[^`\n]*`|(?:(?<![a-zA-Z0-9_\\])|(?<=[A-Z]{2}))\[(\d{1,8}(?:\s*,\s*\d{1,8})*)\](?![(:])/g;
     const fragment = document.createDocumentFragment();
     let end = 0;
     for (const match of node.data.matchAll(pattern)) {
       if (!match[1]) continue;
       fragment.append(node.data.slice(end, match.index));
-      const source = byNumber.get(Number(match[1]));
-      if (source?.item_id && !state.deletedItemIds.has(source.item_id)) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "chat-cite-ref";
-        button.textContent = match[0];
-        button.title = source.snippet || source.title || "근거 보기";
-        button.setAttribute("aria-label", "근거 " + match[1] + " 보기");
-        button.setAttribute("aria-haspopup", "dialog");
-        button.setAttribute("aria-expanded", "false");
-        button.setAttribute("aria-controls", "citationPreview");
-        citationTargets.set(button, source);
-        fragment.append(button);
-      } else {
-        fragment.append(match[0] + " (근거 미확인)");
-      }
+      match[1].split(",").map(s => Number(s.trim())).filter(Boolean).forEach((num, numIdx) => {
+        if (numIdx) fragment.append(", ");
+        const source = byNumber.get(num);
+        if (source?.item_id && !state.deletedItemIds.has(source.item_id)) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "chat-cite-ref";
+          button.textContent = `[${num}]`;
+          button.title = source.snippet || source.title || "근거 보기";
+          button.setAttribute("aria-label", "근거 " + num + " 보기");
+          button.setAttribute("aria-haspopup", "dialog");
+          button.setAttribute("aria-expanded", "false");
+          button.setAttribute("aria-controls", "citationPreview");
+          citationTargets.set(button, source);
+          fragment.append(button);
+        } else {
+          fragment.append(`[${num}] (근거 미확인)`);
+        }
+      });
       end = match.index + match[0].length;
     }
     if (end) {
