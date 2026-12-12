@@ -1503,9 +1503,6 @@
       </button>
       <div class="library-tools">
         <button class="btn btn-primary btn-sm" onclick="openIngestModal()">+ 추가</button>
-        <button class="icon-btn sidebar-drawer-close" id="sidebarDrawerClose" onclick="closeMobileSidebar()" aria-label="사이드바 닫기">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
       </div>
     </div>
 
@@ -3579,9 +3576,9 @@ async function renderReaderContent() {
       </div>`).join("") + `</section>`;
   }
 
-  if (d.diagrams?.length || d.mermaid_diagrams?.length || d.images?.length || d.exports?.length) {
+  if (d.diagrams?.length || d.mermaid_diagrams?.length || d.images?.length || (d.exports?.length && !mobileLayout.matches)) {
     html += `<section class="studio-section"><h2>Visual Studio 산출물</h2>`;
-    if (d.exports && d.exports.length) {
+    if (d.exports && d.exports.length && !mobileLayout.matches) {
       html += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">` + d.exports.map(f =>
         `<a class="btn btn-sm" target="_blank" href="${api(`/api/exports/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`)}">PDF · ${escapeHtml(f)}</a>`
       ).join("") + `</div>`;
@@ -3983,7 +3980,7 @@ function toggleSidebar() {
     if (open) {
       if (state.chatOpen) toggleChat(false);
       document.getElementById("sidebar").classList.add("mobile-open");
-      document.getElementById("sidebarDrawerClose").focus();
+      document.getElementById("sidebarToggle")?.focus();
     } else closeMobileSidebar();
   } else {
     const root = document.getElementById("appRoot");
@@ -5390,7 +5387,17 @@ async function exportPdf() {
     if (state.currentId === currentId && !state.editMode) {
       await openItem(currentId, state.activeView);
       if (res?.filename && state.currentId === currentId) {
-        window.open(api(`/api/exports/${encodeURIComponent(currentId)}/${encodeURIComponent(res.filename)}`), "_blank", "noopener");
+        const pdfUrl = api(`/api/exports/${encodeURIComponent(currentId)}/${encodeURIComponent(res.filename)}`);
+        if (mobileLayout.matches) {
+          const link = document.createElement("a");
+          link.href = pdfUrl;
+          link.download = res.filename;
+          document.body.append(link);
+          link.click();
+          link.remove();
+        } else {
+          window.open(pdfUrl, "_blank", "noopener");
+        }
       }
     }
   } catch (error) {
