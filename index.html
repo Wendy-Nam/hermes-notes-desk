@@ -3262,6 +3262,38 @@ function editorialMarkdownParser(text, isNotion) {
   return extensions.length ? new marked.Marked({extensions}) : marked;
 }
 
+function transformDetailBullets(markdown) {
+  let fence = "";
+  let inDetails = false;
+  let inPara = false;
+  const out = [];
+  for (const line of markdown.split("\n")) {
+    const delimiter = line.trim().match(/^(`{3,}|~{3,})/)?.[1];
+    if (delimiter) {
+      if (!fence) fence = delimiter;
+      else if (delimiter[0] === fence[0] && delimiter.length >= fence.length) fence = "";
+      inPara = false;
+      out.push(line);
+      continue;
+    }
+    if (fence) { out.push(line); continue; }
+    const heading = line.match(/^\s{0,3}#{1,6}\s+(.*)$/);
+    if (heading) {
+      inDetails = /상세\s*정보|details/i.test(heading[1]);
+      inPara = false;
+      out.push(line);
+      continue;
+    }
+    if (!inDetails || !line.trim()) { inPara = false; out.push(line); continue; }
+    if (/^\s*([-*+]|\d+[.)])\s/.test(line) || /^\s*>/.test(line) || /^\s*\|/.test(line)) { inPara = false; out.push(line); continue; }
+    const leadWrapped = line.trimStart().startsWith('<strong class="topic-lead">');
+    if (!leadWrapped && /^\s*<[a-zA-Z]/.test(line)) { inPara = false; out.push(line); continue; }
+    out.push(inPara ? `  ${line.trim()}` : `- ${line.trim()}`);
+    inPara = true;
+  }
+  return out.join("\n");
+}
+
 function transformNextStepsText(markdown) {
   let fence = "";
   let inNext = false;
@@ -3310,7 +3342,7 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     return part.replace(/\$([a-zA-Z0-9_\\^]{1,24})\$/g, (_, m) => `<code>${m.replace(/^\\/, "")}</code>`);
   }).join("");
 
-  const transformed = transformNextStepsText(preprocessed);
+  const transformed = transformDetailBullets(transformNextStepsText(preprocessed));
   const lines = transformed.split("\n");
   const out = [];
   for (let i = 0; i < lines.length; i++) {
@@ -3465,7 +3497,7 @@ document.getElementById("readerCard").addEventListener("change", async event => 
     saved = true;
     const views = state.currentId === currentId ? state.detail?.views : null;
     if (views?.[activeView]) {
-      const {lines, tasks} = taskSourceLines(views[activeView]);
+      const {lines, tasks} = taskSourceLines(transformNextStepsText(views[activeView]));
       for (const task of tasks) {
         if (task.text !== text) continue;
         const offset = task.match[1].length;
@@ -3624,13 +3656,8 @@ async function renderReaderContent() {
       </div>`).join("") + `</section>`;
   }
 
-  if (d.diagrams?.length || d.mermaid_diagrams?.length || d.images?.length || (d.exports?.length && !mobileLayout.matches)) {
+  if (d.diagrams?.length || d.mermaid_diagrams?.length || d.images?.length) {
     html += `<section class="studio-section"><h2>Visual Studio 산출물</h2>`;
-    if (d.exports && d.exports.length && !mobileLayout.matches) {
-      html += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">` + d.exports.map(f =>
-        `<a class="btn btn-sm" target="_blank" href="${api(`/api/exports/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`)}">PDF · ${escapeHtml(f)}</a>`
-      ).join("") + `</div>`;
-    }
     if (d.diagrams && d.diagrams.length) {
       html += [...d.diagrams].reverse().map(f => {
         const src = api(`/api/diagrams/${encodeURIComponent(state.currentId)}/${encodeURIComponent(f)}`);

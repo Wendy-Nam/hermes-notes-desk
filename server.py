@@ -1139,6 +1139,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                 if folder.is_symlink() or target.parent != expected_dir or not target.is_file() or not ne.item_available(item_id):
                     return self.send_json(404, {"ok": False, "error": "Asset not found"})
                 content = target.read_bytes()
+                if sub == "exports":
+                    target.unlink(missing_ok=True)
                 content_type = default_ctype
                 csp = ""
                 if sub == "diagrams":

@@ -7972,6 +7972,48 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
 _TASK_LINE = re.compile(r"^[ \t]*[-*+]\s+\[([ xX])\][ \t]+(.+)$")
 
 
+def _transform_next_steps_text(markdown: str) -> str:
+    fence = ""
+    in_next = False
+    out: list[str] = []
+    for line in markdown.split("\n"):
+        delimiter_match = re.match(r"^\s*(`{3,}|~{3,})", line)
+        delimiter = delimiter_match.group(1) if delimiter_match else None
+        if delimiter:
+            if not fence:
+                fence = delimiter
+            elif delimiter[0] == fence[0] and len(delimiter) >= len(fence):
+                fence = ""
+            out.append(line)
+            continue
+        if fence:
+            out.append(line)
+            continue
+        heading = re.match(r"^\s{0,3}#{1,6}\s+(.*)$", line)
+        if heading:
+            in_next = bool(re.search(r"다음 단계|액션 아이템|할 일|후속 조치|next steps|action items", heading.group(1), re.I))
+            out.append(line)
+            continue
+        if not in_next or re.match(r"^\s*[-*+]\s+\[[ xX]\]", line):
+            out.append(line)
+            continue
+        trimmed = line.strip()
+        if not trimmed:
+            out.append(line)
+            continue
+        segments = [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=\[[^\]]{1,40}\]\s)", trimmed) if s.strip()]
+        if len(segments) == 1 and not re.match(r"\[[^\]]{1,40}\]\s+\S", segments[0]):
+            out.append(line)
+            continue
+        for seg in segments:
+            clean = re.sub(r"^\s*[-*+]\s+", "", seg)
+            if re.match(r"\[[^\]]{1,40}\]\s+\S", clean) and not re.match(r"\[\d", clean) and not re.match(r"\[p\.\d", clean):
+                out.append(f"- [ ] {clean}")
+            else:
+                out.append(clean)
+    return "\n".join(out)
+
+
 def _task_lines(content: str):
     fence = ""
     for index, line in enumerate(content.splitlines(keepends=True)):
@@ -8003,12 +8045,13 @@ def list_actions() -> list[dict[str, Any]]:
             sources.insert(0, ("raw", directory / "raw.txt"))
         seen = set()
         for view_key, path in sources:
-            if google_meet_managed_view(meta, view_key):
+            if google_meet_managed_view(meta, view_key) and view_key.casefold().split("__", 1)[0] == "raw":
                 continue
             try:
                 content = path.read_text(encoding="utf-8", errors="replace")
             except FileNotFoundError:
                 continue
+            content = _transform_next_steps_text(content)
             for _, match in _task_lines(content):
                 text = match[2].strip()
                 if text in seen:
@@ -8051,7 +8094,7 @@ def _change_action(item_id: str, view_key: str, text: str, *, saved=None, done=N
         row = conn.execute("SELECT kind FROM items WHERE id = ?", (item_id,)).fetchone()
         if row is None or _legacy_summary_view(view_key) or not re.fullmatch(r"[\w-][\w.-]{0,119}", view_key):
             return False
-        if google_meet_managed_view(load_meta(item_id), view_key):
+        if google_meet_managed_view(load_meta(item_id), view_key) and view_key.casefold().split("__", 1)[0] == "raw":
             return False
         directory = ITEMS_DIR / item_id
         raw = view_key == "raw" and row["kind"] == "study"
@@ -8059,7 +8102,7 @@ def _change_action(item_id: str, view_key: str, text: str, *, saved=None, done=N
         if not path.is_file():
             return False
         with path.open(encoding="utf-8", newline="") as stream:
-            content = stream.read()
+            content = _transform_next_steps_text(stream.read())
         if saved is not None:
             if not any(match[2].strip() == text for _, match in _task_lines(content)):
                 return False
