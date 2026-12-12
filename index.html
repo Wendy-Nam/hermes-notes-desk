@@ -3310,8 +3310,11 @@ function formatEditorialMarkdown(mdText, itemId = "", viewKey = "", timeLinks = 
     html = html.replace(/(<\/button>)\s*[,/]\s*(<button type="button" class="ts-badge")/g, "$1 $2");
     // [p.N] page anchors open the matching passage of the original document.
     html = html.split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<[^>]+>)/gi).map((part, idx) =>
-      idx % 2 === 1 ? part : part.replace(/\[p\.\s?(\d{1,4})(?:\s*[-~–]\s*(\d{1,4}))?\]/g, (_, from, to) =>
-        `<button type="button" class="ts-badge page-badge" data-page="${from}">p.${to ? `${from}–${to}` : from}</button>`)
+      idx % 2 === 1 ? part : part.replace(/\[p\.([^\]]+)\]/g, (whole, inner) => {
+        const pages = inner.split(",").map(token => token.trim().match(/^(?:p\.\s?)?(\d{1,4})(?:\s*[-~–]\s*(\d{1,4}))?$/)).filter(Boolean);
+        if (!pages.length) return whole;
+        return pages.map(m => `<button type="button" class="ts-badge page-badge" data-page="${m[1]}">p.${m[2] ? `${m[1]}–${m[2]}` : m[1]}</button>`).join(" ");
+      })
     ).join("");
   }
   html = html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, '</table></div>');
@@ -3888,7 +3891,7 @@ function parseTS(ts) {
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return (parts[0] || 0) * 60 + (parts[1] || 0);
 }
-function jumpToTimestamp(ts) {
+async function jumpToTimestamp(ts) {
   const sec = parseTS(ts);
   const player = document.getElementById("audioPlayer");
   const kind = state.detail?.meta?.kind;
@@ -3901,6 +3904,7 @@ function jumpToTimestamp(ts) {
     } else if (!selectView("refined") && !selectView("raw")) {
       return;
     }
+    await readerRenderDone;
   }
   if (audioViewIsActive()) {
     if (player.readyState >= HTMLMediaElement.HAVE_METADATA) player.currentTime = sec;
@@ -3932,6 +3936,17 @@ function jumpToTimestamp(ts) {
     const target = bestBtn.closest("p, li, tr, h2, h3, blockquote") || bestBtn;
     target.classList.add("ts-jump-pulse");
     target.scrollIntoView({ behavior: "smooth", block: "center" });
+  } else {
+    const pad = n => String(n).padStart(2, "0");
+    const stamps = [...new Set([ts, `${Math.floor(sec / 60)}:${pad(sec % 60)}`, `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`,
+      `${Math.floor(sec / 3600)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`,
+      `${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`].map(s => String(s).trim()).filter(Boolean))];
+    const blocks = Array.from(document.querySelectorAll(`${scopeSelector} p, ${scopeSelector} li, ${scopeSelector} tr, ${scopeSelector} h1, ${scopeSelector} h2, ${scopeSelector} h3, ${scopeSelector} h4, ${scopeSelector} h5, ${scopeSelector} h6, ${scopeSelector} blockquote, ${scopeSelector} .turn-block`));
+    const hit = blocks.find(el => stamps.some(stamp => (el.innerText || "").includes(stamp)));
+    if (hit) {
+      hit.classList.add("ts-jump-pulse");
+      hit.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
   }
 }
 
