@@ -70,10 +70,10 @@ AUDIO_EXTENSIONS = (".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".webm", ".
 ENV_PATH = Path(os.environ.get("NOTES_DESK_ENV_PATH") or (DATA_DIR / ".env"))
 
 LLM_BASE = "http://omniroute:20128/v1"
-FAST_MODEL = "role-chat"
-DETAIL_MODEL = "role-chat"
-DEEP_MODEL = "role-reason"
-VISION_MODEL = "role-chat"
+FAST_MODEL = "notes-fast"
+DETAIL_MODEL = "notes-fast"
+DEEP_MODEL = "notes-deep"
+VISION_MODEL = "notes-fast"
 
 class _NoProviderRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -1454,7 +1454,7 @@ def delete_custom_template(key: str) -> bool:
 def _fallback_models(primary: str, settings: dict[str, str]) -> list[str]:
     chain = [primary]
     for cand in (settings.get("NOTES_DESK_DETAIL_MODEL", DETAIL_MODEL),
-                 settings.get("NOTES_DESK_FAST_MODEL", FAST_MODEL), "role-chat", "role-fast"):
+                 settings.get("NOTES_DESK_FAST_MODEL", FAST_MODEL), "role-fast", "role-chat"):
         if cand and cand not in chain:
             chain.append(cand)
     return chain
