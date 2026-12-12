@@ -1127,7 +1127,7 @@
   .glossary-select-all input, .glossary-example-toggle input, .glossary-row-check input {
     accent-color: var(--accent); width: 15px; height: 15px; margin: 0; cursor: pointer;
   }
-  .glossary-select-all { padding-left: 0; font-size: calc(var(--text-xs) - 1px); }
+  .glossary-select-all { padding-left: 0; font-size: 12px; }
   .glossary-select-all span { margin-left: 24px; }
   .glossary-selected-count { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 650; }
   .glossary-row-check {
@@ -1314,11 +1314,14 @@
   .ingest-form [hidden], .recording-indicator[hidden] { display: none; }
   .ingest-source { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border-radius: 10px; background: var(--stone); }
   #ingestForm .ingest-source { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .nb-refine { display: flex; gap: 8px; margin: 0 22px 10px; }
-  .nb-refine input { flex: 1; min-width: 0; }
+  .nb-refine { display: flex; gap: 8px; padding: 0 22px 10px; }
+  .nb-refine input { flex: 1; min-width: 0; height: 44px; border: 1px solid var(--rule-strong); border-radius: 12px; padding: 0 14px; font: inherit; background: var(--surface); }
+  .nb-refine .btn { height: 44px; padding: 0 18px; }
   .nb-refine-hint { margin: 0 22px 12px; }
   .ingest-source button { min-width: 0; padding: 8px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
   .ingest-source button[aria-pressed="true"] { background: var(--surface); color: var(--ink-strong); font-weight: 650; box-shadow: 0 1px 3px rgba(20,22,29,.12); }
+  .ingest-link-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ingest-link-hint { color: var(--muted); font-size: 12px; }
   .ingest-form .dropzone { width: 100%; display: grid; justify-items: center; gap: 6px; padding: 20px 14px; color: var(--ink); overflow-wrap: anywhere; }
   .ingest-form .dropzone:hover { background: var(--accent-tint); }
   .ingest-form .dropzone .ico { width: 21px; height: 21px; color: var(--muted); }
@@ -1439,7 +1442,8 @@
     .ingest-form { padding: 16px 16px 0; gap: 16px; }
     .ingest-footer { margin-inline: -16px; padding-inline: 16px; }
     .nb-discover header { padding: 14px 16px; }
-    .nb-tabs, .nb-refine, .nb-refine-hint { margin-inline: 16px; }
+    .nb-tabs, .nb-refine-hint { margin-inline: 16px; }
+    .nb-refine { padding-inline: 16px; }
     .nb-search, .nb-related, .nb-bar, .nb-results { padding-inline: 16px; }
     .nb-discover footer { padding-inline: 16px; }
     .settings-pane-heading { flex-wrap: wrap; gap: 8px; }
@@ -2048,9 +2052,13 @@
       <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
         <span id="ingestFileName">파일 선택 또는 끌어놓기</span>
-        <small>PDF, PPT, Word, 텍스트, 영상 · 최대 256MB</small>
+        <small>문서·영상·음성 파일 · 최대 256MB — 음성은 전사로, 문서는 자료로 자동 구분합니다</small>
       </button>
-      <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp"/>
+      <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"/>
+    </div>
+    <div class="ingest-link-row" id="ingestLinkRow">
+      <button class="btn btn-sm" type="button" id="ingestLinkToggle" aria-expanded="false" aria-controls="ingestUrlField">링크 넣기</button>
+      <span class="ingest-link-hint">지원 링크: Notion 페이지·회의록 · YouTube · SNS 게시물(Instagram, X 등) · 웹페이지</span>
     </div>
     <div class="field" id="ingestUrlField" hidden>
       <label for="ingestUrl">자료 링크</label>
@@ -8344,7 +8352,6 @@ function renderGeminiConnection(panel, data) {
 }
 
 function renderMonidConnection(panel, data) {
-  panel.innerHTML = `<div class="settings-card-head"><h4>Monid API</h4></div>`;
   const form = document.createElement("form");
   form.className = "settings-fields-inset";
   form.setAttribute("autocomplete", "off");
@@ -9050,19 +9057,12 @@ function renderGlossaryList() {
     const key = escapeHtml(row.key);
     const checked = selectedGlossaryKeys.has(row.key) ? " checked" : "";
     const description = {terms: row.domain, people: [row.role, row.org].filter(Boolean).join(" · "), organizations: row.category, active_contexts: row.who}[activeGlossarySection];
-    const rowActions = row.hidden
-      ? `<div class="settings-row-actions">
-          <button type="button" class="settings-row-action" data-glossary-target="${key}" data-glossary-action="restore" aria-label="${title} 복원">복원</button>
-          <button type="button" class="settings-row-action settings-danger" data-glossary-target="${key}" data-glossary-action="purge" aria-label="${title} 영구 삭제">영구 삭제</button>
-        </div>`
-      : `<button type="button" class="settings-row-action settings-danger" data-glossary-target="${key}" data-glossary-action="delete" aria-label="${title} 삭제">삭제</button>`;
     return `<div class="settings-list-row has-check">
       <label class="glossary-row-check"><input type="checkbox" data-glossary-select="${key}"${checked} aria-label="${title} 선택" /></label>
       <button type="button" class="settings-row-open" data-glossary-key="${key}">
         <span><strong>${title}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</span>
         <span class="settings-pill">${source}</span>${settingsNextIcon}
       </button>
-      ${rowActions}
     </div>`;
   }).join("") + moreHtml : `<p class="settings-empty">${filter ? "검색 결과가 없습니다." : showDeletedGlossary ? "삭제한 항목이 없습니다." : "아직 등록된 항목이 없습니다."}</p>`;
   syncGlossaryBulkBar(rows);
@@ -9769,12 +9769,14 @@ function updateIngestControls() {
   for (const button of ingest.querySelectorAll("[data-source]")) {
     button.setAttribute("aria-pressed", String(button.dataset.source === "record" ? isRecord : (isFileTab || isAudio)));
   }
-  document.getElementById("ingestAudioField").hidden = isRecord || Boolean(recording.jobId);
+  document.getElementById("ingestAudioField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestFileField").hidden = isRecord || isAudio;
-  document.getElementById("ingestUrlField").hidden = !isFileTab;
+  document.getElementById("ingestLinkRow").hidden = !isFileTab;
+  document.getElementById("ingestLinkToggle").setAttribute("aria-expanded", String(ingestLinkOpen && isFileTab));
+  document.getElementById("ingestUrlField").hidden = !isFileTab || !ingestLinkOpen;
   const youtube = isYoutubeIngestUrl(url.value.trim());
   document.getElementById("ingestLinkHint").textContent = youtube
     ? "자막을 먼저 가져오고, 자막을 가져올 수 없으면 Gemini로 분석합니다."
@@ -9813,9 +9815,16 @@ for (const button of ingest.querySelectorAll("[data-source]")) {
   button.onclick = () => { ingestSource = button.dataset.source; ingestLinkOpen = false; updateIngestControls(); };
 }
 document.getElementById("ingestUrl").addEventListener("input", updateIngestControls);
+document.getElementById("ingestLinkToggle").addEventListener("click", () => {
+  ingestLinkOpen = !ingestLinkOpen;
+  ingestSource = ingestLinkOpen ? "url" : (recording.file ? "audio" : "file");
+  updateIngestControls();
+  if (ingestLinkOpen) document.getElementById("ingestUrl").focus();
+});
 document.getElementById("fileInput").addEventListener("change", e => {
   ingestFiles = [...e.target.files];
   ingestFile = ingestFiles[0] || null;
+  if (ingestFile && ingestFiles.length === 1 && AUDIO_FILE_RE.test(ingestFile.name)) { selectRecording(ingestFile); return; }
   if (ingestFile) { ingestSource = "file"; ingestLinkOpen = false; }
   updateIngestControls();
   if (ingestFiles.length > 1) document.getElementById("ingestFileName").textContent = `파일 ${ingestFiles.length}개 · 올린 뒤 통합 노트 하나로 묶습니다`;
@@ -9839,6 +9848,7 @@ function bindIngestDrop(zone, takeFile) {
   });
 }
 bindIngestDrop(document.getElementById("dropZone"), file => {
+  if (file && AUDIO_FILE_RE.test(file.name)) { selectRecording(file); return; }
   ingestFile = file;
   ingestFiles = file ? [file] : [];
   if (file) { ingestSource = "file"; ingestLinkOpen = false; }
@@ -9991,6 +10001,7 @@ async function runUrlIngest(body) {
 }
 
 const VIDEO_FILE_RE = /\.(mp4|m4v|mov|webm|avi|mpeg|mpg|wmv|3gp)$/i;
+const AUDIO_FILE_RE = /\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i;
 
 async function uploadVideo(file) {
   if (file.size > 256 * 1024 * 1024) {
