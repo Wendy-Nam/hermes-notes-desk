@@ -4899,14 +4899,28 @@ def _unwrap_redirect(url: str) -> str:
     if parts.scheme != "https" or not host or host == "localhost" or host.endswith((".local", ".internal")) \
             or re.fullmatch(r"[\d.]+|\[?[0-9a-f:]+\]?", host):
         return url
+    target = url
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=4) as resp:
             final, body = resp.geturl(), resp.read(20000).decode("utf-8", "replace")
+        found = re.search(r"""(?:location(?:\.href)?\s*=|location\.replace\(|http-equiv=["']?refresh["']?[^>]*url=)\s*["']?(https?://[^"'\s;)>]+)""", body, re.I)
+        target = found.group(1) if found else final
     except Exception:
-        return url
-    found = re.search(r"""(?:location(?:\.href)?\s*=|location\.replace\(|http-equiv=["']?refresh["']?[^>]*url=)\s*["']?(https?://[^"'\s;)>]+)""", body, re.I)
-    target = found.group(1) if found else final
+        pass
+    if target == url:
+        # Korean news redirectors block the server's foreign IP; Jina Reader opens the link elsewhere
+        # and reports where it landed. The link (a public search result) is all it receives.
+        key = runtime_config().get("JINA_API_KEY", "").strip()
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        try:
+            req = urllib.request.Request("https://r.jina.ai/" + url, headers=headers)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                head = resp.read(3000).decode("utf-8", "replace")
+            found = re.search(r"^Final URL:\s*(https?://\S+)", head, re.M)
+            target = found.group(1) if found else url
+        except Exception:
+            return url
     return target if target.startswith(("https://", "http://")) else url
 
 
