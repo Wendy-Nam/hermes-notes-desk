@@ -22,6 +22,10 @@ class RollupSourcesTests(unittest.TestCase):
         self.assertEqual(ne._snippet("<sup>1</sup><sup>21</sup> 현재 릴리스는 v0.23.6이며, 12월 2일에 공개된 헤르메스 업데이트입니다.", "헤르메스 업데이트"),
                          "현재 릴리스는 v0.23.6이며, 12월 2일에 공개된 헤르메스 업데이트입니다.")
 
+    def test_redirect_link_reads_target_from_query(self):
+        self.assertEqual(ne._unwrap_redirect("https://n.example/url.php?u=https%3A%2F%2Fa.example%2Fx"), "https://a.example/x")
+        self.assertEqual(ne._unwrap_redirect("https://a.example/article/1"), "https://a.example/article/1")
+
     def test_web_search_parses_organic_results(self):
         pages = [{"organicResults": [
             {"title": "T1", "url": "https://a.example/1", "description": "첫 문장. 둘째."},

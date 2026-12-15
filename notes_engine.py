@@ -4879,6 +4879,37 @@ def _snippet(text: str, query: str = "", title: str = "") -> str:
     return plain if len(plain) <= 200 else plain[:200].rsplit(" ", 1)[0] + "…"
 
 
+_REDIRECT_PATH = re.compile(r"(?:^|/)(?:url|redirect|out|go|link|r)(?:\.php|\.asp|\.jsp)?/?$", re.I)
+
+
+def _unwrap_redirect(url: str) -> str:
+    """Tracking links (news.site/url.php?id=..) become the page they send to.
+    A target in the query string is read directly; otherwise one short GET follows HTTP, meta and
+    location.href redirects. Anything that fails or looks odd keeps the original link."""
+    parts = urllib.parse.urlsplit(url)
+    if not _REDIRECT_PATH.search(parts.path):
+        return url
+    for values in urllib.parse.parse_qs(parts.query).values():
+        for value in values:
+            if value.startswith(("https://", "http://")):
+                return value
+    host = (parts.hostname or "").lower()
+    # Never fetch inside the server's own network from a search result.
+    # ponytail: name check only; a public name resolving to a private IP still passes. Pin DNS if that matters.
+    if parts.scheme != "https" or not host or host == "localhost" or host.endswith((".local", ".internal")) \
+            or re.fullmatch(r"[\d.]+|\[?[0-9a-f:]+\]?", host):
+        return url
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            final, body = resp.geturl(), resp.read(20000).decode("utf-8", "replace")
+    except Exception:
+        return url
+    found = re.search(r"""(?:location(?:\.href)?\s*=|location\.replace\(|http-equiv=["']?refresh["']?[^>]*url=)\s*["']?(https?://[^"'\s;)>]+)""", body, re.I)
+    target = found.group(1) if found else final
+    return target if target.startswith(("https://", "http://")) else url
+
+
 def _tidy_related(query: str) -> str:
     """Google's related searches split Korean words into syllables ('컨 시언 스 파트너스'). Glue lone syllables back."""
     words = query.split()
@@ -4909,7 +4940,7 @@ def web_search(query: str, page: int = 0, limit: int = 10, _on_preview=None) -> 
     def add(rows: list[dict]) -> None:
         seen = {r["url"] for r in results}
         for r in rows:
-            url = str(r.get("url") or "")
+            url = _unwrap_redirect(str(r.get("url") or ""))
             site = urllib.parse.urlsplit(url).netloc.removeprefix("www.")
             # Two per site, so one directory site cannot fill the page with the same facts.
             if not url.startswith(("https://", "http://")) or url in seen or per_site.get(site, 0) >= 2:
