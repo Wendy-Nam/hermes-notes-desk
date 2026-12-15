@@ -1224,7 +1224,9 @@
   .template-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .template-availability { display: block; margin-top: 2px; font-weight: 650; }
   .template-recommended { color: #a23b20; }
-  .template-settings { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: var(--text-sm); }
+  .template-settings { display: grid; grid-template-columns: 96px auto; justify-content: start; align-items: center; gap: 12px; margin: 12px 0 0; font-size: var(--text-sm); }
+  .template-dialog .field { margin-top: 20px; }
+  .template-dialog .field input { margin-top: 6px; }
   .template-settings[hidden] { display: none; }
   .poster-format-note { margin: 0; color: var(--muted); font-size: var(--text-sm); }
   .poster-format-note[role="status"]:empty { display: none; }
@@ -4547,7 +4549,8 @@ function updateChatScope(remember = false) {
   const mode = document.getElementById("chatMode");
   mode.hidden = !isNote;
   mode.querySelector('[value="note-edit"]').disabled = !canTutorEditCurrentView() || target?.item_id !== state.currentId;
-  mode.value = thread.mode;
+  if (pendingWholeEdit && mode.querySelector('[value="note-edit"]').disabled) discardTutorNoteEdit();
+  mode.value = pendingWholeEdit ? "note-edit" : thread.mode;
   const searchCategory = document.getElementById("chatSearchCategory");
   // Workspace questions can be narrowed to one category, like note search.
   searchCategory.hidden = isNote;
@@ -6611,17 +6614,20 @@ document.getElementById("chatInput").addEventListener("keydown", event => {
   }
 });
 document.getElementById("chatMode").addEventListener("change", event => {
+  const input = document.getElementById("chatInput");
   if (event.target.value === "note-edit") {
-    event.target.value = activeChatThread().mode;
+    // The select keeps showing "노트 편집" while armed, so the next message's destination is visible.
     if (canTutorEditCurrentView()) {
       pendingWholeEdit = true;
       toggleChat(true);
-      const input = document.getElementById("chatInput");
-      input.placeholder = "전체 노트 수정 요청을 입력하세요…";
+      input.placeholder = "노트를 어떻게 고칠지 입력하세요 (수정안을 먼저 보여 드립니다)";
       input.focus();
-      toast("다음 메시지를 전체 노트 수정 요청으로 보냅니다.");
+    } else {
+      event.target.value = activeChatThread().mode;
     }
   } else {
+    pendingWholeEdit = false;
+    input.placeholder = "궁금한 내용을 입력하세요";
     tutorModeUserOverrode = true;
     activeChatThread().mode = event.target.value;
   }
