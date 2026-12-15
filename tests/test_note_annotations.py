@@ -69,10 +69,10 @@ class SelectionMenuAnnotationSplitTests(unittest.TestCase):
         question = index.index('data-selection-action="question"')
         highlight = index.index('data-selection-action="highlight"')
         comment = index.index('data-selection-action="comment"')
-        edit = index.index('data-selection-action="edit"')
+        # Edits go through 질문하기 now; the selection menu has no separate edit item.
+        self.assertNotIn('data-selection-action="edit"', index)
         self.assertLess(question, highlight)
         self.assertLess(highlight, comment)
-        self.assertLess(comment, edit)
 
         self.assertIn('(action === "highlight" || action === "comment") ? !range || !window.NoteAnnotations', index)
         self.assertIn('action === "highlight") window.NoteAnnotations.createHighlight(target)', index)

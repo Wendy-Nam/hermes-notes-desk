@@ -6112,7 +6112,7 @@ def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selectio
             guide += (
                 'Return {"summary":"short Korean description","edits":[{"first_line":1,"last_line":1,"after":"new Markdown"}]}. '
                 "Use the supplied 1-based inclusive line numbers. Replace only the lines that need editing, "
-                "including their unchanged words in after. Omit the final line break of each replacement. "
+                "including their unchanged words in after. Never copy the \"N: \" line numbers into after. Omit the final line break of each replacement. "
                 "Use an empty edits array when no change is needed."
             )
             line_texts = (line.rstrip("\r\n") for line in lines)
@@ -6152,6 +6152,10 @@ def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selectio
                         raise NoteEditError(502, "수정할 줄 범위를 읽지 못했습니다. 다시 시도해 주세요.")
                     start, end = line_offsets[first - 1], line_offsets[last]
                     before = target[start:end]
+                    # Models sometimes echo the "N: " numbering they were given; it is not note text.
+                    after_lines = after.split("\n")
+                    if all(re.match(r"\d+: ", line) for line in after_lines):
+                        after = "\n".join(re.sub(r"^\d+: ", "", line, count=1) for line in after_lines)
                     ending = lines[last - 1][len(lines[last - 1].rstrip("\r\n")):]
                     if after:
                         after = after.rstrip("\r\n") + ending

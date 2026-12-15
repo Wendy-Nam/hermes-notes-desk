@@ -276,6 +276,15 @@ class TutorApiTest(unittest.TestCase):
         self.assertEqual(status, 409, body)
         self.assertIn("직접 쓴 문장", path.read_text())
 
+    def test_line_edit_drops_echoed_line_numbers(self):
+        path = self.note / "views" / "custom_handout.md"
+        path.write_text("## 보기\n\n첫 문장.\n둘째 문장.\n", encoding="utf-8")
+        draft = json.dumps({"edits": [{"first_line": 3, "last_line": 4, "after": "3: 고친 첫 문장.\n4: 고친 둘째 문장."}]})
+        with patch.object(engine, "llm_chat", return_value=(draft, "fixture")):
+            _, result = self.request("POST", endpoint=f"/api/items/{self.note_id}/edit-proposals",
+                                     payload={"view_key": "custom_handout", "instruction": "고쳐"})
+        self.assertEqual(result["edits"][0]["after"], "고친 첫 문장.\n고친 둘째 문장.\n")
+
     def test_selected_heading_receives_replacement_without_echoing_original(self):
         path = self.note / "views/custom_handout.md"
         heading = "### 전체 구조도"
@@ -408,7 +417,8 @@ class TutorApiTest(unittest.TestCase):
         self.assertIn("실제로 녹음된", refined.read_text())
         engine.save_meta(self.note_id, {"title": "Meet", "kind": "transcript", "source_type": "google_meet"})
         engine.index_item(self.note_id)
-        self.assertEqual(self.request("POST", endpoint=start, payload={"view_key": "refined", "instruction": "원문 변경"})[0], 403)
+        # Meet transcripts and highlights are editable; only the Google-managed raw script stays locked.
+        self.assertEqual(self.request("POST", endpoint=start, payload={"view_key": "raw", "instruction": "원문 변경"})[0], 403)
 
     def test_note_edit_does_not_allow_generated_visuals_to_disappear(self):
         path = self.note / "views" / "custom_handout.md"
