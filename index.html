@@ -1228,7 +1228,8 @@
   .template-recommended { color: #a23b20; }
   .template-settings { display: grid; grid-template-columns: 96px auto; justify-content: start; align-items: center; gap: 12px; margin: 12px 0 0; font-size: var(--text-sm); }
   .template-dialog .field { margin-top: 20px; }
-  .template-dialog .field input { margin-top: 6px; }
+  .template-dialog .field input { margin-top: 8px; }
+  .template-extra summary { cursor: pointer; font-size: var(--text-sm); font-weight: 650; }
   .template-settings[hidden] { display: none; }
   .poster-format-note { margin: 0; color: var(--muted); font-size: var(--text-sm); }
   .poster-format-note[role="status"]:empty { display: none; }
@@ -1872,10 +1873,10 @@
         <option value="image">이미지</option>
       </select>
     </div>
-    <div class="field">
-      <label for="templateCustomInstruction">추가 강조 요청 <small>선택</small></label>
-      <input id="templateCustomInstruction" name="custom_instruction" maxlength="400" placeholder="예: 실습 명령어 위주로, 영업 관점 시사점 강조" />
-    </div>
+    <details class="field template-extra">
+      <summary>추가 강조 요청 <small>선택</small></summary>
+      <input id="templateCustomInstruction" name="custom_instruction" maxlength="400" aria-label="추가 강조 요청" placeholder="예: 실습 명령어 위주로, 영업 관점 시사점 강조" />
+    </details>
     <div class="generation-footer">
       <div class="generation-status" role="status"></div>
       <button type="submit" class="btn btn-primary">생성</button>
@@ -4984,7 +4985,7 @@ async function openTemplatePicker() {
   document.getElementById("templateLevel").value = templateForView(state.activeView)?.difficulty || "standard";
   document.getElementById("templateVisual").value = "none";
   const customInput = document.getElementById("templateCustomInstruction");
-  if (customInput) customInput.value = "";
+  if (customInput) { customInput.value = ""; customInput.closest("details").open = false; }
   updateTemplatePickerButton(form);
   status.textContent = "템플릿 불러오는 중…";
   dialog.showModal();
