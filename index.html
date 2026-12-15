@@ -1800,7 +1800,7 @@
         <option value="work">실무 적용</option>
         <option value="evidence">원문 근거</option>
         <option value="quiz">복습 퀴즈</option>
-        <option value="note-edit">노트 편집 (전체)</option>
+        <option value="note-edit">지금 보는 탭 고치기</option>
       </select>
       <select id="chatSearchCategory" class="btn btn-sm" aria-label="검색할 노트 분류" hidden>
         <option value="">전체</option>
@@ -6616,11 +6616,11 @@ document.getElementById("chatInput").addEventListener("keydown", event => {
 document.getElementById("chatMode").addEventListener("change", event => {
   const input = document.getElementById("chatInput");
   if (event.target.value === "note-edit") {
-    // The select keeps showing "노트 편집" while armed, so the next message's destination is visible.
+    // The select keeps showing the edit option while armed, so the next message's destination is visible.
     if (canTutorEditCurrentView()) {
       pendingWholeEdit = true;
       toggleChat(true);
-      input.placeholder = "노트를 어떻게 고칠지 입력하세요 (수정안을 먼저 보여 드립니다)";
+      input.placeholder = "지금 보는 탭을 어떻게 고칠지 입력하세요 (수정안을 먼저 보여 드립니다)";
       input.focus();
     } else {
       event.target.value = activeChatThread().mode;
