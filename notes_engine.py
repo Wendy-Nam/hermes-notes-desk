@@ -6085,7 +6085,60 @@ def _referenced_lines(instruction: str, lines: list[str]) -> list[int]:
             while stop + 1 < len(lines) and lines[stop + 1].strip() and stop - n < 15:
                 stop += 1
             found.update(range(n + 1, stop + 2))
+    if not found:
+        found.update(_described_paragraph(instruction, lines))
     return sorted(found)[:40]
+
+
+_ORDINALS = {"두": 2, "세": 3, "네": 4, "다섯": 5}
+_EDIT_WORDS = frozenset({"고쳐", "고쳐줘", "고치기", "수정", "수정해", "수정해줘", "다듬어", "다듬어줘",
+                         "바꿔", "바꿔줘", "문단", "단락", "발화", "답변", "말", "줄", "번째", "마지막",
+                         "맞춤법", "띄어쓰기", "자연스럽게", "깔끔하게", "부분을", "님", "팀장님"})
+
+
+def _paragraphs(lines: list[str]) -> list[tuple[int, int]]:
+    """(start, end) 0-based inclusive line ranges split on blank lines."""
+    spans, start = [], None
+    for n, line in enumerate(lines):
+        if line.strip() and start is None:
+            start = n
+        elif not line.strip() and start is not None:
+            spans.append((start, n - 1))
+            start = None
+    if start is not None:
+        spans.append((start, len(lines) - 1))
+    return spans
+
+
+def _described_paragraph(instruction: str, lines: list[str]) -> range:
+    """1-based lines of the paragraph an instruction describes without a timestamp or quote:
+    a speaker plus an ordinal ("윤서호 팀장님 첫 발화", "지원자 마지막 답변"), or else the one
+    paragraph sharing clearly more of the instruction's words than any other."""
+    paras = _paragraphs(lines)
+    speakers = {m.group(1).strip() for line in lines if (m := re.match(r"\*\*([^*]{1,30})\*\*", line))}
+    speaker = max((s for s in speakers if s in instruction), key=len, default="")
+    if speaker:
+        own = [(a, b) for a, b in paras if lines[a].startswith(f"**{speaker}**")]
+        pick = None
+        if re.search(r"마지막|끝", instruction):
+            pick = -1
+        elif m := re.search(r"(\d+|두|세|네|다섯)\s*번\s*째", instruction):
+            pick = (int(m.group(1)) if m.group(1).isdigit() else _ORDINALS[m.group(1)]) - 1
+        elif re.search(r"첫|처음", instruction):
+            pick = 0
+        if pick is not None and own and -len(own) <= pick < len(own):
+            a, b = own[pick]
+            return range(a + 1, b + 2)
+    # ponytail: plain word overlap; embedding similarity if this keeps missing paraphrased requests
+    _, stems = _rag_query_terms(instruction)
+    stems = [s for s in stems if s not in _EDIT_WORDS and s != speaker and len(s) >= 2]
+    if not stems:
+        return range(0)
+    scored = sorted(((sum(s in " ".join(lines[a:b + 1]) for s in stems), a, b) for a, b in paras), reverse=True)
+    if not scored or scored[0][0] < 2 or (len(scored) > 1 and scored[0][0] <= scored[1][0]):
+        return range(0)
+    _, a, b = scored[0]
+    return range(a + 1, b + 2)
 
 
 def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selection: str = "",
@@ -6142,7 +6195,7 @@ def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selectio
             referenced = _referenced_lines(instruction, [line.rstrip("\r\n") for line in lines])
             if referenced:
                 payload["referenced_lines"] = referenced
-                guide += ("referenced_lines lists the lines the user's timestamp or quote points at. "
+                guide += ("referenced_lines lists the lines the user's request points at (timestamp, quote, speaker or topic). "
                           "Edit inside those lines unless the instruction clearly asks for another place. ")
         data = json.dumps(payload, ensure_ascii=False)
         message = "AI 수정안의 구절이 이 보기와 일치하지 않거나 여러 곳에 있습니다. 수정할 구절을 선택해 다시 시도해 주세요."

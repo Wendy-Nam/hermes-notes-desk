@@ -891,3 +891,20 @@ class TutorSearchHistoryTest(TutorApiTest):
         self.assertEqual([(s["id"], s["kind"]) for s in all_sessions], [(session_id, "search"), (legacy_id, "tutor")])
         loaded = self.request("GET", f"/{session_id}")[1]
         self.assertEqual([m["content"] for m in loaded["messages"][::2]], ["회의 구간", "없는 키워드"])
+
+
+class DescribedParagraphTest(unittest.TestCase):
+    LINES = ["## 스크립트", "", "**윤서호** [05:30] 제 소개랑 알투스 소개.", "", "**지원자** 저는 소프트웨어 전공입니다.",
+             "", "**윤서호** [06:30] 밸리데이터 사업은 블록 검증입니다.", "", "**지원자** AX는 조직 변화 관리입니다.",
+             "", "**윤서호** 추가 궁금하신 점 없으면 이메일 드리겠습니다."]
+
+    def test_speaker_and_ordinal(self):
+        pick = lambda text: list(engine._described_paragraph(text, self.LINES))
+        self.assertEqual(pick("윤서호 팀장님 첫 발화 고쳐줘"), [3])
+        self.assertEqual(pick("윤서호 두 번째 발화 다듬어줘"), [7])
+        self.assertEqual(pick("윤서호 마지막 말 고쳐"), [11])
+        self.assertEqual(pick("지원자 2번째 답변 수정"), [9])
+
+    def test_topic_words_without_speaker(self):
+        self.assertEqual(list(engine._described_paragraph("밸리데이터 사업 블록 설명 부분 다듬어줘", self.LINES)), [7])
+        self.assertEqual(list(engine._described_paragraph("전체 맞춤법 고쳐줘", self.LINES)), [])
