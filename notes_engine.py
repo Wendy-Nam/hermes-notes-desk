@@ -6067,6 +6067,27 @@ def _note_visuals(content: str) -> Counter:
                    for entry in diagram_references(content))
 
 
+_QUOTE_CHARS = "'\"‘’“”「」『』"
+
+
+def _referenced_lines(instruction: str, lines: list[str]) -> list[int]:
+    """1-based line numbers the instruction points at by timestamp ([05:30]) or quoted phrase.
+    Each hit covers its paragraph (to the next blank line), so the model edits the right spot."""
+    needles = re.findall(r"(?<!\d)\d{1,2}:\d{2}(?::\d{2})?(?!\d)", instruction)
+    needles += [q.strip() for q in re.findall(f"[{_QUOTE_CHARS}]([^{_QUOTE_CHARS}]{{4,80}})[{_QUOTE_CHARS}]", instruction)]
+    found: set[int] = set()
+    for needle in needles:
+        hits = [n for n, line in enumerate(lines) if needle in line]
+        if len(hits) > 3:  # too common to point at one place
+            continue
+        for n in hits:
+            stop = n
+            while stop + 1 < len(lines) and lines[stop + 1].strip() and stop - n < 15:
+                stop += 1
+            found.update(range(n + 1, stop + 2))
+    return sorted(found)[:40]
+
+
 def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selection: str = "",
                       selection_occurrence: int | None = None, expected_text: str | None = None,
                       hermes: dict[str, str] | None = None) -> dict:
@@ -6118,8 +6139,15 @@ def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selectio
             line_texts = (line.rstrip("\r\n") for line in lines)
             payload = {"instruction": instruction.strip(),
                        "numbered_lines": [f"{n}: {line}" for n, line in enumerate(line_texts, 1)]}
+            referenced = _referenced_lines(instruction, [line.rstrip("\r\n") for line in lines])
+            if referenced:
+                payload["referenced_lines"] = referenced
+                guide += ("referenced_lines lists the lines the user's timestamp or quote points at. "
+                          "Edit inside those lines unless the instruction clearly asks for another place. ")
         data = json.dumps(payload, ensure_ascii=False)
         message = "AI 수정안의 구절이 이 보기와 일치하지 않거나 여러 곳에 있습니다. 수정할 구절을 선택해 다시 시도해 주세요."
+        if selection:
+            referenced = []
         for attempt in range(2):
             try:
                 if hermes is not None:
@@ -6181,6 +6209,12 @@ def propose_note_edit(item_id: str, view_key: str, instruction: str, *, selectio
                 if actual != after:
                     edits.append({"before": actual, "after": after, "start": offset + start, "end": offset + end})
             else:
+                spans = [(line_offsets[n - 1], line_offsets[n]) for n in referenced]
+                missed = edits and not any(e["start"] < b and e["end"] > a for e in edits for a, b in spans)
+                if missed and not attempt:
+                    guide += (" The previous draft edited the wrong place. Change only the lines in "
+                              "referenced_lines, as the user asked. ")
+                    continue
                 break
         edits.sort(key=lambda edit: edit["start"])
         if edits and _note_visuals(content) - _note_visuals(_apply_note_edits(content, edits)):

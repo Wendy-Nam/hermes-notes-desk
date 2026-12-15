@@ -285,6 +285,18 @@ class TutorApiTest(unittest.TestCase):
                                      payload={"view_key": "custom_handout", "instruction": "고쳐"})
         self.assertEqual(result["edits"][0]["after"], "고친 첫 문장.\n고친 둘째 문장.\n")
 
+    def test_line_edit_retries_when_it_misses_the_named_timestamp(self):
+        path = self.note / "views" / "custom_handout.md"
+        path.write_text("## 보기\n\n[05:30] 첫 문단.\n\n[06:30] 둘째 문단.\n", encoding="utf-8")
+        wrong = json.dumps({"edits": [{"first_line": 5, "last_line": 5, "after": "[06:30] 고친 둘째."}]})
+        right = json.dumps({"edits": [{"first_line": 3, "last_line": 3, "after": "[05:30] 고친 첫 문단."}]})
+        with patch.object(engine, "llm_chat", side_effect=[(wrong, "f"), (right, "f")]) as model:
+            _, result = self.request("POST", endpoint=f"/api/items/{self.note_id}/edit-proposals",
+                                     payload={"view_key": "custom_handout", "instruction": "[05:30] 문단 다듬어"})
+        self.assertEqual(model.call_count, 2)
+        self.assertIn('"referenced_lines": [3]', model.call_args_list[0].args[0][1]["content"])
+        self.assertEqual(result["edits"][0]["after"], "[05:30] 고친 첫 문단.\n")
+
     def test_selected_heading_receives_replacement_without_echoing_original(self):
         path = self.note / "views/custom_handout.md"
         heading = "### 전체 구조도"
