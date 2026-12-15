@@ -19,6 +19,8 @@ class RollupSourcesTests(unittest.TestCase):
                 "헤르메스 업데이트로 강의 영상과 화면이 달라진 곳과 임시 해결법을 정리했어요.")
         self.assertEqual(ne._snippet(page, "헤르메스 업데이트"),
                          "헤르메스 업데이트로 강의 영상과 화면이 달라진 곳과 임시 해결법을 정리했어요.")
+        self.assertEqual(ne._snippet("<sup>1</sup><sup>21</sup> 현재 릴리스는 v0.23.6이며, 12월 2일에 공개된 헤르메스 업데이트입니다.", "헤르메스 업데이트"),
+                         "현재 릴리스는 v0.23.6이며, 12월 2일에 공개된 헤르메스 업데이트입니다.")
 
     def test_web_search_parses_organic_results(self):
         pages = [{"organicResults": [

@@ -4856,7 +4856,9 @@ def _snippet(text: str, query: str = "", title: str = "") -> str:
     """One readable line from a result description: markdown links and images become their words.
     Some sources hand back the page's opening text (menus, tables of contents, ads), so the line
     chosen is the prose line sharing most words with the query, not the first one."""
-    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text or "")
+    # Footnote markers like <sup>1</sup> arrive as raw HTML; drop the tag and its number.
+    text = re.sub(r"<sup>[^<]*</sup>|<[^>]+>", " ", text or "")
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     words = {w.lower() for w in re.findall(r"[가-힣A-Za-z0-9]{2,}", query)}
     best, best_score = "", -1.0
