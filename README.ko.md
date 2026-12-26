@@ -175,7 +175,7 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 1. `whisper-large-v3` 기본 탑재 (`whisper-large-v3-turbo` 자동 폴백)
 2. `ffmpeg` 음성 명료화 전처리 (`16kHz mono`, `highpass 80Hz` · `lowpass 7600Hz`, `loudnorm`)
 3. 무음 구간 기반 청크 분할 (`silencedetect` + `ffprobe` 누적 오프셋 정밀 보정)
-4. `verbose_json` 타임스탬프 + **누적 노트 자동 학습 메모리**(인물·역할·상호·진행 컨텍스트·어휘) 기반 컨텍스트 매칭 프롬프트 & 직전 청크 끝문장 주입
+4. `verbose_json` 구간 타임스탬프. Whisper가 힌트를 발화처럼 받아쓰는 문제가 있어 프롬프트 없이 전사하고, 누적 용어집(수동 + 자동 학습 인물·직함·상호·용어)은 정제 단계에서 적용
 5. 텔레메트리 환각 필터링 (`no_speech_prob`, `avg_logprob`, `compression_ratio` 기반)
 6. 발음 오인식 치환표(`glossary.local.yaml` + `glossary.learned.yaml`) 선행 교정 + 누적 인물·상호 컨텍스트 시트 기반 LLM 원문 보정(요약·누락 방지 60% 길이 가드 포함)
 

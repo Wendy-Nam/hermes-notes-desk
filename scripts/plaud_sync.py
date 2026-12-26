@@ -6,7 +6,7 @@ Features:
   1) whisper-large-v3 default with automatic fallback to whisper-large-v3-turbo
   2) ffmpeg speech-clarity preprocessing (16kHz mono + highpass/lowpass + loudnorm)
   3) Silence-aware chunking (~10-12m target, ffmpeg silencedetect + ffprobe cumulative offsets)
-  4) Groq verbose_json timestamps + dynamic glossary & prev-chunk tail prompt conditioning
+  4) Groq verbose_json timestamps, no prompt (it leaked into transcripts); glossary is applied in refinement
   5) Telemetry hallucination filtering (no_speech_prob, avg_logprob, compression_ratio)
   6) KST timestamp fix + notes_engine v2 Map-Reduce classification & structured notes + FTS5 index
 
@@ -422,14 +422,14 @@ def transcribe_preprocessed_audio(
     chunks = split_audio_silence_aware(clean_mp3, chunk_dir)
     all_segs: list[dict] = []
     texts: list[str] = []
-    prev_tail = ""
     for idx, (cpath, offset) in enumerate(chunks, 1):
         if _is_digitally_silent(cpath):
             log(f"chunk {idx}/{len(chunks)} offset={offset:.1f}s silent")
             continue
-        prompt = ne.load_glossary_prompt(800, prev_tail, context_hint=context_hint) if ne else prev_tail[-140:]
+        # No glossary or previous-tail prompt: on noisy audio Whisper reads it back as speech
+        # and drops the real speech. Refinement applies the glossary afterwards.
         with open(cpath, "rb") as f:
-            ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, prompt=prompt, settings=settings)
+            ctext, csegs = transcribe_verbose(f.read(), os.path.basename(cpath), key, settings=settings)
         if not csegs and ctext.strip():
             csegs = [{"start": 0.0, "end": _probe_duration(cpath), "text": ctext.strip()}]
         for s in csegs:
@@ -439,7 +439,6 @@ def transcribe_preprocessed_audio(
             all_segs.append(s_shifted)
         if ctext.strip():
             texts.append(ctext.strip())
-            prev_tail = ctext.strip()[-160:]
         log(f"chunk {idx}/{len(chunks)} offset={offset:.1f}s segs={len(csegs)}")
     transcript = "\n\n".join(texts)
     return (ne.format_segments_transcript(all_segs, transcript) if ne and all_segs else transcript), all_segs

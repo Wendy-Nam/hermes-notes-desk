@@ -168,7 +168,7 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
   1. `whisper-large-v3` default with automatic `whisper-large-v3-turbo` fallback
   2. `ffmpeg` speech-clarity preprocessing (`16kHz mono`, `highpass=80Hz`, `lowpass=7600Hz`, EBU R128 `loudnorm`)
   3. Silence-aware chunking (`silencedetect` + `ffprobe` cumulative offset tracking)
-  4. `verbose_json` segment timestamps + **cumulative context-matched glossary** (manual + auto-learned people/roles/orgs/terms) & previous-chunk tail conditioning
+  4. `verbose_json` segment timestamps, sent without a prompt because Whisper can read it back as speech; the **cumulative context-matched glossary** (manual + auto-learned people/roles/orgs/terms) is applied during refinement
   5. Telemetry hallucination filtering (`no_speech_prob`, `avg_logprob`, `compression_ratio`)
   6. Deterministic phonetic typo correction dictionary + LLM verbatim refinement injected with cumulative people/company/active-context sheets (with length-drop protection)
 - **Semantic search and cross-note questions**

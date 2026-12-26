@@ -92,6 +92,25 @@ class AudioTranscriptionTest(unittest.TestCase):
             self.assertEqual(text, "정상 발화\n\n구간 없는 정상 발화")
             self.assertEqual([(s["start"], s["end"]) for s in segments], [(7.15, 8.5), (12, 15)])
 
+    def test_chunks_are_transcribed_without_a_prompt(self):
+        """Whisper reads a glossary or previous-tail prompt back as speech on noisy audio."""
+        with tempfile.TemporaryDirectory() as tmp:
+            chunk = Path(tmp) / "part.mp3"
+            chunk.write_bytes(b"fixture")
+            speech = {"start": 0.0, "end": 1.0, "text": "정상 발화"}
+            with (
+                patch.object(plaud_sync._DIRECT_OPENER, "open", side_effect=[
+                    groq_response("정상 발화", segments=[speech]) for _ in range(2)]) as groq,
+                patch.object(plaud_sync, "split_audio_silence_aware", return_value=[(str(chunk), 0), (str(chunk), 6)]),
+                patch.object(plaud_sync, "_is_digitally_silent", return_value=False),
+                patch.object(ne, "load_glossary_prompt", return_value="핵심 용어 및 고유명사: 예시."),
+                patch.object(plaud_sync, "log"),
+            ):
+                plaud_sync.transcribe_preprocessed_audio(str(chunk), tmp, "fake-key", context_hint="예시", settings={})
+        self.assertEqual(groq.call_count, 2)
+        for call in groq.call_args_list:
+            self.assertNotIn(b'name="prompt"', call.args[0].data)
+
 
 class AudioIngestTest(unittest.TestCase):
     def setUp(self):
