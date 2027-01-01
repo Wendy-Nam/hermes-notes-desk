@@ -10,6 +10,7 @@ schema — input property names vary per endpoint.
 """
 from __future__ import annotations
 
+import logging
 import json
 import re
 from collections import deque
@@ -509,8 +510,8 @@ def _fetch_via_candidates(kind: str, url: str, key: str, preferred_provider: str
             return result
         if kind == "tiktok":
             raise RuntimeError("Monid returned no TikTok transcript text")
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger(__name__).debug("_fetch_via_candidates fallback (%s)", type(exc).__name__)
     query = "tiktok transcript" if kind == "tiktok" else "reddit post"
     needle = kind
     candidates = _ranked_candidates(discover(query, key), needle, keywords)

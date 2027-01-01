@@ -14,6 +14,7 @@ Supports:
 """
 from __future__ import annotations
 
+import logging
 import argparse
 import base64
 import concurrent.futures
@@ -1822,8 +1823,8 @@ def _finalize_study_item(
     if templates:
         try:
             ne.index_item_embeddings(item_id)
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("study index fallback (%s)", type(exc).__name__)
 
     return {
         "ok": True,

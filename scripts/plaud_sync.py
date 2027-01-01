@@ -512,15 +512,9 @@ def ensure_token(force: bool = False) -> dict:
         try:
             tok = refresh_token(tok)
         except Exception as e:
-            body = ""
-            if isinstance(e, urllib.error.HTTPError):
-                try:
-                    body = e.read().decode()[:200]
-                except Exception:
-                    pass
             code = f" HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else ""
             _store_sync_json(Path(TOKEN_ERROR_PATH), {"at": int(time.time() * 1000), "error": f"{type(e).__name__}{code}"})
-            raise RuntimeError(f"token refresh failed: {e} {body}") from e
+            raise RuntimeError(f"token refresh failed: {type(e).__name__}{code}") from None
     return tok
 
 
