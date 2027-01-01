@@ -28,7 +28,7 @@
   const figures = document.querySelectorAll("figure.mermaid-diagram");
   const sourceImages = Array.from(document.images);
   let diagramFailures = document.querySelectorAll(".diagram-error").length;
-  const typeface = '"Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+  const typeface = 'Arial, "Liberation Sans", "DejaVu Sans", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 
   try {
     if (document.readyState !== "complete") {

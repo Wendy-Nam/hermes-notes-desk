@@ -96,7 +96,8 @@ class GoogleMeetCanonicalEngineTest(unittest.TestCase):
             engine.generate_view(self.item, "brief")
         with self.assertRaises(ValueError):
             engine.export_editorial_pdf(self.item, "refined")
-        for key in ("raw", "refined", "brief"):
+        # Only the Google source is immutable. A missing transcript must not be invented.
+        for key in ("raw", "refined"):
             self.assertFalse(engine.save_view_edit(self.item, key, "rewrite")["ok"])
 
         def fake_pdf(path, **document):
@@ -118,6 +119,18 @@ class GoogleMeetCanonicalEngineTest(unittest.TestCase):
         self.assertEqual(self.archive.read_bytes(), content_before)
         self.assertFalse((self.item_dir / "refined.md").exists())
         self.assertEqual((self.item_dir / "views/brief.md").read_text(encoding="utf-8"), self.brief)
+
+    def test_local_meet_edits_do_not_modify_the_google_archive(self):
+        self.write_archive("transcript")
+        brief = self.item_dir / "views/brief.md"
+        brief.write_text(self.brief, encoding="utf-8")
+        engine.sync_index()
+        archive = self.archive.read_bytes()
+        with patch.object(engine, "index_item_embeddings"):
+            result = engine.save_view_edit(self.item, "brief", "updated summary")
+        self.assertTrue(result["ok"])
+        self.assertEqual(brief.read_text(encoding="utf-8"), "updated summary\n")
+        self.assertEqual(self.archive.read_bytes(), archive)
 
     def test_canonical_archive_restores_only_explicit_google_sections(self):
         self.write_archive("transcript")

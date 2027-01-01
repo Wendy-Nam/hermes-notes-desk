@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 import live_captions as captions
 
 
-def fixture(*, sample=b"\x20\x00", rate=16000):
+def fixture(*, sample=b"\x00\x04", rate=16000):
     sink = io.BytesIO()
     with wave.open(sink, "wb") as audio:
         audio.setparams((1, 2, rate, 0, "NONE", "not compressed"))
@@ -31,12 +31,13 @@ class LiveCaptionTest(TestCase):
         self.assertEqual(opts["settings"]["PLAUD_LANG"], "ko")
         self.assertEqual(opts["settings"]["PLAUD_GROQ_MODEL"], captions.transcription.GROQ_FALLBACK_MODEL)
         self.assertEqual(opts["content_type"], "audio/wav")
-        self.assertEqual(opts["retries"], 2)
-        self.assertLessEqual(opts["timeout"], 30)
+        self.assertEqual(opts["retries"], 0)  # Real-time chunks must not build a retry backlog.
+        self.assertEqual(opts["timeout"], 8)
 
     def test_silence_or_malformed_audio_never_reaches_stt(self):
         with patch.object(captions.transcription, "transcribe_verbose") as transcribe:
             self.assertEqual(captions.caption_chunk(encoded(fixture(sample=b"\x00\x00")), ""), {"text": ""})
+            self.assertEqual(captions.caption_chunk(encoded(fixture(sample=b"\x20\x00")), ""), {"text": ""})
             for bad in (encoded(fixture(rate=8000)), encoded(fixture()[:-1]), "not base64"):
                 with self.subTest(bad=bad[:30]), self.assertRaises(ValueError):
                     captions.caption_chunk(bad, "")

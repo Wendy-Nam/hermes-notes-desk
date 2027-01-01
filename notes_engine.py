@@ -14,6 +14,7 @@ import ipaddress
 import math
 import hashlib
 import json
+import logging
 import os
 import random
 import re
@@ -21,7 +22,6 @@ import shutil
 import socket
 import sqlite3
 import stat
-import struct
 import subprocess
 import sys
 import tempfile
@@ -45,6 +45,44 @@ import yaml
 
 import poster_design
 import vault_routes
+# Keep the original engine API for source adapters and older callers.
+from notes_retrieval import (
+    _pack_vec, _cosine_blob_pre_normed, _top_vector_rows, _split_chunks_with_hints,
+)
+from notes_tasks import (
+    _TASK_LINE,
+    _transform_next_steps_text, _task_lines, _set_task_mark,
+)
+from notes_transcript import (
+    _INLINE_CODE_OR_URL_RE, _META_LINE_RE, _QA_LABEL, _WHISPER_QA_PREFIX,
+    _correction_identity, _correction_term_pattern, _correction_pattern,
+    _apply_deterministic_corrections, _apply_markdown_corrections, _paragraph_fallback,
+    _tidy_timed_reply, _drop_context_echo, _stamps_kept, _clean_speaker_labels,
+    _REFINED_QA_LABEL, _is_unlabeled_whisper_segment, _without_whisper_qa_labels,
+    _normalize_speakers, _SCRIPT_TIME, _SCRIPT_TURN_HEADER,
+)
+from notes_glossary import (
+    _GLOSSARY_ARTIFACT, _LEARNED_CORRECTION_ALTERNATIVES,
+    GLOSSARY_FIELDS, _glossary_key, _glossary_rows, _empty_learned, _merge_glossary_fields,
+    _glossary_mention, _contextual_glossary_rows, _extract_json_block,
+    _GLOSSARY_PLACEHOLDER, _learned_label, _learned_description, _learned_aliases,
+    _learned_correction, _observed_correction, _merge_learned_delta,
+)
+from notes_study import (
+    _DEEP_SCALE_TEMPLATES, _BRIEF_SCALE_TEMPLATES,
+    _duration_minutes, _heuristic_source_scale, _length_guidance, _LECTURE_SECTION_CHARS,
+    _DETAILED_MIN_CHARS, _lecture_glossary_hint, _lecture_source_times,
+    _ground_lecture_times, _split_lecture_source,
+)
+from notes_editing import (
+    _EDIT_FILE_MAX,
+    NoteEditError, _EDIT_CONTEXT_MAX, _EDIT_PASSAGE_MAX, _EDIT_PATCH_LIMIT,
+    _note_edit_text, _note_edit_hash, _locate_edit_text, _apply_note_edits, _note_visuals,
+    _QUOTE_CHARS,
+)
+from notes_tutor import (
+    _tutor_history_messages, _grounded_citations, _rag_passage_citation,
+)
 from notes_jev import choose_category, choose_note_scale, choose_recommended_template
 
 try:
@@ -52,6 +90,7 @@ try:
 except ImportError:  # Standalone Python on Windows
     fcntl = None
 
+_LOG = logging.getLogger(__name__)
 KST = timezone(timedelta(hours=9))
 
 APP_DIR = Path(os.environ.get("NOTES_DESK_APP_DIR") or Path(__file__).resolve().parent)
@@ -283,18 +322,7 @@ def private_config_dir() -> Path:
 LEARNED_GLOSSARY_PATH = private_config_dir() / "glossary.learned.yaml"
 EMBED_DIM = 768
 EMBED_MODEL_NAME = "gemini-embedding-001"
-GLOSSARY_FIELDS = {
-    "terms": ("term", "domain", "context"),
-    "people": ("name", "role", "org", "aliases", "context"),
-    "organizations": ("name", "category", "aliases", "context"),
-    "active_contexts": ("topic", "who", "summary"),
-    "corrections": ("wrong", "right"),
-}
 _GLOSSARY_WRITE_LOCK = threading.Lock()
-
-
-def _glossary_key(section: str, text: str) -> str:
-    return text.strip() if section == "corrections" else re.sub(r"\s+", " ", text).strip().casefold()
 
 
 def _local_glossary() -> dict[str, Any]:
@@ -328,82 +356,6 @@ def _write_local_glossary(data: dict[str, Any]) -> None:
             path.unlink(missing_ok=True)
 
 
-def _glossary_rows(base, local, base_corr, local_corr, learned, edits) -> dict[str, list[dict]]:
-    rows = {section: {} for section in GLOSSARY_FIELDS}
-
-    def record(section, entry, source):
-        field = GLOSSARY_FIELDS[section][0]
-        value = entry.get(field)
-        name = str(value) if value is not None else ""
-        key = _glossary_key(section, name)
-        if key:
-            current = rows[section].get(key, {})
-            rows[section][key] = {**current, **entry, field: name, "key": key, "source": source}
-
-    for term in base:
-        record("terms", {"term": term}, "base")
-    for section in ("terms", "people", "organizations", "active_contexts"):
-        for entry in learned[section]:
-            record(section, entry, "learned")
-    for term in local:
-        record("terms", {"term": term}, "local")
-    for corrections, source in ((base_corr, "base"), (learned["corrections"], "learned"), (local_corr, "local")):
-        for wrong, right in corrections.items():
-            record("corrections", {"wrong": wrong, "right": right}, source)
-
-    for section, entries in rows.items():
-        section_edits = edits.get(section)
-        if not isinstance(section_edits, dict):
-            continue
-        field = GLOSSARY_FIELDS[section][0]
-        for key, edit in section_edits.items():
-            if not isinstance(edit, dict):
-                continue
-            if edit.get("purged") is True:
-                entries.pop(key, None)
-                continue
-            fallback = edit.get("fallback")
-            snapshot = fallback if isinstance(fallback, dict) else {}
-            entry = entries.get(key, {**snapshot, "key": key, "source": "custom"})
-            if edit.get("hidden") is True:
-                entry = {**entry, **snapshot}
-            fields = {name: edit[name] for name in GLOSSARY_FIELDS[section] if name in edit}
-            value = fields.get(field, entry.get(field))
-            name = str(value) if value is not None else ""
-            if _glossary_key(section, name):
-                entries[key] = {**entry, **fields, field: name, "customized": True, "hidden": edit.get("hidden") is True}
-    settings = {}
-    for section, entries in rows.items():
-        field = GLOSSARY_FIELDS[section][0]
-        section_edits = edits.get(section)
-        absorbed = {key for key, edit in section_edits.items() if isinstance(edit, dict) and edit.get("merged_into")} if isinstance(section_edits, dict) else set()
-        # An explicit entry owns its display name. Keep matching learned/base data
-        # underneath the overlay so it cannot displace the entry or a tombstone.
-        def display_key(row):
-            return _correction_identity(row[field]) if section == "corrections" else _glossary_key(section, row[field])
-
-        def owned_entry(row):
-            return row.get("customized") or section == "corrections" and row["source"] == "local"
-
-        owned = {display_key(row) for row in entries.values() if owned_entry(row)}
-        settings[section] = [row for row in entries.values()
-                             if row["key"] not in absorbed and (owned_entry(row) or display_key(row) not in owned)]
-    return settings
-
-
-def _empty_learned() -> dict[str, Any]:
-    return {
-        "updated_at": "",
-        "learned_item_ids": [],
-        "candidate_notes": {},
-        "people": [],
-        "organizations": [],
-        "terms": [],
-        "active_contexts": [],
-        "corrections": {},
-    }
-
-
 def load_learned_glossary() -> dict[str, Any]:
     data = _empty_learned()
     if LEARNED_GLOSSARY_PATH.is_file():
@@ -427,8 +379,8 @@ def load_learned_glossary() -> dict[str, Any]:
                         for k, v in corr.items()
                         if str(k).strip() and str(v).strip() and str(k).strip() != str(v).strip()
                     }
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOG.warning("load_learned_glossary fallback (%s)", type(exc).__name__)
     return data
 
 
@@ -483,8 +435,8 @@ def load_glossary() -> dict[str, Any]:
                         ks, vs = str(k).strip(), str(v).strip()
                         if ks and vs:
                             cbucket[ks] = vs
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOG.warning("load_glossary fallback (%s)", type(exc).__name__)
 
     edits = local_glossary.get("settings_entries") or {}
     learned = load_learned_glossary()
@@ -538,33 +490,6 @@ def set_glossary_options(*, include_example_glossary: bool) -> dict[str, Any]:
         data["include_example_glossary"] = bool(include_example_glossary)
         _write_local_glossary(data)
         return {"include_example_glossary": bool(include_example_glossary), "glossary": load_glossary()}
-
-
-def _merge_glossary_fields(section: str, target: dict, source: dict, names: list[str], cleaned: dict) -> dict:
-    name_field, *other_fields = GLOSSARY_FIELDS[section]
-    name = target[name_field]
-    fields = {name_field: name}
-    for field in other_fields:
-        if field == "aliases":
-            aliases = (target.get(field) or []) + (source.get(field) or []) + names
-            distinct = {_glossary_key(section, name)}
-            fields[field] = []
-            for alias in aliases:
-                if not isinstance(alias, str):
-                    continue
-                normalized = _glossary_key(section, alias)
-                if normalized and normalized not in distinct:
-                    fields[field].append(alias)
-                    distinct.add(normalized)
-        elif field == "right":
-            # One spoken spelling can only map to one correction.
-            fields[field] = cleaned.get(field) or target.get(field) or source.get(field) or ""
-        else:
-            separator = "\n\n" if field in ("context", "summary") else " · "
-            values = dict.fromkeys(part.strip() for row in (target, source)
-                                   for part in str(row.get(field) or "").split(separator) if part.strip())
-            fields[field] = separator.join(values)
-    return fields
 
 
 def _base_glossary_keys(section: str) -> set[str]:
@@ -797,24 +722,6 @@ def edit_glossary_entry(section: str, key: str, values: dict, action: str) -> di
         return {"key": key, "merged": merged, "glossary": load_glossary()}
 
 
-@lru_cache(maxsize=4096)
-def _glossary_mention(term: str) -> re.Pattern:
-    return re.compile(_correction_term_pattern(term), re.IGNORECASE)
-
-
-def _contextual_glossary_rows(rows: list[dict], hint: str, fields: tuple[str, ...], limit: int) -> list[dict]:
-    """Use mentions in this recording as evidence. Frequency only breaks ties."""
-    ranked = []
-    for row in rows:
-        values = [row.get(field) for field in fields] + list(row.get("aliases") or [])
-        terms = {value.strip().casefold() for value in values if isinstance(value, str) and len(value.strip()) >= 2}
-        matches = sum(bool(_glossary_mention(term).search(hint)) for term in terms)
-        if matches:
-            ranked.append((matches, int(row.get("count") or 1), row))
-    ranked.sort(key=lambda match: match[:2], reverse=True)
-    return [row for _, _, row in ranked[:limit]]
-
-
 def load_glossary_prompt(max_chars: int = 800, prev_tail: str = "", context_hint: str = "") -> str:
     """Build compact Whisper prompt conditioned on manual + context-matched learned people/orgs/terms + prev tail."""
     g = load_glossary()
@@ -890,74 +797,6 @@ def _dynamic_context_sheet(context_hint: str = "", text_sample: str = "", max_ch
             lines.append("- 진행 중 상황: " + " / ".join(c_strs))
 
     return "\n".join(lines)[:max_chars]
-
-
-def _extract_json_block(raw: str) -> dict[str, Any]:
-    s = (raw or "").strip()
-    m = re.search(r"\{[\s\S]*\}", s)
-    if not m:
-        return {}
-    return json.loads(m.group(0))
-
-
-_GLOSSARY_PLACEHOLDER = re.compile(
-    r"(?:speaker|participant|unknown(?: speaker)?|male|female|화자|참석자|발표자|강사(?:님)?|질문자|"
-    r"코치(?:님)?|수강생|학생|담당자|고객|남성|여성|알 수 없음|미상|익명|작성자|사용자|시스템)"
-    r"(?:[\s_#-]*(?:[a-z]|\d{1,3}|미확인|불명|미상))?",
-    re.I,
-)
-_GLOSSARY_ARTIFACT = re.compile(
-    r"한글\s*자막|(?:자막\s*(?:제작|제공|번역|자동 생성)|(?:subtitles?|captions?)\s+by)|"
-    r"(?:시스템|이전|위의)\s*(?:프롬프트|지시)(?:를)?\s*(?:무시|따라)|"
-    r"(?:ignore|disregard)\s+(?:the\s+)?(?:previous|above|system)\s+instructions?|"
-    r"\[(?:음악|박수|웃음|잡음|침묵|무음|music|applause|silence)\]",
-    re.I,
-)
-_LEARNED_CORRECTION_ALTERNATIVES = re.compile(
-    r"[,/|←→;?!()\[\]<>]|(?:^|\s)(?:or|또는|혹은|아니면)(?:\s|$)", re.I,
-)
-
-
-def _learned_label(value: Any, limit: int) -> str:
-    if not isinstance(value, str):
-        return ""
-    label = value.strip()
-    if (not 2 <= len(label) <= limit or not label.isprintable() or not any(ch.isalpha() for ch in label)
-            or _GLOSSARY_PLACEHOLDER.fullmatch(label.strip("[]()#*: "))
-            or _GLOSSARY_ARTIFACT.search(label) or label.startswith(("# ", "> ", "```"))):
-        return ""
-    return label
-
-
-def _learned_description(value: Any, limit: int) -> str:
-    if not isinstance(value, str) or _GLOSSARY_ARTIFACT.search(value):
-        return ""
-    return " ".join(value.split())[:limit]
-
-
-def _learned_aliases(item: dict, name: str) -> list[str]:
-    values = item.get("aliases")
-    if not isinstance(values, list):
-        return []
-    return [alias for value in values if (alias := _learned_label(value, 60)) and alias.casefold() != name.casefold()]
-
-
-def _learned_correction(wrong: Any, right: Any) -> tuple[str, str]:
-    wrong, right = _learned_label(wrong, 48), _learned_label(right, 48)
-    if (not wrong or not right or wrong.casefold() == right.casefold()
-            or _LEARNED_CORRECTION_ALTERNATIVES.search(f"{wrong} {right}")
-            or wrong.endswith((".", "요", "다")) and len(wrong.split()) >= 3
-            or right.endswith((".", "요", "다")) and len(right.split()) >= 3
-            or max(len(wrong.split()), len(right.split())) > 4
-            or max(len(wrong), len(right)) > 4 * min(len(wrong), len(right))):
-        return "", ""
-    return wrong, right
-
-
-def _observed_correction(raw_source: str, wrong: str, right: str) -> bool:
-    before, after = (_correction_term_pattern(term) for term in (wrong, right))
-    relation = r"(?:\s*\(\s*|\s*(?:→|->)\s*|(?:이|가|은|는)?\s*(?:아니라|말고)\s*)"
-    return bool(re.search(before + relation + after, raw_source))
 
 
 def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
@@ -1048,163 +887,6 @@ def _extract_entities_for_item(item_id: str) -> tuple[str, dict[str, Any]]:
         return rec, {}
 
 
-def _merge_learned_delta(learned: dict[str, Any], item_id: str, rec_date: str, delta: dict[str, Any]) -> dict[str, int]:
-    added = {"people": 0, "organizations": 0, "terms": 0, "active_contexts": 0, "corrections": 0}
-    if not delta:
-        return added
-
-    def _norm_key(s: str) -> str:
-        return re.sub(r"\s+", "", str(s or "")).lower()
-
-    # Keep provisional identifiers out of every active glossary and Whisper prompt.
-    pending = learned.setdefault("candidate_notes", {})
-    def recurrent(section, label, identity=None):
-        key = json.dumps([section, _norm_key(label), _norm_key(identity or "")], ensure_ascii=False)
-        notes = pending.setdefault(key, [])
-        if item_id not in notes:
-            notes.append(item_id)
-        if len(notes) < 3:
-            return False
-        del pending[key]
-        return True
-
-    entities = {section: values for section, values in delta.items() if isinstance(values, list)}
-    ppl_map = {_norm_key(x.get("name", "")): x for x in (learned.get("people") or []) if x.get("name")}
-    for item in entities.get("people", []):
-        if not isinstance(item, dict):
-            continue
-        name = _learned_label(item.get("name"), 40)
-        if not name:
-            continue
-        k = _norm_key(name)
-        aliases = _learned_aliases(item, name)
-        if k not in ppl_map and not recurrent("people", name):
-            continue
-        if k in ppl_map:
-            cur = ppl_map[k]
-            cur["count"] = int(cur.get("count") or 1) + 1
-            cur["last_seen"] = max(str(cur.get("last_seen") or ""), rec_date)
-            for field in ("role", "org", "context"):
-                v = _learned_description(item.get(field), 220)
-                if v and (not cur.get(field) or len(v) > len(str(cur.get(field)))):
-                    cur[field] = v
-            cur["aliases"] = list(dict.fromkeys((cur.get("aliases") or []) + aliases))[:8]
-        else:
-            ppl_map[k] = {
-                "name": name,
-                "role": _learned_description(item.get("role"), 80),
-                "org": _learned_description(item.get("org"), 80),
-                "context": _learned_description(item.get("context"), 220),
-                "aliases": aliases[:8],
-                "count": 1,
-                "last_seen": rec_date,
-            }
-            added["people"] += 1
-    learned["people"] = sorted(ppl_map.values(), key=lambda x: (int(x.get("count") or 1), str(x.get("last_seen") or "")), reverse=True)[:120]
-
-    org_map = {_norm_key(x.get("name", "")): x for x in (learned.get("organizations") or []) if x.get("name")}
-    for item in entities.get("organizations", []):
-        if not isinstance(item, dict):
-            continue
-        name = _learned_label(item.get("name"), 60)
-        if not name:
-            continue
-        k = _norm_key(name)
-        aliases = _learned_aliases(item, name)
-        if k not in org_map and not recurrent("organizations", name):
-            continue
-        if k in org_map:
-            cur = org_map[k]
-            cur["count"] = int(cur.get("count") or 1) + 1
-            cur["last_seen"] = max(str(cur.get("last_seen") or ""), rec_date)
-            for field in ("category", "context"):
-                v = _learned_description(item.get(field), 220)
-                if v and (not cur.get(field) or len(v) > len(str(cur.get(field)))):
-                    cur[field] = v
-            cur["aliases"] = list(dict.fromkeys((cur.get("aliases") or []) + aliases))[:8]
-        else:
-            org_map[k] = {
-                "name": name,
-                "category": _learned_description(item.get("category"), 80),
-                "context": _learned_description(item.get("context"), 220),
-                "aliases": aliases[:8],
-                "count": 1,
-                "last_seen": rec_date,
-            }
-            added["organizations"] += 1
-    learned["organizations"] = sorted(org_map.values(), key=lambda x: (int(x.get("count") or 1), str(x.get("last_seen") or "")), reverse=True)[:120]
-
-    term_map = {_norm_key(x.get("term", "")): x for x in (learned.get("terms") or []) if x.get("term")}
-    for item in entities.get("terms", []):
-        if not isinstance(item, dict):
-            continue
-        term = _learned_label(item.get("term"), 60)
-        if not term:
-            continue
-        k = _norm_key(term)
-        if k not in term_map and not recurrent("terms", term):
-            continue
-        if k in term_map:
-            cur = term_map[k]
-            cur["count"] = int(cur.get("count") or 1) + 1
-            cur["last_seen"] = max(str(cur.get("last_seen") or ""), rec_date)
-            for field in ("domain", "context"):
-                v = _learned_description(item.get(field), 220)
-                if v and not cur.get(field):
-                    cur[field] = v
-        else:
-            term_map[k] = {
-                "term": term,
-                "domain": _learned_description(item.get("domain"), 80),
-                "context": _learned_description(item.get("context"), 220),
-                "count": 1,
-                "last_seen": rec_date,
-            }
-            added["terms"] += 1
-    learned["terms"] = sorted(term_map.values(), key=lambda x: (int(x.get("count") or 1), str(x.get("last_seen") or "")), reverse=True)[:250]
-
-    ctx_map = {_norm_key(x.get("topic", "")): x for x in (learned.get("active_contexts") or []) if x.get("topic")}
-    for item in entities.get("active_contexts", []):
-        if not isinstance(item, dict):
-            continue
-        topic = _learned_label(item.get("topic"), 100)
-        summary = _learned_description(item.get("summary"), 220)
-        if not topic or not summary:
-            continue
-        k = _norm_key(topic)
-        if k not in ctx_map and not recurrent("active_contexts", topic):
-            continue
-        prev = ctx_map.get(k)
-        if not prev or rec_date >= str(prev.get("last_seen") or ""):
-            if k not in ctx_map:
-                added["active_contexts"] += 1
-            ctx_map[k] = {
-                "topic": topic,
-                "who": _learned_description(item.get("who"), 120),
-                "summary": summary,
-                "last_seen": rec_date,
-            }
-    learned["active_contexts"] = sorted(ctx_map.values(), key=lambda x: str(x.get("last_seen") or ""), reverse=True)[:40]
-
-    corrs = learned.setdefault("corrections", {})
-    known_corrections = {_correction_identity(wrong) for wrong in corrs}
-    raw_corr = delta.get("corrections") or {}
-    if isinstance(raw_corr, dict):
-        for wrong, right in raw_corr.items():
-            ws, rs = _learned_correction(wrong, right)
-            if ws and _correction_identity(ws) not in known_corrections and recurrent("corrections", ws, rs):
-                corrs[ws] = rs
-                known_corrections.add(_correction_identity(ws))
-                added["corrections"] += 1
-
-    if len(pending) > 2048:
-        learned["candidate_notes"] = dict(sorted(pending.items(), key=lambda pair: len(pair[1]))[-2048:])
-    seen_ids = learned.setdefault("learned_item_ids", [])
-    if item_id not in seen_ids:
-        seen_ids.append(item_id)
-    return added
-
-
 def learn_glossary_from_item(item_id: str, force: bool = False) -> dict[str, Any]:
     learned = load_learned_glossary()
     if not force and item_id in (learned.get("learned_item_ids") or []):
@@ -1290,8 +972,8 @@ def load_persona() -> dict[str, Any]:
                 for k in ("tutor_name", "learner_role", "work_context", "tone_rules"):
                     if d.get(k):
                         out[k] = str(d[k])
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOG.warning("load_persona fallback (%s)", type(exc).__name__)
     return out
 
 
@@ -1395,8 +1077,8 @@ def load_templates() -> dict[str, Any]:
         try:
             cd = yaml.safe_load(custom_p.read_text(encoding="utf-8")) or {}
             c_tpls = dict(cd.get("custom_templates") or {})
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOG.warning("load_templates fallback (%s)", type(exc).__name__)
     return {"transcript": t_tpls, "study": s_tpls, "custom": c_tpls}
 
 
@@ -2220,8 +1902,8 @@ def _fix_plaud_kst_stamp(recorded_at: str, orig_title: str) -> str:
                 t2 = datetime.strptime(t2_str, "%Y-%m-%d %H:%M")
                 if abs((t1 - t2).total_seconds() - 9 * 3600) < 300:
                     return title_dt
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOG.warning("_fix_plaud_kst_stamp fallback (%s)", type(exc).__name__)
     return recorded_at
 
 
@@ -3056,8 +2738,8 @@ def classify_and_title(text: str, orig_title: str = "", kind_hint: str = "transc
                 "series": str(d.get("series") or "").strip()[:50],
                 "speakers": spks,
             }
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOG.warning("classify_and_title fallback (%s)", type(exc).__name__)
     guessed = _guess_category_from_text(sample[:1500], orig_title)
     if interview:
         guessed = "interview"
@@ -3105,150 +2787,6 @@ def recommend_study_template(raw_text: str, title: str = "", source_type: str = 
             suggested = "study_guide"
     study_tpls = load_templates().get("study") or {}
     return choose_recommended_template("study", suggested, raw_text, study_tpls)
-
-def _correction_identity(term: str) -> str:
-    return term.lower() if term.isascii() else term
-
-
-def _correction_term_pattern(term: str) -> str:
-    literal = re.escape(term)
-    if term.isascii() and re.search(r"[a-zA-Z]", term):
-        # Korean particles can attach directly to a Latin word.
-        return rf"(?<![a-zA-Z0-9_])(?ai:{literal})(?![a-zA-Z0-9_])"
-    return literal
-
-
-@lru_cache(maxsize=8)
-def _correction_pattern(wrong_terms: tuple[str, ...]) -> re.Pattern:
-    return re.compile("|".join(f"(?P<c{index}>{_correction_term_pattern(term)})"
-                               for index, term in enumerate(wrong_terms)))
-
-
-def _apply_deterministic_corrections(text: str, corrections: dict[str, str]) -> str:
-    if not text or not corrections:
-        return text
-    # Resolve overlapping matches longest-first. Replacement text isn't searched again.
-    wrong_terms = tuple(sorted((wrong for wrong, right in corrections.items()
-                                if wrong and right and wrong != right), key=len, reverse=True))
-    if not wrong_terms:
-        return text
-
-    def replacement(match: re.Match) -> str:
-        original = match[0]
-        exact = corrections.get(original)
-        if exact and exact != original:
-            return exact
-        return corrections[wrong_terms[int(match.lastgroup[1:])]]
-
-    return _correction_pattern(wrong_terms).sub(
-        replacement, text,
-    )
-
-
-_INLINE_CODE_OR_URL_RE = re.compile(r"(`+[^`]*?`+|https?://[^\s)>\]\"']+)")
-
-
-def _apply_markdown_corrections(text: str, corrections: dict[str, str]) -> str:
-    """Apply deterministic STT corrections to Markdown prose without altering code blocks, inline code, or URLs."""
-    if not text or not corrections:
-        return text
-    out_lines: list[str] = []
-    fence = ""
-    for line in text.splitlines(keepends=True):
-        stripped = line.lstrip()
-        fence_match = re.match(r"^(`{3,}|~{3,})(.*)$", stripped.rstrip("\r\n"))
-        if fence_match:
-            delimiter, info = fence_match.groups()
-            if not fence:
-                fence = delimiter
-            elif delimiter[0] == fence[0] and len(delimiter) >= len(fence) and not info.strip():
-                fence = ""
-            out_lines.append(line)
-            continue
-        if fence:
-            out_lines.append(line)
-            continue
-        parts = _INLINE_CODE_OR_URL_RE.split(line)
-        for idx in range(0, len(parts), 2):
-            if parts[idx]:
-                parts[idx] = _apply_deterministic_corrections(parts[idx], corrections)
-        out_lines.append("".join(parts))
-    return "".join(out_lines)
-
-
-def _paragraph_fallback(text: str) -> str:
-    """Break dense ASR blocks into 3-sentence readable paragraphs while keeping timestamps."""
-    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
-    out_blocks: list[str] = []
-    sent_re = re.compile(r"(?<=[.?!다요죠]\s)")
-    for ln in lines:
-        if len(ln) <= 220:
-            out_blocks.append(ln)
-            continue
-        ts_prefix = ""
-        m = re.match(r"^(\[\d{1,2}:\d{2}(?::\d{2})?\])\s*(.+)$", ln)
-        body = ln
-        if m:
-            ts_prefix = m.group(1) + " "
-            body = m.group(2)
-        parts = [p.strip() for p in sent_re.split(body) if p.strip()]
-        if len(parts) <= 3:
-            out_blocks.append(ln)
-            continue
-        for idx in range(0, len(parts), 3):
-            grp = " ".join(parts[idx : idx + 3])
-            out_blocks.append((ts_prefix + grp) if idx == 0 and ts_prefix else grp)
-    return "\n\n".join(out_blocks)
-
-
-def _tidy_timed_reply(text: str, clock: str, source: list[str] | None = None) -> str:
-    """Undo the model's usual slips on timed scripts: a preamble before the first line, a time anchor
-    written twice ("[00:51] **질문자** [00:51]"), and times it made up when splitting a segment by speaker.
-    Only times from the source survive, each at most as often as it appears there."""
-    first = re.search(rf"(?m)^(?:\*\*[^*\n]+\*\*[ \t]*)?\[{clock}\]", text)
-    if first:
-        text = text[first.start():]
-    text = re.sub(rf"\[({clock})\][ \t]*(\*\*[^*\n]+\*\*)[ \t]*\[\1\]", r"\2 [\1]", text)
-    if source is None:
-        return re.sub(rf"\[({clock})\]([ \t]*\[\1\])+", r"[\1]", text)
-    left = {stamp: source.count(stamp) for stamp in source}
-    # A source time the model wrote bare mid-line ("… 블록체인을 15:46 금융업 …") goes back on its own line.
-    for stamp in left:
-        if f"[{stamp}]" not in text:
-            text = re.sub(rf"(?<![\[\d:])[ \t]*{re.escape(stamp)}(?![\]\d:])[ \t]*", f"\n[{stamp}] ", text, count=1)
-
-    def keep(match: re.Match) -> str:
-        if left.get(match[1], 0) > 0:
-            left[match[1]] -= 1
-            return match[0]
-        return ""
-    text = re.sub(rf"[ \t]*\[({clock})\]", keep, text)
-    return re.sub(r"(?m)^[ \t]+", "", text)
-
-
-def _drop_context_echo(text: str, before: str, chunk: str) -> str:
-    """The model sometimes writes out the previous chunk's tail it was only given for context.
-    Drop paragraphs whose words come from that tail and not from this chunk."""
-    flat = lambda t: re.sub(r"\*\*[^*\n]+\*\*|\[\d{1,2}:\d{2}(?::\d{2})?\]|[\s\W]", "", t)
-    prev, own = flat(before), flat(chunk)
-    kept = []
-    for para in re.split(r"\n{2,}", text):
-        body = flat(para)
-        probe = body[:24]
-        if len(probe) >= 16 and probe in prev and probe not in own:
-            continue
-        kept.append(para)
-    return "\n\n".join(kept)
-
-
-def _stamps_kept(source: list[str], output: list[str], *, strict: bool) -> bool:
-    """Time anchors in a refined chunk: never invented or reordered. Timed scripts may merge a few (80% kept)."""
-    if strict or not source:
-        return output == source
-    it = iter(source)
-    in_order = all(stamp in it for stamp in output)
-    return in_order and len(output) >= 0.8 * len(source)
-
 
 def _drop_hallucinated_segments(segments: list) -> list:
     """Whisper invents text over silence or noise. Drop segments it was both unsure of and unsure were speech.
@@ -3326,19 +2864,6 @@ def _prompt_terms() -> set[str]:
     return {str(word).strip().lower()[:3] for word in words if word and len(str(word).strip()) >= 2}
 
 
-def _clean_speaker_labels(hints: list[str] | None) -> list[str]:
-    """'화자1(면접관)' → '면접관', '지원자(GTM 엔지니어)' → '지원자'. One plain name per speaker."""
-    out: list[str] = []
-    for hint in hints or []:
-        text = str(hint).replace("*", "").replace("`", "").strip()
-        inner = re.match(r"^(?:화자|speaker)\s*\d*\s*[\(（](.+?)[\)）]\s*$", text, re.I)
-        name = inner[1] if inner else re.sub(r"\s*[\(（].*$", "", text)
-        name = re.split(r"[/,]", name)[0].strip()[:20]
-        if name and name not in out:
-            out.append(name)
-    return out
-
-
 def _speaker_profiles(text: str, labels: list[str], category_hint: str) -> str:
     """One pass over the whole recording: who each speaker is and how to tell them apart.
     Every chunk gets the same sheet, so roles stop flipping between chunks refined in parallel."""
@@ -3362,61 +2887,6 @@ def _speaker_profiles(text: str, labels: list[str], category_hint: str) -> str:
 
 
 # Lines the model adds that are not speech: status reports, agent notes, separators.
-_META_LINE_RE = re.compile(
-    r"(?m)^[ \t]*(?:-{3,}|\*{3,}|\*\*Next Action:?\*\*.*|Next Action:.*|`?git [a-z]+`?.*"
-    r"|(?:\d+\.\s*)?[^\n]{0,20}(?:교정|정제|검토)[^\n]{0,15}완료[.!]?)[ \t]*\n?")
-
-_QA_LABEL = r"[QA]\.[ \t]+(?=[A-Za-z0-9]*[가-힣])"
-_WHISPER_QA_PREFIX = re.compile(r"^[ \t]*" + _QA_LABEL)
-_REFINED_QA_LABEL = re.compile(
-    r"(?m)(^[ \t]*(?:(?:\*\*[^*\n]+\*\*|\[\d{1,2}:\d{2}(?::\d{2})?\])[ \t]*)*"
-    r"|(?<=[.!?…。！？])(?<![A-Za-z]\.)[ \t]+)" + _QA_LABEL
-)
-
-
-def _is_unlabeled_whisper_segment(segment: Any) -> bool:
-    return (
-        isinstance(segment, dict) and not segment.get("speaker")
-        and isinstance(segment.get("avg_logprob"), (int, float))
-        and isinstance(segment.get("no_speech_prob"), (int, float))
-    )
-
-
-def _without_whisper_qa_labels(segments: list) -> list:
-    # Whisper can label a turn "Q." or "A." before any speaker refinement.
-    # Require a recurring question label so isolated initials stay intact.
-    labels = {
-        index: match
-        for index, segment in enumerate(segments)
-        if _is_unlabeled_whisper_segment(segment) and isinstance(segment.get("text"), str)
-        if (match := _WHISPER_QA_PREFIX.match(segment["text"]))
-    }
-    if sum(match.group().lstrip().startswith("Q.") for match in labels.values()) < 2:
-        return segments
-    return [
-        {**segment, "text": segment["text"][labels[index].end():]} if index in labels else segment
-        for index, segment in enumerate(segments)
-    ]
-
-
-def _normalize_speakers(text: str, labels: list[str]) -> str:
-    """Make every speaker header one of the agreed names: drop backticks, numbers and notes in brackets."""
-    text = _META_LINE_RE.sub("", text)
-    text = re.sub(r"`(\*\*[^*\n]+\*\*)`", r"\1", text)
-    if not labels:
-        return text
-
-    def fix(match: re.Match) -> str:
-        name = match[1].strip()
-        if name in labels:
-            return match[0]
-        hits = [label for label in labels if label in name]
-        if not hits:  # model glitches like '지원者': match on the first letter when only one name fits
-            hits = [label for label in labels if name[:1] == label[:1] and len(name) == len(label)]
-        return f"**{hits[0]}**" if len(hits) == 1 else match[0]
-    return re.sub(r"\*\*([^*\n]{1,40})\*\*", fix, text)
-
-
 def refine_transcript_text(
     raw_text: str,
     segments: list[dict[str, Any]] | None = None,
@@ -3574,8 +3044,8 @@ def re_refine_item(item_id: str, *, expected_revision: int | None = None) -> dic
             _mark_rag_dirty(conn, item_id)
     try:
         index_item_embeddings(item_id)
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOG.warning("re_refine_item.index_item_embeddings fallback (%s)", type(exc).__name__)
     return {"ok": True, "item_id": item_id, "view_key": "refined", "chars": len(refined)}
 
 def _map_reduce_prepare(source_text: str, goal_hint: str, *, chat=None) -> str:
@@ -3839,185 +3309,6 @@ def _complete_detailed_recording(draft: str, source: str, prepared: str, *, mode
     return draft.rstrip() + "\n\n## 구간별 보충 설명\n\n" + "\n\n".join(additions)
 
 
-_DEEP_SCALE_TEMPLATES = {
-    "detailed", "lecture", "study_guide", "video_summary", "paper_report", "meeting",
-}
-_BRIEF_SCALE_TEMPLATES = {"brief", "executive"}
-
-
-def _duration_minutes(duration: str) -> float:
-    text = str(duration or "").strip()
-    if not text:
-        return 0.0
-    hms = re.fullmatch(r"(\d{1,3}):(\d{1,2}):(\d{1,2})", text)
-    if hms:
-        return int(hms[1]) * 60 + int(hms[2]) + int(hms[3]) / 60.0
-    ms = re.fullmatch(r"(\d{1,4}):(\d{1,2})", text)
-    if ms:
-        return int(ms[1]) + int(ms[2]) / 60.0
-    mins = re.search(r"(\d+(?:\.\d+)?)\s*분", text)
-    if mins:
-        return float(mins.group(1))
-    return 0.0
-
-
-def _heuristic_source_scale(source_text: str, meta: dict[str, Any] | None = None) -> str:
-    chars = len(source_text.strip())
-    info = meta or {}
-    mins = _duration_minutes(str(info.get("duration") or ""))
-    try:
-        pages = int(info.get("pages_count") or 0)
-    except (TypeError, ValueError):
-        pages = 0
-    if chars >= 22000 or mins >= 50 or pages >= 35:
-        return "very_long"
-    if chars >= 8000 or mins >= 20 or pages >= 15:
-        return "long"
-    if chars >= 1500 or mins >= 5 or pages >= 4:
-        return "medium"
-    return "short"
-
-
-def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] | None = None) -> tuple[str, int, str]:
-    chars = len(source_text.strip())
-    if chars < 800:
-        scale = "short"
-    elif chars >= 22000:
-        scale = "very_long"
-    elif template_key in _BRIEF_SCALE_TEMPLATES:
-        scale = _heuristic_source_scale(source_text, meta)
-    else:
-        heuristic = _heuristic_source_scale(source_text, meta)
-        scale = choose_note_scale(template_key, heuristic, source_text, meta)
-        if chars < 2200 and scale in ("long", "very_long"):
-            scale = "medium"
-    prefix = f"원문 분량 약 {chars:,}자. "
-    if template_key in _BRIEF_SCALE_TEMPLATES:
-        brief_map = {
-            "short": ("짧은 원문이다. 핵심 주장과 결론만 150~350자(1문단)로 압축하고 불필요한 배경·반복을 생략하라.", 1200 if chars < 800 else 1800),
-            "medium": ("중간 분량 원문이다. 첫 문단에 주제·결론·이유, 둘째 문단에 대표 사례와 조건·한계를 담아 350~650자로 작성하라.", 2400),
-            "long": ("분량이 긴 원문이다. 핵심 논지, 주요 근거 수치, 적용 조건과 한계를 균형 있게 추려 500~850자로 정리하라.", 3200),
-            "very_long": ("장편 원문이다. 전체 흐름에서 빠지는 주제가 없도록 핵심 결정·근거·제약을 650~1,000자로 압축 정리하라.", 3800),
-        }
-        guidance, tokens = brief_map[scale]
-        return prefix + guidance, tokens, scale
-
-    if template_key == "easy" and chars >= 800:
-        # The easy note picks what matters; long sources should not turn it into a second detailed note.
-        easy_map = {
-            "short": ("짧은 자료다. 핵심 2~3개만 쉬운 말로 600~1,200자 안팎으로 설명하라.", 2000),
-            "medium": ("중간 분량 자료다. 꼭 알아야 할 핵심 3~5개를 골라 1,200~2,500자로 쉽게 설명하라.", 3600),
-            "long": ("긴 자료다. 전체를 복원하지 말고 핵심 5~7개만 골라 2,000~3,500자로 쉽게 설명하라.", 4800),
-            "very_long": ("장편 자료다. 전체를 복원하지 말고 핵심 5~7개만 골라 2,500~4,000자로 쉽게 설명하라.", 5600),
-        }
-        guidance, tokens = easy_map[scale]
-        return prefix + guidance, tokens, scale
-
-    is_deep_tpl = template_key in _DEEP_SCALE_TEMPLATES
-    short_entry = (
-        "매우 짧은 자료(약 800자 미만)다. 원문 분량보다 길게 부풀리지 말고, 확인된 사실·결론·약속만 150~400자(핵심 2~4줄 또는 1개 섹션)로 아주 간결하게 정리하라. 원문에 없는 섹션·배경·억지 분석·빈 체크리스트를 만들지 마라.",
-        1200,
-    ) if chars < 800 else (
-        "짧은 자료(약 5분 미만 또는 1,500자 미만)다. 억지로 섹션이나 항목 수를 늘리지 말고 확인된 핵심 2~4개 포인트로 350~800자 안팎으로 간결하게 정리하라. 근거가 없는 항목은 생략하고 원문에 없는 내용은 채우지 마라.",
-        2000,
-    )
-    deep_map = {
-        "short": short_entry,
-        "medium": (
-            "중간 분량 자료(약 5~20분 또는 1,500~8,000자)다. 피상적 1줄 요약으로 뭉개지 말고 핵심 4~7개 주제마다 원리·이유·구체 사례·수치·적용 조건을 충실히 연결해 1,800~3,500자 분량으로 작성하라.",
-            6000 if is_deep_tpl else 4800,
-        ),
-        "long": (
-            "긴 자료(약 20~50분 또는 8,000~22,000자)다. 6~10개 핵심 포인트 또는 주요 전환점마다 근거·수치·실습 절차·질의응답을 빠짐없이 보존해 3,500~6,800자 분량으로 충실히 작성하라.",
-            9500 if is_deep_tpl else 7500,
-        ),
-        "very_long": (
-            "장편 자료(약 50분 이상 또는 22,000자 이상)다. 후반부를 성급히 줄이지 말고 전 구간의 핵심 개념·절차·예외·사례·시점/쪽수 근거를 충실히 복원해 5,500~9,500자 이상으로 작성하라.",
-            12000 if is_deep_tpl else 9000,
-        ),
-    }
-    guidance, tokens = deep_map[scale]
-    return prefix + guidance, tokens, scale
-
-
-_LECTURE_SECTION_CHARS = 7500
-# Lower bounds of the detailed-note length guidance above, by source scale.
-_DETAILED_MIN_CHARS = {"long": 3500, "very_long": 5500}
-
-
-def _lecture_glossary_hint(glossary: dict, evidence: str, title: str) -> str:
-    """Share known spellings for this source only, without importing unrelated memory."""
-    hint = f"{title}\n{evidence}"
-    rows = glossary.get("settings", {})
-    corrections = _contextual_glossary_rows(
-        [row for row in rows.get("corrections", []) if not row.get("hidden")], hint, ("wrong", "right"), 12,
-    )
-    spellings = [f"{row['wrong']} → {row['right']}" for row in corrections if row.get("wrong") and row.get("right")]
-    for section, field in (("people", "name"), ("organizations", "name"), ("terms", "term")):
-        matches = _contextual_glossary_rows(
-            [row for row in rows.get(section, []) if not row.get("hidden")], hint, (field,), 6,
-        )
-        for row in matches:
-            target = str(row.get(field) or "").strip()
-            if not target:
-                continue
-            if section in ("people", "organizations"):
-                for alias in row.get("aliases") or []:
-                    alias_s = str(alias or "").strip()
-                    if len(alias_s) >= 2 and alias_s != target and _glossary_mention(alias_s).search(hint):
-                        spellings.append(f"{alias_s} → {target}")
-            spellings.append(target)
-    picked = []
-    remaining = 900
-    for spelling in dict.fromkeys(re.sub(r"\s+", " ", value).strip() for value in spellings):
-        if not spelling or len(spelling) > 160 or len(spelling) + 2 > remaining:
-            continue
-        picked.append(spelling)
-        remaining -= len(spelling) + 2
-    if not picked:
-        return ""
-    return (
-        "\n[이 원문에 나온 용어·인물·조직의 등록 표기]\n"
-        "아래 원문에 해당 대상이 등장할 때는 화살표 오른쪽의 등록 표기를 우선 사용하고, 관련 없는 이름이나 용어를 추가하지 않는다.\n"
-        + "- " + "\n- ".join(picked)
-    )
-
-
-def _lecture_source_times(source: str) -> list[str]:
-    # Both refined speaker turns and Google Meet's Markdown time headings are supported.
-    times = [(m.start(), m["speaker_time"] or m["inline_time"])
-             for m in _SCRIPT_TURN_HEADER.finditer(source) if m["speaker_time"] or m["inline_time"]]
-    times.extend((m.start(), m[1]) for m in re.finditer(rf"^###[ \t]+({_SCRIPT_TIME})[ \t]*$", source, re.M))
-    return list(dict.fromkeys(time for _, time in sorted(times)))
-
-
-def _ground_lecture_times(markdown: str, times: list[str]) -> str:
-    allowed = set(times)
-    timestamp = rf"{_SCRIPT_TIME}(?:[ \t]*[~–-][ \t]*{_SCRIPT_TIME})?"
-    pattern = rf"\[({timestamp}(?:[ \t]*[,/][ \t]*{timestamp})*)\]"
-    lines = re.split(r"(?ms)(^```[^\n]*\n.*?^```[ \t]*$|^~~~[^\n]*\n.*?^~~~[ \t]*$)", markdown)
-    for i in range(0, len(lines), 2):
-        lines[i] = re.sub(pattern, lambda m: m[0] if set(re.findall(_SCRIPT_TIME, m[1])) <= allowed else "", lines[i])
-    return "".join(lines)
-
-
-def _split_lecture_source(source: str, section_chars: int) -> list[str]:
-    sections = []
-    start = 0
-    while len(source) - start > section_chars:
-        end = start + section_chars
-        earliest = start + section_chars // 2
-        paragraph = source.rfind("\n\n", earliest, end)
-        line = source.rfind("\n", earliest, end) if paragraph < 0 else -1
-        cut = paragraph + 2 if paragraph >= 0 else line + 1 if line >= 0 else end
-        if source[start:cut].strip():
-            sections.append(source[start:cut])
-        start = cut
-    if source[start:].strip():
-        sections.append(source[start:])
-    return sections
-
-
 def _write_lecture_sections(source: str, draft_section, *, section_chars: int = _LECTURE_SECTION_CHARS) -> tuple[str, str]:
     sections = _split_lecture_source(source, section_chars)
 
@@ -4278,8 +3569,8 @@ def generate_view(
     if not _defer_embeddings:
         try:
             index_item_embeddings(item_id)
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOG.warning("generate_view.index_item_embeddings fallback (%s)", type(exc).__name__)
     result = {"ok": True, "item_id": item_id, "view_key": view_key, "model": used_model, "chars": len(out_md)}
     if artifact:
         result["visual"] = artifact
@@ -4491,25 +3782,25 @@ def process_recording(
                         _, result = fut.result()
                         if not result.get("skipped"):
                             generated_views.append(k)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        _LOG.warning("process_recording fallback (%s)", type(exc).__name__)
         else:
             for key, kw in view_jobs:
                 try:
                     result = generate_view(item_id, key, **kw)
                     if not result.get("skipped"):
                         generated_views.append(key)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOG.warning("process_recording.generate_view fallback (%s)", type(exc).__name__)
         try:
             learn_glossary_from_item(item_id)
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOG.warning("process_recording.learn_glossary_from_item fallback (%s)", type(exc).__name__)
         if not generated_views:
             try:
                 index_item_embeddings(item_id)
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOG.warning("process_recording.index_item_embeddings fallback (%s)", type(exc).__name__)
 
     primary_md = _read_transcript(d / "views" / "brief.md") or _read_transcript(d / "views" / "detailed.md") or refined[:3000]
     short_lines = [ln.strip().replace("**", "") for ln in primary_md.splitlines() if ln.strip() and not ln.startswith("#") and not ln.startswith("```")][:4]
@@ -4671,8 +3962,8 @@ def backfill_notes(limit: int = 10, min_chars: int = 1, force: bool = False) -> 
                 upgraded_ids.append(item_id)
                 try:
                     learn_glossary_from_item(item_id)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOG.warning("backfill_notes.learn_glossary_from_item fallback (%s)", type(exc).__name__)
         except Exception as error:
             errors.append(f"{item_id}: {str(error)[:120]}")
     return {
@@ -4906,8 +4197,8 @@ def _unwrap_redirect(url: str) -> str:
             final, body = resp.geturl(), resp.read(20000).decode("utf-8", "replace")
         found = re.search(r"""(?:location(?:\.href)?\s*=|location\.replace\(|http-equiv=["']?refresh["']?[^>]*url=)\s*["']?(https?://[^"'\s;)>]+)""", body, re.I)
         target = found.group(1) if found else final
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOG.warning("_unwrap_redirect fallback (%s)", type(exc).__name__)
     if target == url:
         # Korean news redirectors block the server's foreign IP; Jina Reader opens the link elsewhere
         # and reports where it landed. The link (a public search result) is all it receives.
@@ -5687,22 +4978,6 @@ def hermes_tutor_profile(check_connection: bool = False) -> dict:
     return profile_info(runtime_config(), check_connection=check_connection)
 
 
-def _tutor_history_messages(history: list[dict] | None) -> list[dict[str, str]]:
-    messages = []
-    for entry in (history[-8:] if isinstance(history, list) else []):
-        if not isinstance(entry, dict) or entry.get("role") not in ("user", "assistant"):
-            continue
-        content = entry.get("content")
-        if not isinstance(content, str) or not content.strip():
-            continue
-        context = entry.get("quote")
-        content = content[:2400]
-        if entry["role"] == "user" and isinstance(context, str) and context.strip():
-            content = f"<selected_passage>\n{context[:1200]}\n</selected_passage>\n{content}"
-        messages.append({"role": entry["role"], "content": content})
-    return messages
-
-
 def _answer_with_hermes(
     instructions: str,
     reference: str,
@@ -5726,29 +5001,6 @@ def _answer_with_hermes(
     messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": question}]
     config = runtime_config()
     return answer(messages, config=config, **hermes), "hermes"
-
-
-def _grounded_citations(answer: str, sources: list[dict]) -> tuple[str, list[dict]]:
-    available = {c["num"] for c in sources}
-    cited = {}
-
-    def check(match):
-        number = match["number"]
-        if number is None:
-            return match[0]
-        if int(number) not in available:
-            return f"(근거 {number} 미확인)"
-        ordinal = cited.setdefault(int(number), len(cited) + 1)
-        return f"[{ordinal}]"
-    # Preserve code, Markdown link labels and array subscripts.
-    pattern = (
-        r"```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|"
-        r"!?\[(?:[^\[\]\n]|\[[^\]\n]*\])*\]\((?:[^()\n]|\([^()\n]*\))*\)|"
-        r"https?://[^\s<>]+|(?:(?<![a-zA-Z0-9_\\])|(?<=[A-Z]{2}))\[(?P<number>[0-9]{1,8})\](?![(:])"
-    )
-    cleaned = re.sub(pattern, check, answer)
-    by_number = {c["num"]: c for c in sources}
-    return cleaned, [{**by_number[n], "num": ordinal} for n, ordinal in cited.items()]
 
 
 def ask_tutor(
@@ -5897,8 +5149,8 @@ def pin_qa(item_id: str, question: str, answer: str, quote: str = "") -> dict[st
     index_item(item_id)
     try:
         index_item_embeddings(item_id)
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOG.warning("pin_qa.index_item_embeddings fallback (%s)", type(exc).__name__)
     return {"ok": True, "qa": entry, "qa_count": len(qas)}
 
 
@@ -5916,12 +5168,6 @@ def _sync_study_source(meta: dict[str, Any], content: str) -> bool:
     suffix = "\n" + previous[body_start + pinned.start():] if pinned else ""
     path.write_text(header + content + suffix, encoding="utf-8")
     return True
-
-
-class NoteEditError(ValueError):
-    def __init__(self, status: int, message: str):
-        super().__init__(message)
-        self.status = status
 
 
 def _editable_note_view(conn: sqlite3.Connection, item_id: str, view_key: str) -> tuple[Path, dict, int]:
@@ -5972,8 +5218,8 @@ def _store_note_edit(conn: sqlite3.Connection, item_id: str, view_key: str, path
 def _refresh_note_edit_embeddings(item_id: str) -> None:
     try:
         index_item_embeddings(item_id)
-    except Exception:
-        pass
+    except Exception as exc:
+        _LOG.warning("_refresh_note_edit_embeddings.index_item_embeddings fallback (%s)", type(exc).__name__)
 
 
 def save_view_edit(
@@ -5990,84 +5236,6 @@ def save_view_edit(
     if not _defer_embeddings:
         _refresh_note_edit_embeddings(item_id)
     return result
-
-
-_EDIT_CONTEXT_MAX = 45_000
-_EDIT_PASSAGE_MAX = 14_000
-_EDIT_FILE_MAX = 2 * 1024 * 1024
-_EDIT_PATCH_LIMIT = 20
-
-
-def _note_edit_text(path: Path) -> str:
-    with path.open("rb") as stream:
-        data = stream.read(_EDIT_FILE_MAX + 1)
-    if len(data) > _EDIT_FILE_MAX:
-        raise NoteEditError(413, "이 노트는 AI 수정에 지원하는 파일 크기를 초과합니다.")
-    return data.decode("utf-8")
-
-
-def _note_edit_hash(item_id: str, view_key: str, revision: int, text: str) -> str:
-    return hashlib.sha256(json.dumps([item_id, view_key, revision, text], ensure_ascii=False).encode("utf-8")).hexdigest()
-
-
-def _locate_edit_text(source: str, passage: str, occurrence: int | None, message: str) -> tuple[int, int]:
-    if occurrence is not None and (type(occurrence) is not int or occurrence < 0):
-        raise NoteEditError(409, message)
-    # Browsers normalize line endings in selections. Match against the original
-    # file so that repeated passages keep their occurrence and byte-for-byte text.
-    parts = re.split(r"\r\n?|\n", passage)
-    pattern = r"(?:\r\n?|\n)".join(re.escape(part) for part in parts)
-    matches = re.finditer(pattern, source)
-    first = next(matches, None)
-    if first is not None:
-        if occurrence == 0 or occurrence is None and next(matches, None) is None:
-            return first.span()
-        if occurrence is not None:
-            for index, match in enumerate(matches, start=1):
-                if index == occurrence:
-                    return match.span()
-    elif passage.strip() and occurrence in (None, 0):
-        # A quote copied from rendered Markdown can collapse line breaks or spacing.
-        # An occurrence from the exact source cannot disambiguate this wider match.
-        pattern = r"\s+".join(re.escape(word) for word in passage.split())
-        spans = re.finditer(pattern, source)
-        only = next(spans, None)
-        if only is not None and next(spans, None) is None:
-            return only.span()
-    raise NoteEditError(409, message)
-
-
-def _apply_note_edits(content: str, edits: list[dict]) -> str:
-    if not isinstance(edits, list) or not 1 <= len(edits) <= _EDIT_PATCH_LIMIT:
-        raise NoteEditError(400, "적용할 수정안의 개수를 확인해 주세요.")
-    pieces = []
-    offset = 0
-    for edit in edits:
-        if not isinstance(edit, dict) or edit.keys() != {"before", "after", "start", "end"}:
-            raise NoteEditError(400, "수정안 형식을 확인해 주세요.")
-        before, after, start, end = (edit[key] for key in ("before", "after", "start", "end"))
-        if (not isinstance(before, str) or not before or not isinstance(after, str)
-                or len(before) > _EDIT_PASSAGE_MAX or len(after) > _EDIT_PASSAGE_MAX
-                or type(start) is not int or type(end) is not int or not offset <= start < end <= len(content)
-                or before == after or "\0" in after or content[start:end] != before):
-            raise NoteEditError(409, "수정안이 현재 본문과 일치하지 않습니다. 다시 만들어 주세요.")
-        pieces.extend((content[offset:start], after))
-        offset = end
-    pieces.append(content[offset:])
-    revised = "".join(pieces)
-    if not revised.strip() or len(revised.encode("utf-8")) > _EDIT_FILE_MAX:
-        raise NoteEditError(400, "본문이 비어 있거나 수정한 노트가 너무 큽니다.")
-    return revised
-
-
-def _note_visuals(content: str) -> Counter:
-    from pdf_export import diagram_references
-
-    return Counter((entry["kind"], entry.get("filename") or entry.get("source"))
-                   for entry in diagram_references(content))
-
-
-_QUOTE_CHARS = "'\"‘’“”「」『』"
 
 
 def _referenced_lines(instruction: str, lines: list[str]) -> list[int]:
@@ -6108,8 +5276,6 @@ def _paragraphs(lines: list[str]) -> list[tuple[int, int]]:
     if start is not None:
         spans.append((start, len(lines) - 1))
     return spans
-
-
 def _described_paragraph(instruction: str, lines: list[str]) -> range:
     """1-based lines of the paragraph an instruction describes without a timestamp or quote:
     a speaker plus an ordinal ("윤서호 팀장님 첫 발화", "지원자 마지막 답변"), or else the one
@@ -6345,40 +5511,6 @@ def undo_note_edit(item_id: str, view_key: str, *, _defer_embeddings: bool = Fal
 # Hybrid RAG Engine (gemini-embedding-001 + SQLite FTS5 RRF, pure Python stdlib)
 # ---------------------------------------------------------------------------
 
-def _pack_vec(vec: list[float]) -> bytes:
-    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
-    normed = [v / norm for v in vec]
-    return struct.pack(f"<{len(normed)}f", *normed)
-
-
-def _cosine_blob_pre_normed(q_normed: array.array, blob: bytes) -> float:
-    b_arr = array.array("f")
-    b_arr.frombytes(blob)
-    if len(b_arr) != len(q_normed):
-        return 0.0
-    return float(sum(a * b for a, b in zip(q_normed, b_arr)))
-
-
-def _top_vector_rows(rows, q_normed: array.array, tags, k: int) -> list[tuple[float, Any]]:
-    """Top-k (cosine, row) among rows whose model/dim match the query vector."""
-    from heapq import nlargest
-
-    dim = len(q_normed)
-    rows = [row for row in rows if row["embed_model"] in tags and row["dim"] == dim and len(row["embedding"]) == dim * 4]
-    try:
-        import numpy as np
-    except ImportError:
-        # ponytail: pure-Python fallback is ~1.5s per 5k chunks x 1024 dims; numpy path is ~20ms.
-        return nlargest(k, ((_cosine_blob_pre_normed(q_normed, row["embedding"]), row) for row in rows),
-                        key=lambda hit: hit[0])
-    if not rows:
-        return []
-    matrix = np.frombuffer(b"".join(row["embedding"] for row in rows), dtype="<f4").reshape(len(rows), dim)
-    sims = matrix @ np.asarray(q_normed, dtype=np.float32)
-    top = np.argsort(-sims, kind="stable")[:k]
-    return [(float(sims[i]), rows[i]) for i in top]
-
-
 def _embedding_provider(settings: dict[str, str]) -> str:
     pref = (settings.get("NOTES_DESK_EMBED_PROVIDER") or "auto").strip().lower()
     if pref == "openai":
@@ -6562,48 +5694,6 @@ def embed_texts(
     return out_vecs, model_name
 
 
-def _split_chunks_with_hints(text: str, *, max_chars: int = 900, overlap: int = 150) -> list[tuple[str, str]]:
-    text = (text or "").strip()
-    if not text:
-        return []
-    lines = text.splitlines()
-    blocks: list[tuple[str, str]] = []
-    heading = ""
-    buf: list[str] = []
-    buf_len = 0
-    ts_re = re.compile(r"\[(\d{1,2}:\d{2}(?::\d{2})?)\]")
-    heading_re = re.compile(r"(?m)^ {0,3}#{1,6}[ \t]+(.+)$")
-
-    def finish_chunk() -> None:
-        chunk = "\n".join(buf).strip()
-        if chunk:
-            timestamp = ts_re.search(chunk)
-            own_heading = heading_re.search(chunk)
-            hint = timestamp[0] if timestamp else (own_heading[1][:70] if own_heading else heading)
-            blocks.append((hint, chunk))
-
-    for ln in lines:
-        if buf_len + len(ln) + 1 > max_chars and buf:
-            finish_chunk()
-            ov_buf: list[str] = []
-            ov_len = 0
-            for prev_ln in reversed(buf):
-                if ov_len + len(prev_ln) > overlap:
-                    break
-                ov_buf.insert(0, prev_ln)
-                ov_len += len(prev_ln) + 1
-            buf = ov_buf
-            buf_len = ov_len
-        if match := heading_re.match(ln):
-            heading = match[1].strip()[:70]
-        buf.append(ln)
-        buf_len += len(ln) + 1
-
-    if buf:
-        finish_chunk()
-    return blocks
-
-
 def _chunk_document_for_rag(item_id: str, *, overlap: int = 150) -> list[dict[str, Any]]:
     d = item_dir(item_id)
     meta = load_meta(item_id)
@@ -6648,8 +5738,8 @@ def _chunk_document_for_rag(item_id: str, *, overlap: int = 150) -> list[dict[st
             if qas:
                 qa_md = "\n\n".join(f"### Q. {q.get('question','')}\n{q.get('answer','')}" for q in qas)
                 _add_source("qa", qa_md)
-        except Exception:
-            pass
+        except Exception as exc:
+            _LOG.warning("_chunk_document_for_rag._add_source fallback (%s)", type(exc).__name__)
 
     return chunks
 
@@ -7091,14 +6181,6 @@ def _fts_group_expr(terms: list[str]) -> str:
     if not quoted:
         return ""
     return quoted[0] if len(quoted) == 1 else "(" + " OR ".join(quoted) + ")"
-
-
-_SCRIPT_TIME = r"\d{1,2}:[0-5]\d(?::[0-5]\d)?"
-_SCRIPT_TURN_HEADER = re.compile(
-    rf"^(?:\*\*[^\n*]{{1,36}}\*\*(?:[ \t]+\[?(?P<speaker_time>{_SCRIPT_TIME})\]?)?"
-    rf"(?:[ \t]*[:：][ \t]*(?P<speaker_body>.*))?|"
-    rf"\[(?P<inline_time>{_SCRIPT_TIME})\][ \t]*(?P<inline_body>.*))$", re.M,
-)
 
 
 # These queries ask for evidence about a person's experience, not every mention of their name.
@@ -7620,35 +6702,6 @@ def rag_search(
         conn.close()
 
 
-def _rag_passage_citation(hit: dict, num: int, passage: str) -> dict:
-    hint = str(hit.get("section_hint") or "")
-    stamp = re.fullmatch(r"\[(\d{1,2}:\d{2}(?::\d{2})?)\]", hint)
-    source = str(hit.get("source_kind") or "")
-    if stamp and hint not in passage:
-        hint, stamp = ("스크립트" if source == "transcript" else "본문"), None
-    if hit.get("view_key"):
-        view = hit["view_key"]
-    elif source.startswith("view:"):
-        view = source.partition(":")[2]
-    elif source == "transcript" or hint == "스크립트":
-        view = "refined"
-    elif source == "source" or hint == "원본":
-        view = "raw"
-    else:
-        view = None
-    if "timestamp" in hit:
-        stamp = None
-    timestamp = hit.get("timestamp") or (stamp.group(1) if stamp else "")
-    return {
-        "num": num, "item_id": hit["item_id"], "title": hit["title"], "category": hit["category"],
-        "recorded_at": hit["recorded_at"], "section_hint": hint, "timestamp": timestamp,
-        "has_audio": bool(timestamp and hit.get("has_audio")),
-        "vec_score": hit["vec_score"], "match_type": hit["match_type"],
-        "snippet": hit.get("citation_snippet") or passage, "view_key": view,
-        **({"evidence_label": hit["evidence_label"]} if hit.get("evidence_label") else {}),
-    }
-
-
 # Topic word -> (categories, view key). Used for "X 말고", "X만", "특히 X" in tutor follow-ups.
 _SCOPE_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
     "면접": (("interview",), "interview"), "대화": (("conversation",), ""),
@@ -8107,69 +7160,6 @@ def get_item_detail(item_id: str) -> dict[str, Any]:
     }
 
 
-_TASK_LINE = re.compile(r"^[ \t]*[-*+]\s+\[([ xX])\][ \t]+(.+)$")
-
-
-def _transform_next_steps_text(markdown: str) -> str:
-    fence = ""
-    in_next = False
-    out: list[str] = []
-    for line in markdown.split("\n"):
-        delimiter_match = re.match(r"^\s*(`{3,}|~{3,})", line)
-        delimiter = delimiter_match.group(1) if delimiter_match else None
-        if delimiter:
-            if not fence:
-                fence = delimiter
-            elif delimiter[0] == fence[0] and len(delimiter) >= len(fence):
-                fence = ""
-            out.append(line)
-            continue
-        if fence:
-            out.append(line)
-            continue
-        heading = re.match(r"^\s{0,3}#{1,6}\s+(.*)$", line)
-        if heading:
-            in_next = bool(re.search(r"다음 단계|액션 아이템|할 일|후속 조치|next steps|action items", heading.group(1), re.I))
-            out.append(line)
-            continue
-        if not in_next or re.match(r"^\s*[-*+]\s+\[[ xX]\]", line):
-            out.append(line)
-            continue
-        trimmed = line.strip()
-        if not trimmed:
-            out.append(line)
-            continue
-        segments = [s.strip() for s in re.split(r"(?<=[.!?])\s+(?=\[[^\]]{1,40}\]\s)", trimmed) if s.strip()]
-        if len(segments) == 1 and not re.match(r"\[[^\]]{1,40}\]\s+\S", segments[0]):
-            out.append(line)
-            continue
-        for seg in segments:
-            clean = re.sub(r"^\s*[-*+]\s+", "", seg)
-            if re.match(r"\[[^\]]{1,40}\]\s+\S", clean) and not re.match(r"\[\d", clean) and not re.match(r"\[p\.\d", clean):
-                out.append(f"- [ ] {clean}")
-            else:
-                out.append(clean)
-    return "\n".join(out)
-
-
-def _task_lines(content: str):
-    fence = ""
-    for index, line in enumerate(content.splitlines(keepends=True)):
-        stripped = line.strip()
-        delimiter = re.match(r"^(`{3,}|~{3,})", stripped)
-        if delimiter:
-            marker = delimiter.group(1)
-            if not fence:
-                fence = marker
-            elif marker.startswith(fence) and stripped == marker:
-                fence = ""
-            continue
-        if not fence:
-            match = _TASK_LINE.match(line)
-            if match and match[2].strip():
-                yield index, match
-
-
 def list_actions() -> list[dict[str, Any]]:
     with closing(get_db()) as conn:
         rows = conn.execute("SELECT id, title, category, recorded_at, kind FROM items ORDER BY recorded_at DESC, id").fetchall()
@@ -8201,17 +7191,6 @@ def list_actions() -> list[dict[str, Any]]:
                     "done": match[1].lower() == "x", "text": text, "saved": (row["id"], text) in saved,
                 })
     return actions
-
-
-def _set_task_mark(content: str, text: str, done: bool) -> str | None:
-    lines = content.splitlines(keepends=True)
-    found = False
-    for idx, match in _task_lines(content):
-        if match[2].strip() == text:
-            offset = match.start(1)
-            lines[idx] = lines[idx][:offset] + ("x" if done else " ") + lines[idx][offset + 1:]
-            found = True
-    return "".join(lines) if found else None
 
 
 def _write_task_file(path: Path, content: str) -> None:

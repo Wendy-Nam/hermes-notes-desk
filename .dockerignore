@@ -3,6 +3,17 @@
 !requirements.txt
 !server.py
 !notes_engine.py
+!live_captions.py
+!monid_client.py
+!note_annotations.py
+!notes_editing.py
+!notes_glossary.py
+!notes_retrieval.py
+!notes_study.py
+!notes_tasks.py
+!notes_transcript.py
+!notes_tutor.py
+!notion_import.py
 !vault_routes.py
 !connection_settings.py
 !mcp_connections.py

@@ -86,6 +86,7 @@ RELEASE_FILES=(
   assets/meeting-apps.png assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
   persona.example.yaml requirements.txt install-transcription-worker.sh scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py scripts/korean_pdf_ocr.py scripts/gemini_pdf_ocr.py scripts/install_pdf_ocr.py server.py
   skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py vault_routes.py
+  monid_client.py notes_editing.py notes_glossary.py notes_retrieval.py notes_study.py notes_tasks.py notes_transcript.py notes_tutor.py
 )
 if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then
   for file in "${RELEASE_FILES[@]}"; do
@@ -95,6 +96,11 @@ if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then
 else
   [[ -f $APP_DIR/server.py && -f $APP_DIR/connection_settings.py && -f $APP_DIR/index.html && -f $APP_DIR/notes_engine.py && -f $APP_DIR/tutor_sessions.py && -f $APP_DIR/hermes_tutor.py && -f $APP_DIR/mermaid_design.py && -f $APP_DIR/poster_design.py && -f $APP_DIR/templates.yaml ]] ||
     fail "The shared app directory is missing Notes Desk application files."
+  for file in "${RELEASE_FILES[@]}"; do
+    if [[ $file == *.py && ! -f $APP_DIR/$file ]]; then
+      fail "Missing application module: $file"
+    fi
+  done
 fi
 
 DATA_ROOT=$(realpath -e -- "$DATA_DIR")
