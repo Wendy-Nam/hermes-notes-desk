@@ -601,6 +601,30 @@ class PlaudCoreViewsTest(unittest.TestCase):
                                  "ASD-STE100", "평서체", "명사형 개조식"):
                     self.assertNotIn(old_rule, system["content"])
 
+    def test_easy_keeps_beginner_voice_after_a_long_source_and_context_retry(self):
+        item = "easy_video"
+        source = "[00:02] 주문 내역과 상품 내역을 대조했다.\n" * 3000
+        engine.save_meta(item, {"kind": "study", "source_type": "youtube", "title": "주문 내역"})
+        engine.item_dir(item).joinpath("raw.txt").write_text(source, encoding="utf-8")
+        engine.index_item(item)
+        result = "## 주문 수가 왜 안 맞았을까?\n\n주문 내역을 상품 내역과 나란히 놓고 봤어."
+        with (
+            patch.object(engine, "llm_chat", side_effect=[engine.ModelContextLimit(), (result, "fixture")]) as chat,
+            patch.object(engine, "_cached_source_facts", return_value="주문 내역과 상품 내역을 대조했다."),
+        ):
+            engine.generate_view(item, "easy", visual="none", custom_instruction="실습 과정 위주")
+        self.assertEqual(chat.call_count, 2)
+        for call in chat.call_args_list:
+            system, user = call.args[0]
+            self.assertNotIn("에디토리얼 문서 톤", system["content"])
+            self.assertNotIn("실무 연결 맥락", system["content"])
+            tail = user["content"].rsplit("</source>", 1)[1]
+            self.assertIn("진지한 사연", system["content"])
+            self.assertIn("전해 들은 일과 미래 전망", system["content"])
+            for rule in ("실습 과정 위주", "실제 상황부터", "용어는 뜻이 이해된 뒤", "실험 결과와 가설",
+                         "자연스러운 반말", "상황만 짧고 신랄하게", "억지로 웃기진 마"):
+                self.assertIn(rule, tail)
+
     def test_tutoring_title_beats_lecture_keyword(self):
         for title in ("[수업] AI 자동화 과외 - 예시님", "[수업] 설치 지원", "파이썬 과외 3회차"):
             with self.subTest(title=title):
