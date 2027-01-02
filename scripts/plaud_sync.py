@@ -467,9 +467,13 @@ def transcribe_file(
 def load_state() -> dict:
     try:
         with open(STATE_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            state = json.load(f)
+    except FileNotFoundError:
         return {"done": {}}
+    # Never turn unreadable state into a full, billable reimport.
+    if not isinstance(state, dict) or not isinstance(state.get("done"), dict):
+        raise ValueError("PLAUD 동기화 기록을 확인해 주세요.")
+    return state
 
 
 def save_state(state: dict) -> None:
@@ -802,6 +806,29 @@ def _last_sync_run() -> dict | None:
         return None
 
 
+def _run_for_settings() -> dict | None:
+    """Do not leave manual sync disabled after an interrupted worker exits."""
+    last = _last_sync_run()
+    if not last or last.get("status") != "running":
+        return last
+    try:
+        with open(LOCK_PATH + ".guard", "rb") as guard:
+            fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return last
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return last
+    # Only change the status sent to the browser. The lock owner controls the log.
+    try:
+        if time.time() - os.path.getmtime(LOCK_PATH) <= LOCK_STALE_SEC:
+            return last
+    except FileNotFoundError:
+        pass
+    return {**last, "status": "error"}
+
+
 def _sync_due(preferences: dict) -> bool:
     last = _last_sync_run()
     if not last:
@@ -851,7 +878,7 @@ def sync_settings(login: str, local_admin: bool, *, operation: str, payload: dic
     configured = auth["state"] != "missing"
     if operation == "sync" and not configured:
         return 409, {"ok": False, "error": "서버에 PLAUD 계정 연결이 필요합니다."}
-    return 200, {"ok": True, **settings, "configured": configured, "auth": auth, "last_run": _last_sync_run()}
+    return 200, {"ok": True, **settings, "configured": configured, "auth": auth, "last_run": _run_for_settings()}
 
 
 def _require_live_vault_dirs() -> None:
@@ -956,6 +983,56 @@ def _sync_entry(args: list[str], *, origin: str) -> dict:
             release_lock()
 
 
+def _transcribed_recordings(todo, tok, settings, state, pending_files, failed, notify):
+    """Yield after checkpointing each recording, before downloading the next one."""
+    done = state["done"]
+    for f in todo:
+        fid = f["id"]
+        try:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", fid):
+                raise ValueError("Invalid recording ID")
+            if pending := pending_files.get(fid):
+                yield (pending["meta"], fmt_dur(pending["meta"].get("duration")),
+                       len(pending["transcript"]), fid, done[fid]["note"], pending["audio"],
+                       pending["transcript"], pending["segments"])
+                continue
+            meta = api_get(tok, f"files/{fid}")
+            if isinstance(meta.get("data"), dict):
+                meta = meta["data"]
+            if meta.setdefault("id", fid) != fid:
+                raise ValueError("Recording ID mismatch")
+            if not meta.get("start_at"):
+                meta["start_at"] = f.get("start_at")
+            if not meta.get("duration"):
+                meta["duration"] = f.get("duration")
+            url = meta.get("presigned_url") or meta.get("presignedUrl")
+            if not url:
+                raise RuntimeError("no presigned_url")
+            audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
+            _download_recording(url, audio_path, meta.get("duration"))
+            transcript, segments = transcribe_file(audio_path, groq_key(settings), context_hint=str(meta.get("name") or ""), settings=settings)
+            if not transcript.strip():
+                raise RuntimeError("empty transcript")
+            note = write_note(meta, transcript, audio_path, transcription_model=settings.get("PLAUD_GROQ_MODEL") or GROQ_MODEL)
+            done[fid] = {
+                "note": note, "at": int(time.time()),
+                "chars": len(transcript), "segments": len(segments),
+                "name": meta.get("name"),
+            }
+            if not notify:
+                done[fid]["pending"] = {
+                    "audio": audio_path, "transcript": transcript, "segments": segments,
+                    "meta": {key: meta.get(key) for key in ("id", "name", "duration")},
+                }
+            state["done"] = done
+            save_state(state)
+            yield (meta, fmt_dur(meta.get("duration")), len(transcript),
+                   fid, note, audio_path, transcript, segments)
+        except Exception as e:
+            failed.append((f.get("name") or fid, str(e)[:120]))
+            log(f"fail {fid}: {type(e).__name__}")
+
+
 def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
                      limit: int | None, notify: bool) -> dict:
     tok = ensure_token()
@@ -999,60 +1076,26 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
     if not new:
         return {**_sync_result("complete", discovered=len(new)), "provider_total": len(files)}
 
-    processed, failed = [], []
+    processed, failed = 0, []
     ne = _load_notes_engine()
+    if not notify and limit and not retry_all:
+        # A recurring failed import must not occupy all four slots forever. Reserve
+        # one retry when the queue is full, taking the least recent attempt first.
+        waiting = [f for f in new if f["id"] in pending_files]
+        waiting.sort(key=lambda f: done[f["id"]].get("attempted_at", 0))
+        fresh = [f for f in new if f["id"] not in pending_files]
+        if waiting and fresh and limit > 1:
+            new = fresh[:limit-1] + waiting + fresh[limit-1:]
+        else:
+            new = fresh + waiting
     todo = new if limit is None else new[:limit]
     settings = _transcription_config()
     os.makedirs(AUDIO_DIR, exist_ok=True)
-    for f in todo:
-        fid = f["id"]
-        try:
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", fid):
-                raise ValueError("Invalid recording ID")
-            if pending := pending_files.get(fid):
-                processed.append((pending["meta"], fmt_dur(pending["meta"].get("duration")),
-                                  len(pending["transcript"]), fid, done[fid]["note"], pending["audio"],
-                                  pending["transcript"], pending["segments"]))
-                continue
-            meta = api_get(tok, f"files/{fid}")
-            if isinstance(meta.get("data"), dict):
-                meta = meta["data"]
-            meta.setdefault("id", fid)
-            if not meta.get("start_at"):
-                meta["start_at"] = f.get("start_at")
-            if not meta.get("duration"):
-                meta["duration"] = f.get("duration")
-            url = meta.get("presigned_url") or meta.get("presignedUrl")
-            if not url:
-                raise RuntimeError("no presigned_url")
-            audio_path = os.path.join(AUDIO_DIR, f"{fid}.mp3")
-            _download_recording(url, audio_path, meta.get("duration"))
-            transcript, segments = transcribe_file(audio_path, groq_key(settings), context_hint=str(meta.get("name") or ""), settings=settings)
-            if not transcript.strip():
-                raise RuntimeError("empty transcript")
-            note = write_note(meta, transcript, audio_path, transcription_model=settings.get("PLAUD_GROQ_MODEL") or GROQ_MODEL)
-            done[fid] = {
-                "note": note, "at": int(time.time()),
-                "chars": len(transcript), "segments": len(segments),
-                "name": meta.get("name"),
-            }
-            if not notify:
-                done[fid]["pending"] = {
-                    "audio": audio_path, "transcript": transcript, "segments": segments,
-                    "meta": {key: meta.get(key) for key in ("id", "name", "duration")},
-                }
-            state["done"] = done
-            save_state(state)
-            processed.append((meta, fmt_dur(meta.get("duration")), len(transcript),
-                              fid, note, audio_path, transcript, segments))
-            log(f"ok {fid} {len(transcript)}chars segs={len(segments)} -> {note}")
-        except Exception as e:
-            failed.append((f.get("name") or fid, str(e)[:120]))
-            log(f"fail {fid}: {type(e).__name__}")
-
     unsent = []
     indexed = 0
-    for meta, dur, chars, fid, note, audio_path, transcript, segments in processed:
+    stream = _transcribed_recordings(todo, tok, settings, state, pending_files, failed, notify)
+    for meta, dur, chars, fid, note, audio_path, transcript, segments in stream:
+        processed += 1
         name = meta.get("name") or fid
         rel = f"02_work/plaud-inbox/{os.path.basename(note)}"
         res = None
@@ -1065,20 +1108,28 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
                         exists = conn.execute("SELECT 1 FROM items WHERE id = ?", (iid,)).fetchone()
                         deleted = ne._item_deleted(conn, iid)
                     if deleted or exists:
-                        done[fid].pop("pending", None)
-                        save_state(state)
-                        if exists:
+                        if not deleted:
+                            if ne.resume_plaud_views(iid, fid):
+                                raise ValueError("Required views pending")
                             indexed += 1
+                        done[fid].pop("pending", None)
+                        done[fid].pop("attempted_at", None)
+                        save_state(state)
                         continue
                 res = ne.process_plaud_note(note, meta, transcript, segments=segments, audio_path=audio_path)
+                if not notify and res and res.get("pending_views"):
+                    res = None
             except Exception as e:
                 log(f"notes_engine fail {fid}: {type(e).__name__}")
 
         if res:
             indexed += 1
             if done[fid].pop("pending", None):
+                done[fid].pop("attempted_at", None)
                 save_state(state)
         elif not notify:
+            done[fid]["attempted_at"] = time.time_ns()
+            save_state(state)
             failed.append((name, "Notes Desk에서 노트를 색인하지 못했습니다."))
         if not notify:
             continue
@@ -1124,7 +1175,7 @@ def _sync_recordings(*, check: bool, dry: bool, mark: bool, retry_all: bool,
     if failed and notify:
         out("⚠️ 실패: " + " / ".join(f"{n} ({e})" for n, e in failed))
     status = "partial" if indexed and failed else "error" if failed else "complete"
-    return {**_sync_result(status, discovered=len(new), imported=indexed if not notify else len(processed),
+    return {**_sync_result(status, discovered=len(new), imported=indexed if not notify else processed,
                            failed=len(failed)), "provider_total": len(files)}
 
 

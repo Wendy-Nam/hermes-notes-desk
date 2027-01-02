@@ -226,6 +226,140 @@ class PlaudCoreViewsTest(unittest.TestCase):
             self.assertNotIn("pending", plaud_sync.load_state()["done"]["123abc"])
             self.assertEqual(index.call_count, 2)
 
+    def test_one_semantic_index_per_recording_without_blocking_other_views(self):
+        engine.set_workspace_preferences(recording_detailed_note=True)
+        with (
+            patch.object(engine, "refine_transcript_text", return_value=self.raw),
+            patch.object(engine, "index_item_embeddings") as embed,
+            patch.object(engine, "llm_chat", return_value=("Body", "fixture")),
+        ):
+            result = engine.process_plaud_note(self.source, {"id": "123abc"}, self.raw)
+            self.assertEqual(result["views"], ["detailed", "brief"])
+            embed.assert_called_once_with(self.item_id)
+
+    def test_view_guard_blocks_duplicate_but_not_other_templates_or_items(self):
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        engine.sync_index()
+        entered, release = threading.Event(), threading.Event()
+
+        def draft(*_a, **_kw):
+            entered.set()
+            if not release.wait(3):
+                raise RuntimeError("test timeout")
+            return "Generated view", "fixture"
+
+        with (patch.object(engine, "llm_chat", side_effect=draft) as chat,
+              ThreadPoolExecutor(max_workers=1) as pool):
+            first = pool.submit(engine.generate_view, self.item_id, "brief")
+            try:
+                self.assertTrue(entered.wait(2))
+                with self.assertRaisesRegex(ValueError, "이미"):
+                    engine.generate_view(self.item_id, "brief")
+                with engine._generation_slot(self.item_id, "detailed"), engine._generation_slot("other", "brief"):
+                    self.assertEqual(chat.call_count, 1)
+            finally:
+                release.set()
+            self.assertTrue(first.result()["ok"])
+        with engine._generation_slot(self.item_id, "brief"):
+            pass
+
+    def test_corrupt_seen_state_never_reimports_the_archive(self):
+        path = engine.STATE_DIR / "invalid.json"
+        for broken in ('{"done":', '{"done": []}', '[]', '{}'):
+            path.write_text(broken)
+            with patch.object(plaud_sync, "STATE_PATH", str(path)), self.assertRaises(ValueError):
+                plaud_sync.load_state()
+            self.assertEqual(path.read_text(), broken)
+
+    def test_managed_partial_import_resumes_missing_only_and_preserves_manual_text(self):
+        folder = engine.STATE_DIR / "plaud"
+        folder.mkdir()
+        self.note_dir()
+        engine.set_workspace_preferences(recording_detailed_note=True)
+        with (
+            patch.multiple(plaud_sync, STATE_DIR=str(folder), STATE_PATH=str(folder / "seen.json"), AUDIO_DIR=str(folder)),
+            patch.object(plaud_sync, "ensure_token", return_value={}),
+            patch.object(plaud_sync, "list_files", return_value=[{"id": "123abc"}]),
+            patch.object(plaud_sync, "groq_key", side_effect=AssertionError("Unexpected transcription")),
+            patch.object(plaud_sync, "log"),
+            patch.object(engine, "refine_transcript_text", return_value=self.raw),
+            patch.object(engine, "llm_chat", side_effect=[("Existing", "fixture"), RuntimeError, ("Restored brief", "fixture")]) as chat,
+        ):
+            pending = {"meta": {"id": "123abc"}, "audio": "", "transcript": self.raw, "segments": []}
+            plaud_sync.save_state({"done": {"123abc": {"note": str(self.source), "pending": pending}}})
+            def run():
+                return plaud_sync._sync_recordings(check=False, dry=False, mark=False, retry_all=False, limit=4, notify=False)
+            self.assertEqual(run()["failed"], 1)
+            self.assertIn("pending", plaud_sync.load_state()["done"]["123abc"])
+            detail = self.note_dir() / "views/detailed.md"
+            detail.write_text("Manual detailed text")
+            self.assertEqual(run()["imported"], 1)
+            self.assertEqual(detail.read_text(), "Manual detailed text")
+            self.assertIn("Restored brief", (self.note_dir() / "views/brief.md").read_text())
+            self.assertEqual(chat.call_count, 3)
+            self.assertNotIn("pending", plaud_sync.load_state()["done"]["123abc"])
+            self.assertEqual(run()["discovered"], 0)
+
+    def test_first_note_indexed_before_next_transcription(self):
+        folder = engine.STATE_DIR / "queue"
+        events = []
+        def transcribe(path, *_a, **_kw):
+            events.append("transcribe " + Path(path).stem)
+            return self.raw, []
+        def index(path, meta, *a, **kw):
+            events.append("note " + meta["id"])
+            return {"item_id": meta["id"]}
+        with (
+            patch.multiple(plaud_sync, STATE_DIR=str(folder), STATE_PATH=str(folder / "seen.json"), AUDIO_DIR=str(folder)),
+            patch.object(plaud_sync, "ensure_token", return_value={}),
+            patch.object(plaud_sync, "list_files", return_value=[{"id": "first"}, {"id": "second"}]),
+            patch.object(plaud_sync, "api_get", side_effect=lambda *a: {"presigned_url": "https://example.test/file"}),
+            patch.object(plaud_sync, "_download_recording"), patch.object(plaud_sync, "groq_key", return_value=""),
+            patch.object(plaud_sync, "transcribe_file", side_effect=transcribe),
+            patch.object(plaud_sync, "write_note", return_value=str(self.source)), patch.object(plaud_sync, "log"),
+            patch.object(engine, "process_plaud_note", side_effect=index),
+        ):
+            self.assertEqual(plaud_sync._sync_recordings(check=False, dry=False, mark=False,
+                             retry_all=False, limit=4, notify=False)["imported"], 2)
+            self.assertEqual(events, ["transcribe first", "note first", "transcribe second", "note second"])
+
+    def test_settings_treat_interrupted_sync_as_failed_without_touching_its_log(self):
+        import fcntl
+        guard = engine.STATE_DIR / "sync.guard"
+        with patch.multiple(plaud_sync, STATE_DIR=str(engine.STATE_DIR), LOCK_PATH=str(engine.STATE_DIR / "sync")):
+            plaud_sync._save_sync_run(plaud_sync._utc_timestamp(), plaud_sync._sync_result("running"))
+            with guard.open("w") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                self.assertEqual(plaud_sync._run_for_settings()["status"], "running")
+            self.assertEqual(plaud_sync._run_for_settings()["status"], "error")
+            self.assertEqual(plaud_sync._last_sync_run()["status"], "running")
+
+    def test_retries_share_capacity_with_new_recordings(self):
+        pending = {str(i): {"pending": {"meta": {"id": str(i)}}, "attempted_at": i} for i in [3, 2, 1, 4]}
+        files = [{"id": fid} for fid in [*pending, "new", "new2", "new3", "new4"]]
+        with (
+            patch.object(plaud_sync, "ensure_token", return_value={}),
+            patch.object(plaud_sync, "list_files", return_value=files),
+            patch.object(plaud_sync, "load_state", return_value={"done": pending}),
+            patch.object(plaud_sync, "AUDIO_DIR", str(engine.STATE_DIR)),
+            patch.object(plaud_sync, "_transcribed_recordings", return_value=[]) as stream,
+        ):
+            plaud_sync._sync_recordings(check=False, dry=False, mark=False, retry_all=False, limit=4, notify=False)
+            self.assertEqual([f["id"] for f in stream.call_args.args[0]], ["new", "new2", "new3", "1"])
+
+    def test_concurrent_transcript_edit_invalidates_unpublished_summary(self):
+        engine.sync_index()
+        def mutate(*args, **kwargs):
+            with closing(engine.get_db()) as conn, conn:
+                engine._record_view_change(conn, self.item_id, "refined", deleted=False)
+            return "Stale", "fixture"
+        with patch.object(engine, "llm_chat", side_effect=mutate), self.assertRaisesRegex(ValueError, "전사문"):
+            engine.generate_view(self.item_id, "brief")
+        self.assertFalse((self.note_dir() / "views/brief.md").exists())
+        with engine._generation_slot(self.item_id, "brief"):
+            pass
+
     def test_sync_and_old_db_migration_keep_files_and_exclude_legacy_content(self):
         source_before = self.source.read_bytes()
         companion_before = self.companion.read_bytes()

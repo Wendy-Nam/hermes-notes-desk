@@ -35,7 +35,7 @@ from collections import Counter
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from functools import lru_cache, partial
+from functools import lru_cache, partial, wraps
 from html import escape
 from pathlib import Path
 from typing import Any, Callable
@@ -3340,6 +3340,26 @@ def _write_lecture_sections(source: str, draft_section, *, section_chars: int = 
     return "\n\n".join(content for content, _ in written), written[0][1]
 
 
+@contextmanager
+def _generation_slot(item_id: str, key: str):
+    """Non-blocking across workers. Never keep a DB transaction open for model I/O."""
+    lock_id = hashlib.sha256(json.dumps([item_id, key]).encode()).hexdigest()
+    with _rag_index_lock("generation-" + lock_id, blocking=False) as acquired:
+        if not acquired:
+            raise ValueError("같은 노트 작업이 이미 진행 중입니다. 완료 후 확인해 주세요.")
+        yield
+
+
+def _guard_view(func):
+    @wraps(func)
+    def guarded(item_id, template_key, **options):
+        key = generation_view_key(template_key, options.get("difficulty", "standard"))
+        with _generation_slot(item_id, key):
+            return func(item_id, template_key, **options)
+    return guarded
+
+
+@_guard_view
 def generate_view(
     item_id: str,
     template_key: str,
@@ -3367,6 +3387,7 @@ def generate_view(
         raise ValueError("지원하지 않는 시각 자료 설정입니다.")
     with closing(get_db()) as conn:
         revision, deleted = _view_state(conn, item_id, view_key)
+        transcript_state = _view_state(conn, item_id, "refined")
         if _item_deleted(conn, item_id):
             raise ValueError("노트를 찾을 수 없습니다.")
     if expected_revision is not None and expected_revision != revision:
@@ -3547,6 +3568,8 @@ def generate_view(
             conn.execute("BEGIN IMMEDIATE")
             if _item_deleted(conn, item_id) or _view_state(conn, item_id, view_key)[0] != revision:
                 raise ValueError("보기가 바뀌었습니다. 새로고침 후 다시 시도해 주세요.")
+            if _view_state(conn, item_id, "refined") != transcript_state:
+                raise ValueError("전사문이 바뀌었습니다. 새로고침 후 다시 시도해 주세요.")
             if not get_template_def(template_key):
                 raise ValueError("템플릿을 찾을 수 없습니다.")
             path = d / "views" / f"{view_key}.md"
@@ -3652,6 +3675,34 @@ def process_plaud_note(
     )
 
 
+def _guard_recording(func):
+    @wraps(func)
+    def guarded(item_id, *args, **options):
+        with _generation_slot(item_id, ":recording"):
+            return func(item_id, *args, **options)
+    return guarded
+
+
+@_guard_recording
+def resume_plaud_views(item_id: str, plaud_id: str) -> list[str]:
+    """Repair interrupted imports without replacing completed, edited or deleted views."""
+    meta = load_meta(item_id)
+    if meta.get("plaud_id") != plaud_id or _is_google_meet(meta):
+        raise ValueError("녹음 출처가 일치하지 않습니다.")
+    directory = item_dir(item_id)
+    with closing(get_db()) as conn:
+        if _item_deleted(conn, item_id):
+            return []
+        revisions = {key: _view_state(conn, item_id, key) for key in ("detailed", "brief")}
+    missing = _missing_recording_views(directory, meta)
+    for key in missing:
+        revision, deleted = revisions[key]
+        if not deleted:
+            generate_view(item_id, key, expected_revision=revision, _sync_primary=False)
+    return [key for key in _missing_recording_views(directory, meta) if not revisions[key][1]]
+
+
+@_guard_recording
 def process_recording(
     item_id: str, transcript: str, segments: list[dict[str, Any]] | None, *,
     orig_title: str, recorded_at: str, duration: str, audio_path: str,
@@ -3659,6 +3710,11 @@ def process_recording(
 ) -> dict[str, Any]:
     d = item_dir(item_id)
     upload = source.get("source_type") == "audio_upload"
+    with closing(get_db()) as conn:
+        if _item_deleted(conn, item_id):
+            raise ValueError("삭제된 노트입니다.")
+        before = {row[0]: row[1] for row in conn.execute(
+            "SELECT view_key, revision FROM note_view_changes WHERE item_id = ?", (item_id,))}
 
     raw_file = d / "raw.txt"
     ts_raw = _read_transcript(raw_file)
@@ -3770,6 +3826,8 @@ def process_recording(
         if recommended:
             view_jobs.append((rec_tpl, {"model": force_model, "_sync_primary": False if detailed else "always"}))
 
+        for key, options in view_jobs:
+            options.update(_defer_embeddings=True, expected_revision=before.get(key, 0))
         if len(view_jobs) > 1 and len(ts_raw.strip()) >= 400:
             def _run_rec_view(job: tuple[str, dict[str, Any]]):
                 k, kw = job
@@ -3796,11 +3854,11 @@ def process_recording(
             learn_glossary_from_item(item_id)
         except Exception as exc:
             _LOG.warning("process_recording.learn_glossary_from_item fallback (%s)", type(exc).__name__)
-        if not generated_views:
-            try:
-                index_item_embeddings(item_id)
-            except Exception as exc:
-                _LOG.warning("process_recording.index_item_embeddings fallback (%s)", type(exc).__name__)
+        # Each committed view marked the item dirty. Build embeddings once from the final set.
+        try:
+            index_item_embeddings(item_id)
+        except Exception as exc:
+            _LOG.warning("process_recording.index_item_embeddings fallback (%s)", type(exc).__name__)
 
     primary_md = _read_transcript(d / "views" / "brief.md") or _read_transcript(d / "views" / "detailed.md") or refined[:3000]
     short_lines = [ln.strip().replace("**", "") for ln in primary_md.splitlines() if ln.strip() and not ln.startswith("#") and not ln.startswith("```")][:4]
@@ -3816,7 +3874,7 @@ def process_recording(
         **({
             "refinement_pending": bool(meta.get("refinement_pending")),
             "pending_views": _missing_recording_views(d, load_meta(item_id)),
-        } if upload else {}),
+        } if upload or source.get("plaud_id") else {}),
     }
 
 
