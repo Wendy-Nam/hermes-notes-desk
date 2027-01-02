@@ -1823,12 +1823,12 @@ if (location.hash.startsWith('#nd-share=')) {
       </div>
     </div>
 
-    <div class="generation-notice" id="generationNotice" role="region" aria-label="템플릿 생성 상태" hidden>
-      <span class="generation-notice-copy" id="generationNoticeCopy" role="status" aria-live="polite"></span>
+    <div class="generation-notice" id="generationNotice" data-state="failed" role="region" aria-label="노트 생성 실패" hidden>
+      <span class="generation-notice-copy" id="generationNoticeCopy" role="alert"></span>
       <div class="generation-notice-actions">
         <button type="button" class="btn btn-sm" id="generationExistingSummary" hidden>기존 요약 열기</button>
-        <button type="button" class="btn btn-primary btn-sm" id="generationRetry" hidden>다시 시도</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="generationDismiss" hidden>닫기</button>
+        <button type="button" class="btn btn-primary btn-sm" id="generationRetry">다시 시도</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="generationDismiss">닫기</button>
       </div>
       <details class="generation-preview" id="generationPreview" hidden>
         <summary id="generationPreviewHeading">저장되지 않은 초안 · 생성 실패</summary>
@@ -3196,47 +3196,37 @@ function setGenerationStatus(itemId, viewKey, entry) {
   renderGenerationNotice();
 }
 
-function currentGenerationStatus() {
-  return Object.values(generationStatuses).filter(entry => entry.item_id === state.currentId)
+function currentGenerationFailure() {
+  return Object.values(generationStatuses).filter(entry => entry.item_id === state.currentId && entry.status === "failed")
     .sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0))[0];
 }
 
 function renderGenerationNotice() {
   const notice = document.getElementById("generationNotice");
   if (!notice) return;
-  const entry = currentGenerationStatus();
+  const entry = currentGenerationFailure();
   notice.hidden = !entry;
   if (!entry) return;
-  const failed = entry.status === "failed";
+  // A single floating indicator handles running jobs. Only failures need recovery actions here.
   const label = viewLabel(entry.view_key);
-  notice.dataset.state = failed ? "failed" : "running";
   const copy = document.getElementById("generationNoticeCopy");
-  copy.setAttribute("role", failed ? "alert" : "status");
-  const summaryExists = Boolean(state.detail?.views?.brief && entry.view_key !== "brief");
-  const showExisting = summaryExists && state.activeView !== "brief";
-  const summaryIsProvider = state.detail?.meta?.source_type === "google_meet";
+  const showExisting = Boolean(state.detail?.views?.brief && entry.view_key !== "brief" && state.activeView !== "brief");
   const preview = typeof entry.preview_text === "string" ? entry.preview_text.slice(0, 2000) : "";
   const retrying = pendingViewChanges.has(viewChangeKey(entry.item_id, entry.view_key));
   const dot = document.createElement("span");
   dot.className = "generation-dot";
   dot.setAttribute("aria-hidden", "true");
   const msg = document.createElement("span");
-  msg.textContent = failed
-    ? `${label} 생성 실패 · ${entry.error || "다시 시도해 주세요."}`
-    : entry.status === "starting"
-      ? `${label} 생성 요청 중…`
-      : `${label} 생성 중… 완료되면 새 탭으로 열립니다.${summaryIsProvider && showExisting ? " Google Meet 기본 요약을 먼저 볼 수 있습니다." : ""}`;
+  msg.textContent = `${label} 생성 실패 · ${entry.error || "다시 시도해 주세요."}`;
   copy.replaceChildren(dot, msg);
-  const retryBtn = document.getElementById("generationRetry");
-  retryBtn.hidden = !failed;
-  retryBtn.disabled = !failed || retrying;
-  document.getElementById("generationDismiss").hidden = !failed;
+  document.getElementById("generationRetry").disabled = retrying;
   document.getElementById("generationExistingSummary").hidden = !showExisting;
   const previewPanel = document.getElementById("generationPreview");
-  previewPanel.hidden = !failed || !preview;
-  if (!failed) previewPanel.open = false;
+  if (previewPanel.dataset.viewKey !== entry.view_key || !preview) previewPanel.open = false;
+  previewPanel.dataset.viewKey = entry.view_key;
+  previewPanel.hidden = !preview;
   document.getElementById("generationPreviewHeading").textContent = "저장되지 않은 초안 · 생성 실패";
-  document.getElementById("generationPreviewText").textContent = failed ? preview : "";
+  document.getElementById("generationPreviewText").textContent = preview;
 }
 
 function updateGenerationPreview(itemId, viewKey, text) {
@@ -3250,12 +3240,12 @@ function updateGenerationPreview(itemId, viewKey, text) {
 document.getElementById("generationExistingSummary").addEventListener("click", () => selectView("brief"));
 document.getElementById("generationRetry").addEventListener("click", () => retryGenerationStatus());
 document.getElementById("generationDismiss").addEventListener("click", () => {
-  const entry = currentGenerationStatus();
+  const entry = currentGenerationFailure();
   if (entry?.status === "failed") setGenerationStatus(entry.item_id, entry.view_key, null);
 });
 
 function retryGenerationStatus() {
-  const entry = currentGenerationStatus();
+  const entry = currentGenerationFailure();
   if (entry?.status !== "failed" || !state.currentId || pendingViewChanges.has(viewChangeKey(entry.item_id, entry.view_key))) return;
   const action = {itemId: entry.item_id, viewKey: entry.view_key, kind: "generate", payload: entry.payload, reveal: true};
   runViewChange(action).catch(error => toast(error.message, 6000));
