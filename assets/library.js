@@ -1600,3 +1600,46 @@ window.noteReading = (() => {
   });
   return { mount, annotations, update, close, date };
 })();
+
+// Reader popups follow the actual trigger, including in short desktop windows.
+(() => {
+  const controls = [['rdSwitch','rdChoices'],['rdInfo','rdProperties'],['toolsBtn','toolsMenu']];
+  let frame = 0;
+  function position() {
+    frame = 0;
+    const gutter = 12, gap = 5, viewport = window.visualViewport;
+    const left = (viewport?.offsetLeft ?? 0) + gutter;
+    const top = (viewport?.offsetTop ?? 0) + gutter;
+    const right = left + (viewport?.width ?? document.documentElement.clientWidth) - 2*gutter;
+    const bottom = top + (viewport?.height ?? innerHeight) - 2*gutter;
+    for (const [trigger, id] of controls) {
+      const button = document.getElementById(trigger), menu = document.getElementById(id);
+      if (!button || !menu || button.getAttribute('aria-expanded') !== 'true' || !menu.getClientRects().length) continue;
+      const box = button.getBoundingClientRect();
+      const below = bottom - box.bottom - gap, above = box.top - gap - top;
+      const up = below < Math.min(200, menu.scrollHeight) && above > below;
+      menu.style.setProperty('--pop-height', `${Math.max(0, up ? above : below)}px`);
+      menu.style.setProperty('--pop-width', `${Math.max(0, right-left)}px`);
+      const anchor = id === 'toolsMenu' ? box.right - menu.offsetWidth : box.left;
+      const x = Math.max(left, Math.min(anchor, right - menu.offsetWidth));
+      const y = up ? box.top - gap - menu.offsetHeight : box.bottom + gap;
+      menu.style.setProperty('--pop-x', `${x}px`);
+      menu.style.setProperty('--pop-y', `${Math.max(top, Math.min(y, bottom-menu.offsetHeight))}px`);
+    }
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(position);
+  }
+  function sync() {
+    const visible = controls.some(([trigger]) => document.getElementById(trigger)?.getAttribute('aria-expanded') === 'true');
+    const listen = visible ? 'addEventListener' : 'removeEventListener';
+    document[listen]('scroll', schedule, true);
+    window[listen]('resize', schedule);
+    window.visualViewport?.[listen]('resize', schedule);
+    window.visualViewport?.[listen]('scroll', schedule);
+    if (visible) position();
+  }
+  new MutationObserver((events) => {
+    if (events.some(({target}) => controls.some(([trigger]) => trigger === target.id))) sync();
+  }).observe(document.documentElement,{attributes:true,attributeFilter:['aria-expanded'],subtree:true});
+})();

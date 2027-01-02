@@ -3647,3 +3647,19 @@
 #chatPane .chat-session-list [hidden] {
   display: none !important;
 }
+
+/* Keep the popup attached to the reader control instead of docking it in a corner. */
+#readerCard #viewBar #rdChoices,
+#readerCard #viewBar #toolsMenu,
+#readerCard .rd-info #rdProperties {
+  position: fixed;
+  inset: var(--pop-y, auto) auto auto var(--pop-x, auto);
+  margin: 0;
+  max-width: var(--pop-width, calc(100vw - 24px));
+  max-height: min(var(--pop-height, 68dvh), 460px);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+#readerCard #viewBar #rdChoices { width: 288px; }
+#readerCard #viewBar #toolsMenu { width: 252px; }
+#readerCard .rd-info #rdProperties { width: 320px; }
