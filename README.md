@@ -6,6 +6,12 @@ A self-hosted workspace for reading, searching, and organizing documents and tra
 
 [Android client: build and connect](android/README.md) · Android 11+, an existing HTTPS server, and no embedded server address. Open **앱 연결 → 앱에서 열기** in the web sidebar on your phone, verify the server, then confirm in the app.
 
+### Optional reading layout
+
+Choose **집중 읽기** in the sidebar or in the note’s **도구** menu. **기존 화면** returns to the regular layout without reloading the note. The choice is per browser, not per account. To preview without changing the default, append `?layout=focus` (or `&layout=focus` on a note URL). Use `layout=classic` to force the original view. **도구 → 집중 읽기를 기본으로 설정** saves the preview.
+
+**목록** reopens the library; **목차** appears on notes with at least two sections. **녹음 듣기** is available for transcripts with audio. **설정 → PLAUD / Google Meet** takes you to the existing integration settings without starting a sync.
+
 ## Start with a document
 
 Use Python 3.10 or later with SQLite FTS5, then run from the checkout.
