@@ -66,6 +66,16 @@ class YouTubePreferenceTest(unittest.TestCase):
                 self.assertEqual(self.imported(analyze_video=False), "apify_subtitles")
         self.gemini.assert_not_called()
 
+    @patch.dict(os.environ, APIFY_ON)
+    def test_caption_fallback_only_once_on_miss(self):
+        self.with_captions()
+        self.assertEqual(self.imported(analyze_video=False, templates=()), 'subtitles')
+        self.apify.assert_not_called()
+        self.captions = ''
+        self.assertEqual(self.imported(analyze_video=False, templates=()), 'apify_subtitles')
+        self.apify.assert_called_once()
+        self.gemini.assert_not_called()
+
     def test_default_keeps_free_captions_first(self):
         self.with_captions()
         self.assertEqual(self.imported(), "subtitles")

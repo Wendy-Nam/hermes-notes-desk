@@ -249,3 +249,7 @@ Under **Settings → AI connections → JEV**, enter, rotate or clear the API ke
 ### Project folders
 
 Nest and move folders via drag and drop or the menu on each folder. Editing a folder never moves or duplicates source files.
+
+### Short summaries on import
+
+Set `NOTES_DESK_AUTO_BRIEF=1` on the web service to request the existing **요약** view on new imports even without optional templates. This can incur provider charges. Existing summaries, reused documents and managed Meet summaries are not rewritten. No backfill runs. The picker shows four relevant templates first; search and **더보기** still reach all templates. Set `NOTES_DESK_YOUTUBE_APIFY=1` with an Apify connection to enable the separately billed caption fallback for public videos. The service forwards the flag, not the token, to URL workers.

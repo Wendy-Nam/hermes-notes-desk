@@ -240,6 +240,9 @@ def _call_engine(func, *args, _on_preview=None, **kwargs) -> Any:
         for key in ("NOTES_DESK_SETTINGS_ADMIN_LOGIN", "NOTES_DESK_HERMES_TUTOR_LOGIN"):
             if key in os.environ:
                 env[key] = os.environ[key]
+    # Forward the opt-in for caption retrieval, not credentials or the host environment.
+    if func is doc_ingest.ingest_url and "NOTES_DESK_YOUTUBE_APIFY" in os.environ:
+        env["NOTES_DESK_YOUTUBE_APIFY"] = "1" if os.environ["NOTES_DESK_YOUTUBE_APIFY"] == "1" else "0"
     env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
     command = ["docker", "exec", "-i", "-u", user, *env_args, container, "python3", "-c", script]
     pdf_upload = func is doc_ingest.ingest_file and bool(args) and Path(args[0]).suffix.lower() == ".pdf"
@@ -278,6 +281,41 @@ def _add_audio_availability(metadata: dict[str, Any], result: dict[str, Any]) ->
     result["has_audio"] = path is not None and path.is_file()
 
 
+_BRIEF_JOBS = frozenset({"ingest_url", "ingest_notion", "ingest_file", "ingest_video", "ingest_audio", "rollup"})
+
+
+def _with_import_brief(result, progress):
+    """Add the existing brief template after a successful new import, even without optional views."""
+    if (not isinstance(result, dict) or not result.get("ok") or result.get("error")
+            or result.get("reused") or result.get("status") == "unchanged"):
+        return result
+    key = result.get("item_id")
+    if not isinstance(key, str) or not SAFE_ID_RE.fullmatch(key):
+        return result
+    folder = ne.ITEMS_DIR / key
+    try:
+        if (folder.is_symlink() or (folder / "views" / "brief.md").exists()
+                or "brief" in (result.get("views") or []) or "brief" in (result.get("pending_views") or [])
+                or not ne.item_available(key) or ne.view_revision(key, "brief")):
+            return result
+        if ne.load_meta(key).get("source_type") == "google_meet":
+            return result
+        progress("요약 만드는 중")
+        view = _call_engine(ne.generate_view, key, "brief", visual="none", expected_revision=0, _sync_primary=False)
+        if not view.get("ok"):
+            raise ValueError("summary unavailable")
+        if not view.get("skipped") and isinstance(result.get("views"), list):
+            return {**result, "views": [*result["views"], "brief"]}
+    except Exception:
+        # The material is already saved. Do not retry the import or expose provider details.
+        if (folder / "views" / "brief.md").is_file():
+            return result
+        message = "원본은 저장했지만 요약은 만들지 못했어요. 노트에서 ‘요약’을 선택해 다시 시도하세요."
+        return {**result, "pending_views": [*(result.get("pending_views") or []), "brief"],
+                "warning": " ".join(filter(None, [result.get("warning"), message]))}
+    return result
+
+
 def start_job(label: str, fn, *, preview_owner: str | None = None) -> str:
     jid = secrets.token_hex(6)
     with JOBS_LOCK:
@@ -292,6 +330,8 @@ def start_job(label: str, fn, *, preview_owner: str | None = None) -> str:
     def _worker():
         try:
             result = fn(publish_preview) if preview_owner is not None else fn()
+            if label in _BRIEF_JOBS and os.environ.get("NOTES_DESK_AUTO_BRIEF") == "1":
+                result = _with_import_brief(result, publish_preview)
             with JOBS_LOCK:
                 job.update(status="done", result=result)
                 job.pop("preview_text", None)
@@ -1108,6 +1148,7 @@ class NotesHandler(BaseHTTPRequestHandler):
         if path == "/api/templates":
             return self.send_settings_result("템플릿 불러오기", lambda: {
                 "templates": ne.load_templates(),
+                "auto_brief": os.environ.get("NOTES_DESK_AUTO_BRIEF") == "1",
                 "generation_options": _call_engine(ne.template_generation_options),
             })
 

@@ -1229,6 +1229,8 @@ if (location.hash.startsWith('#nd-share=')) {
   .template-more { margin-top: 12px; }
   .template-more summary { cursor: pointer; font-size: var(--text-sm); font-weight: 650; color: var(--ink); }
   .template-more .template-grid { margin-top: 8px; }
+  #templateChoices .template-choice[hidden], #templateMore[hidden], #briefDefaultHint[hidden] { display:none !important; }
+  #briefDefaultHint { padding:8px 20px; text-align:center; }
   .template-choice {
     display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; min-height: 64px;
     padding: 9px; border: 1px solid var(--rule-strong); border-radius: 9px; cursor: pointer;
@@ -2058,6 +2060,7 @@ if (location.hash.startsWith('#nd-share=')) {
     <fieldset id="templateChoices" class="template-choices" onchange="updateTemplatePickerButton(this.form)">
       <legend>템플릿 선택</legend>
     </fieldset>
+    <button type="button" style="align-self:center;flex:none;min-height:36px" class="btn btn-ghost btn-sm" id="templateMore" aria-controls="templateChoices" aria-expanded="false" hidden>더보기</button>
     <div class="template-settings" id="templateLevelSettings" hidden>
       <label for="templateLevel">교재 난이도</label>
       <select id="templateLevel" class="btn btn-sm" name="difficulty" onchange="updateTemplatePickerButton(this.form)">
@@ -2302,6 +2305,7 @@ if (location.hash.startsWith('#nd-share=')) {
       <button id="startResearch" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6"/></svg><span>웹에서 자료 찾기</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     </div>
     </div>
+    <small class="form-note" id="briefDefaultHint" hidden>원본 + 요약 · 새 자료마다 요약을 자동으로 만들어요.</small>
     <div class="ingest-footer"><button class="btn" type="button" id="ingestClose" onclick="closeIngestModal()">취소</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
   </form>
 </dialog>
@@ -2537,6 +2541,11 @@ async function reqJson(url, opts = {}) {
 }
 
 // Polls are independent. Only the active job owns the stage label, never the action toast.
+function showBriefDefault(enabled) {
+  state.autoBrief = enabled === true;
+  if(state.autoBrief) document.querySelector('#ndBatchMode option[value=combined]').textContent='원본 + 요약 + 통합 노트';
+  document.getElementById('briefDefaultHint').hidden = !state.autoBrief;
+}
 const jobProgress = (() => {
   const root = document.getElementById('jobProgress');
   const name = root.querySelector('[data-job-name]');
@@ -5524,6 +5533,8 @@ async function openTemplatePicker() {
   const choices = document.getElementById("templateChoices");
   const form = choices.form;
   const search = document.getElementById('templateSearch');
+  const more = document.getElementById('templateMore');
+  more.hidden=true;
   search.value=''; search.disabled=true;
   document.getElementById('templateOwn').hidden=true;
   document.getElementById('templateOwn').setAttribute('aria-pressed','false');
@@ -5562,9 +5573,16 @@ async function openTemplatePicker() {
     status.textContent = `템플릿을 불러오지 못했습니다. ${error.message}`;
     return;
   }
-  const options = templateOptions();
+  const allOptions = templateOptions();
+  const meta = state.detail.meta;
+  const study = meta.kind === 'study';
+  const video = study && ['youtube','video'].includes(meta.source_type);
+  const core = study ? (video ? ['brief','video_summary','easy','study_guide'] : ['brief','study_guide','executive','easy'])
+    : ['brief','detailed',meta.recommended_template || meta.category,'timeline','meeting'];
+  const priority = [...new Set(core)].map(key => allOptions.find(o => o.key === key)).filter(Boolean);
+  const options = [...priority, ...allOptions.filter(o => !priority.includes(o))];
   status.textContent = options.length ? "" : "등록된 템플릿이 없습니다.";
-  const selected = options.find(option => !option.generated)?.key || options[0]?.key;
+  const selected = options.slice(0,4).find(option => !option.generated)?.key || options[0]?.key;
   const current = templateForView(state.activeView)?.template_key || state.activeView;
   const descriptions = {
     detailed:'내용과 맥락을 빠짐없이 정리', brief:'바쁜 날 빠르게 읽는 핵심 내용',
@@ -5588,12 +5606,16 @@ async function openTemplatePicker() {
   const rows=[...choices.querySelectorAll('label')];
   const own=document.getElementById('templateOwn');
   own.hidden=!rows.some(row=>row.dataset.own==='true');
+  let expanded=false;
   const filter=()=>{
     const needle=search.value.normalize('NFC').toLowerCase().trim();
     const mine=own.getAttribute('aria-pressed')==='true';
     let count=0;
-    for (const row of rows){
-      row.hidden=(mine&&row.dataset.own!=='true')||!row.textContent.normalize('NFC').toLowerCase().includes(needle);
+    more.hidden=!!needle||mine||rows.length<=4;
+    more.setAttribute('aria-expanded',String(expanded));
+    more.textContent=expanded?'접기':`더보기 · ${Math.max(0,rows.length-4)}개`;
+    for (const [index,row] of rows.entries()){
+      row.hidden=(!needle&&!mine&&!expanded&&index>=4)||(mine&&row.dataset.own!=='true')||!row.textContent.normalize('NFC').toLowerCase().includes(needle);
       if(!row.hidden)count++;
     }
     document.getElementById('templateNone').hidden=!!count||!rows.length;
@@ -5602,6 +5624,11 @@ async function openTemplatePicker() {
     updateTemplatePickerButton(form);
   };
   search.disabled=false;
+  more.onclick=()=>{
+    expanded=!expanded;
+    filter();
+    if(expanded) choices.scrollTop=rows[4].offsetTop-rows[0].offsetTop;
+  };
   search.oninput=filter;
   search.onkeydown=event=>{
     if(event.key==='Enter'&&!event.isComposing){
@@ -5612,8 +5639,7 @@ async function openTemplatePicker() {
   };
   own.onclick=()=>{own.setAttribute('aria-pressed',String(own.getAttribute('aria-pressed')!=='true'));filter()};
   document.getElementById('templateReset').onclick=()=>{search.value='';own.setAttribute('aria-pressed','false');filter();search.focus()};
-  updateTemplatePickerButton(form);
-  choices.scrollTop=0;
+  filter();
 }
 
 function updateTemplatePickerButton(form) {
@@ -10214,6 +10240,7 @@ function renderGeneralSettings(card, prefs, syncOnly = false) {
     <section class="settings-group-card" aria-labelledby="genDefaultsHeading">
       <div class="settings-card-head"><h4 id="genDefaultsHeading">자동 생성 기본값</h4></div>
       <div class="settings-defaults-box">
+        ${state.autoBrief ? '<p class="form-note">새 자료는 원본과 요약을 함께 저장해요. 아래에서 추가로 만들 양식을 선택하세요.</p>' : ''}
         <label class="settings-switch-row">
           <span>내용에 맞는 양식으로 요약</span>
           <input type="checkbox" role="switch" class="settings-switch" id="recommendRecordingTemplate" ${prefs.recommend_recording_template ? "checked" : ""}>
@@ -10629,7 +10656,7 @@ function importProblem(file, many) {
 function updateBatchHint() {
   const mode = document.getElementById('ndBatchMode').value;
   const count = ingestFiles.length;
-  document.getElementById('ndBatchHint').textContent = (mode === 'combined' ? `원문 ${count}개` : `개별 학습 노트 ${count}개`) +
+  document.getElementById('ndBatchHint').textContent = (mode === 'combined' ? (state.autoBrief ? `원본 + 요약 ${count}개` : `원문 ${count}개`) : `개별 학습 노트 ${count}개`) +
     (mode === 'single' ? '' : ' · 통합 노트 1개') + ' · AI 사용';
 }
 function showPickedFiles(visible) {
@@ -10892,7 +10919,7 @@ async function submitUrlIngest() {
 
 async function runUrlIngest(body) {
   const label = window.NotionImport?.isNotionUrl(body.url) ? "Notion 가져오기" : isYoutubeIngestUrl(body.url) ? "YouTube 영상 가져오기"
-    : (body.generate_notes ? "URL 가져오기 및 AI 교재 생성" : "URL 원문 가져오기");
+    : (body.generate_notes ? "URL 가져오기 및 AI 교재 생성" : state.autoBrief ? "링크 가져오기 및 요약" : "URL 원문 가져오기");
   const progress = jobProgress.start(label);
   try {
     const r = await reqJson("/api/ingest/url", {
@@ -11223,7 +11250,7 @@ async function uploadFile(file) {
     return;
   }
   closeIngestModal();
-  const label = "파일 원문 가져오기";
+  const label = state.autoBrief ? "파일 가져오기 및 요약" : "파일 원문 가져오기";
   const upload = jobProgress.start(label);
   upload.update("업로드 중");
   try {
@@ -11302,7 +11329,8 @@ function escapeHtml(s) {
   if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
   if (nav === "settings") openSettings(params.get("section") || undefined);
   try {
-    const { templates } = await settingsJson("/api/templates");
+    const { templates, auto_brief } = await settingsJson("/api/templates");
+    showBriefDefault(auto_brief);
     state.templates = templates;
     await workspace;
     if (state.detail) {
