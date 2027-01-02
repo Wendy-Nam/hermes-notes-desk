@@ -61,6 +61,33 @@ class ServerSecurityTest(unittest.TestCase):
         finally:
             client.close()
 
+    def test_library_source_is_opt_in_and_does_not_expose_external_ids(self):
+        meta = self.item_dir / 'meta.json'
+        def result(query='?library=1'):
+            with patch.object(server.ne, 'search_items', return_value=[dict(id='sample', kind='transcript')]):
+                code, _, data = self.request('GET', '/notes/api/items' + query)
+            self.assertEqual(code, 200)
+            return json.loads(data)['items'][0]
+        meta.write_text('{"plaud_id":"private-id"}')
+        self.assertNotIn('source_type', result(''))
+        self.assertEqual(result(), dict(id='sample',kind='transcript',source_type='plaud',has_audio=False))
+        meta.write_text('{"source_type":"google_meet","plaud_id":"unused"}')
+        self.assertEqual(result()['source_type'], 'google_meet')
+        meta.write_text('bad metadata')
+        self.assertNotIn('source_type', result())
+
+    def test_organizer_respects_write_guard_and_login(self):
+        with patch.object(server.ne, 'STATE_DIR', self.item_dir):
+            route = '/notes/api/organizer'
+            record = dict(action='create', name='Demo')
+            self.assertEqual(self.request('POST', route, record, {'Origin':'https://other.invalid'})[0], 403)
+            self.assertEqual(self.body_methods, [])
+            self.assertEqual(self.request('POST', route, record)[0], 200)
+            self.assertEqual(json.loads(self.request('GET', route)[2])['projects'][0]['name'], 'Demo')
+            self.assertEqual(json.loads(self.request('GET', route, headers={'Tailscale-User-Login':'second'})[2])['projects'], [])
+            self.assertEqual(self.request('POST', route, record)[0], 409)
+            self.assertEqual(self.request('POST', route, {'action':'delete'})[0], 400)
+
     def test_mutations_reject_other_browser_origins_before_body_or_engine(self):
         operations = (
             ("POST", "/api/settings/preferences", {"recommend_recording_template": True}),

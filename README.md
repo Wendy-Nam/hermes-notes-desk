@@ -10,7 +10,11 @@ A self-hosted workspace for reading, searching, and organizing documents and tra
 
 Choose **집중 읽기** in the sidebar or in the note’s **도구** menu. **기존 화면** returns to the regular layout without reloading the note. The choice is per browser, not per account. To preview without changing the default, append `?layout=focus` (or `&layout=focus` on a note URL). Use `layout=classic` to force the original view. **도구 → 집중 읽기를 기본으로 설정** saves the preview.
 
-**목록** reopens the library; **목차** appears on notes with at least two sections. **녹음 듣기** is available for transcripts with audio. **설정 → PLAUD / Google Meet** takes you to the existing integration settings without starting a sync.
+The optional layout opens a single **전체 노트** library. Search transcripts and documents together, use **필터** for source, category or playable audio, and select across tabs. Drag a note into a project or choose **선택 → 담기**. A note may belong to multiple projects. Removing a link or a project never deletes the note or edits its series. **함께 질문** limits retrieval to selected notes; check the scope and count before submitting. Project queries respect the active search and filters.
+
+The back arrow reopens the library; **목차** appears on notes with at least two sections. **녹음 듣기** is available for transcripts with audio. **설정 → 외부 연동 → 회의 앱** takes you to the existing integration settings without starting a sync.
+
+Projects and favorites share a separate `organizer.sqlite` file under `NOTES_DESK_STATE_DIR`. Back it up alongside the index. Links are per Tailscale login; unauthenticated localhost mode shares one local organizer. Another device's changes refresh when you return to the tab. Recently read is per page only. No changes to notes or vault paths are required.
 
 ## Start with a document
 

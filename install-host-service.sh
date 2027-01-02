@@ -81,9 +81,9 @@ VAULT_ROOT="${NOTES_DESK_VAULT_ROOT:-}"
 
 RELEASE_FILES=(
   .diagram-design .env.example .gitignore DESIGN.md LICENSE README.md README.ko.md
-  live_captions.py note_annotations.py notion_import.py assets/recording.js assets/recording.css assets/recording-pcm.js assets/annotations.js assets/annotations.css assets/notion-import.js
+  assets/library.js assets/library.css live_captions.py note_annotations.py notion_import.py assets/recording.js assets/recording.css assets/recording-pcm.js assets/annotations.js assets/annotations.css assets/notion-import.js
   mcp_connections.py meeting_schedule.py meeting_sync.py readray_sync.py connection_settings.py diagram_design.py doc_ingest.py pdf_export.py assets/mermaid-10.9.8.min.js assets/mermaid-10.9.8.LICENSE
-  assets/meeting-apps.png assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py
+  assets/meeting-apps.png assets/pdf-export.css assets/render-mermaid.js glossary.example.yaml index.html install-host-service.sh notes_jev.py notes_engine.py notes_projects.py
   persona.example.yaml requirements.txt install-transcription-worker.sh scripts/plaud_sync.py scripts/hermes_job.py scripts/google_meet_sync.py scripts/korean_pdf_ocr.py scripts/gemini_pdf_ocr.py scripts/install_pdf_ocr.py server.py
   skills/study-tutor/SKILL.md templates.yaml tutor_sessions.py poster_design.py hermes_tutor.py mermaid_design.py vault_routes.py
   monid_client.py notes_editing.py notes_glossary.py notes_retrieval.py notes_study.py notes_tasks.py notes_transcript.py notes_tutor.py
@@ -94,7 +94,7 @@ if [[ ! $RELEASE_DIR -ef $APP_DIR ]]; then
       fail "Release file missing or not a regular file: $file."
   done
 else
-  [[ -f $APP_DIR/server.py && -f $APP_DIR/connection_settings.py && -f $APP_DIR/index.html && -f $APP_DIR/notes_engine.py && -f $APP_DIR/tutor_sessions.py && -f $APP_DIR/hermes_tutor.py && -f $APP_DIR/mermaid_design.py && -f $APP_DIR/poster_design.py && -f $APP_DIR/templates.yaml ]] ||
+  [[ -f $APP_DIR/server.py && -f $APP_DIR/notes_projects.py && -f $APP_DIR/connection_settings.py && -f $APP_DIR/index.html && -f $APP_DIR/notes_engine.py && -f $APP_DIR/tutor_sessions.py && -f $APP_DIR/hermes_tutor.py && -f $APP_DIR/mermaid_design.py && -f $APP_DIR/poster_design.py && -f $APP_DIR/templates.yaml ]] ||
     fail "The shared app directory is missing Notes Desk application files."
   for file in "${RELEASE_FILES[@]}"; do
     if [[ $file == *.py && ! -f $APP_DIR/$file ]]; then

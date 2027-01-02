@@ -1551,9 +1551,9 @@
     .settings-pane input,.settings-pane textarea,.ingest-form input{max-width:100%;font-size:16px;}
   }
 
-  /* Opt-in reading layout. The library, menus and editor are the original controls. */
+  /* The opt-in library and the original sidebar share one reader. */
   .sidebar-footer .nd-start { width: 100%; }
-  .nd-strip[hidden], .nd-services[hidden], .nd-focus .nd-start, .nd-strip [hidden] { display: none; }
+  .nd-strip[hidden], .nd-focus .nd-start, .nd-strip [hidden] { display: none; }
   .nd-focus {
     --canvas: #fff; --surface: #fff; --stone: #f8f8f7;
     --ink: #313330; --ink-strong: #1c1e1c; --soft: #686c68; --muted: #595c58;
@@ -1562,13 +1562,13 @@
     --glass: #fff; --glass-strong: #fff; --reading-measure: 720px;
   }
   .nd-focus .app { background: var(--surface); --sidebar-width: 308px; transition: none; }
-  .nd-focus :is(.nd-strip,.viewbar,.nd-services,.toc-link,.nd-listen,.sidebar) button:focus-visible,
+  .nd-focus :is(.nd-strip,.viewbar,.toc-link,.nd-listen,.sidebar) button:focus-visible,
   .nd-focus button.nd-listen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .nd-strip { display: flex; flex: none; gap: 6px; position: relative; align-items: center; z-index: 44;
     min-height: 56px; padding: env(safe-area-inset-top) 22px 0; border-bottom: 1px solid var(--rule);
     font-size: 14px; font-weight: 560; letter-spacing: -.02em; }
   .nd-space { flex: 1; }
-  .nd-strip button,.nd-services button,.nd-listen { background: transparent; color: var(--muted); border: 0;
+  .nd-strip button,.nd-listen { background: transparent; color: var(--muted); border: 0;
     cursor: pointer; min-height: 40px; padding: 0 10px; gap: 7px; border-radius: 8px; display: inline-flex;
     align-items: center; justify-content: center; font-size: 14px; font-weight: 550; white-space: nowrap; }
   .nd-strip .ico { width: 17px; height: 17px; }
@@ -1581,7 +1581,7 @@
   .nd-strip .chat-fab[aria-expanded=true] .chat-open-icon { display: none; }
   .nd-strip .chat-fab[aria-expanded=true] .chat-close-icon { display: inline; }
   .nd-strip .nd-exit { font-size: 13px; margin-left: 5px; }
-  .nd-strip button:hover,.nd-strip button[aria-expanded=true],.nd-services button:hover,.nd-listen:hover { background: #f2f3f0; color: var(--ink-strong); }
+  .nd-strip button:hover,.nd-strip button[aria-expanded=true],.nd-listen:hover { background: #f2f3f0; color: var(--ink-strong); }
   #readingChapters { position: absolute; top: calc(100% + 3px); inset-inline-start: 20px; padding: 8px; border-radius: 12px;
     box-shadow: 0 8px 25px #1e221a10; border: 1px solid var(--rule); background: var(--surface);
     width: min(332px,calc(100% - 40px)); max-height: 68dvh; overflow: auto; }
@@ -1646,8 +1646,6 @@
   .nd-focus .sidebar .snip:not(:has(mark)) { display: none; }
   .nd-focus .chat-close-btn { display: inline-flex; }
   .nd-focus .settings-head { gap: 6px; }
-  .nd-services { display: flex; gap: 4px; margin-left: auto; }
-  .nd-services button { font-size: 13px; font-weight: 620; }
   .nd-focus .settings-nav button[aria-current=true],.nd-focus .settings-subtabs button[aria-selected=true] { background: #eeefec; border-color: transparent; }
   .nd-focus .settings-nav { background: #f8f8f7; }
   .nd-focus .settings-pane .meeting-app { scroll-margin-top: 80px; }
@@ -1678,7 +1676,7 @@
   @media (max-width: 920px) {
     .nd-focus .reader-wrap { padding-inline: 16px; scroll-padding-top: 100px; scrollbar-gutter: auto; }
     .nd-strip { padding-inline: 10px; gap: 0; min-height: 52px; }
-    .nd-strip button, .nd-services button { min-height: 44px; padding: 0 7px; font-size: 13px; gap: 5px; }
+    .nd-strip button { min-height: 44px; padding: 0 7px; font-size: 13px; gap: 5px; }
     .nd-strip .nd-settings { width: 44px; }
     .nd-strip .nd-settings span { display: none; }
     .nd-strip .nd-exit { margin: 0; }
@@ -1690,9 +1688,7 @@
     .nd-strip .sidebar-toggle::after { display: none; }
     .nd-strip .nd-exit { padding-inline: 4px; }
   }
-  /* Keep the requested connector above cards that finish loading later. */
-  .nd-focus .settings-pane:has(.nd-requested) { overflow-anchor: none; }
-  .nd-focus .meeting-app.nd-requested { order: -1; }
+
   .nd-focus .meeting-app-logo { filter: grayscale(1); }
   @media (max-width: 920px), (max-height: 660px) {
     .nd-focus #toolsMenu {
@@ -1703,6 +1699,7 @@
     .nd-focus #toolsMenu .tm-row { min-height: 44px; }
   }
 </style>
+<link rel="stylesheet" href="__NOTES_BASE_PATH__/assets/library.css">
 </head>
 <body>
 <div id="readProgress"></div>
@@ -2193,10 +2190,6 @@
 <dialog class="modal settings-modal" id="settingsModal" aria-labelledby="settingsTitle">
   <div class="settings-head">
     <h2 id="settingsTitle">설정</h2>
-    <div class="nd-services" role="group" aria-label="회의 앱 바로가기" hidden>
-      <button type="button" data-meeting-shortcut="plaud">PLAUD</button>
-      <button type="button" data-meeting-shortcut="meet">Google Meet</button>
-    </div>
     <button class="icon-btn" onclick="document.getElementById('settingsModal').close()" aria-label="설정 닫기" autofocus>
       <svg class="ico" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
@@ -2345,6 +2338,7 @@
   byId('androidClose').addEventListener('click', () => pair.close());
 })();
 </script>
+<script src="__NOTES_BASE_PATH__/assets/library.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/annotations.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/recording.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/notion-import.js"></script>
@@ -2362,10 +2356,9 @@ const readingLayout = (() => {
   const app = el('appRoot'), strip = el('readingStrip'), bar = el('viewBar');
   const sidebar = el('sidebarToggle'), tutor = el('chatToggleBtn');
   const contents = el('readingContents'), chapters = el('readingChapters');
-  const settingsLinks = document.querySelector('.nd-services');
   const pref = 'notes-desk.reading-layout:' + location.pathname.replace(/\/(?:index\.html)?$/, '');
   const active = () => root.classList.contains('nd-focus');
-  let previous, saved, meetingRequest = 0;
+  let previous, saved;
   function park(node) {
     const anchor = document.createComment('original position');
     node.before(anchor);
@@ -2383,6 +2376,7 @@ const readingLayout = (() => {
   }
   function mount() {
     if (!active()) return;
+    window.noteLibrary?.readerTools();
     const header = el('readerCard').querySelector('.doc-header');
     if (!header) {
       restoreBar();
@@ -2419,7 +2413,7 @@ const readingLayout = (() => {
     const anchor = wrap.scrollTop > 80 && blocks.find(n => n.getBoundingClientRect().top > top + 80);
     const offset = anchor && anchor.getBoundingClientRect().top - top;
     root.classList.toggle('nd-focus', focus);
-    strip.hidden = settingsLinks.hidden = !focus;
+    strip.hidden = !focus;
     if (focus) {
       previous = ['sidebar-collapsed','zen'].filter(c => app.classList.contains(c));
       app.classList.remove('zen');
@@ -2436,6 +2430,7 @@ const readingLayout = (() => {
       updateContents();
     }
     updateSidebarToggle();
+    window.noteLibrary?.switchLayout(focus);
     if (anchor) wrap.scrollBy({top:anchor.getBoundingClientRect().top - wrap.getBoundingClientRect().top - offset, behavior:'instant'});
     onReaderScroll();
   }
@@ -2455,7 +2450,8 @@ const readingLayout = (() => {
         closeToolsMenu();
         const keeping = active() && mode === 'focus';
         show(mode === 'focus');
-        sidebar.focus({preventScroll:true});
+        if (active() && window.noteLibrary && btn.closest('.sidebar')) window.noteLibrary.openDesk();
+        else (active() && el('libBack') || sidebar).focus({preventScroll:true});
         try {
           localStorage.setItem(pref, mode);
           document.querySelector('.nd-remember').hidden = true;
@@ -2484,26 +2480,6 @@ const readingLayout = (() => {
     });
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !chapters.hidden) { closeChapters(); contents.focus(); }
-    });
-    settingsLinks.addEventListener('click', async e => {
-      const appName = e.target.closest('[data-meeting-shortcut]')?.dataset.meetingShortcut;
-      if (!appName) return;
-      const ticket = ++meetingRequest;
-      if (activeSettings !== 'integrations' || activeIntegrationTab !== 'meetings' || !el('integrationBody')?.querySelector('[data-meeting-settings]')) {
-        await openSettings('meetings');
-      }
-      if (ticket !== meetingRequest || !el('settingsModal').open || activeSettings !== 'integrations') return;
-      const row = appName === 'plaud' ? el('plaudCard') : document.querySelector('[data-google-meet-card]');
-      if (!row) {
-        if (!el('settingsRetry')) toast('이 계정에서 해당 연동 설정을 열 수 없어요.');
-        return;
-      }
-      const pane = el('settingsContent');
-      pane.querySelector('.nd-requested')?.classList.remove('nd-requested');
-      row.classList.add('nd-requested');
-      setIntegrationDetailOpen(row, true);
-      row.querySelector('[data-integration-toggle]')?.focus({preventScroll:true});
-      pane.scrollTop = 0;
     });
   }
   return {active, mount, start};
@@ -3098,7 +3074,7 @@ async function reconcileDeletedNote(id) {
   await loadItems({ quiet: true });
   if (state.navigationRequest !== navigation) return null;
   const next = state.items[Math.min(index, state.items.length - 1)] || state.items[0];
-  if (wasCurrent && expectedItemRequest === state.itemRequest) {
+  if (wasCurrent && expectedItemRequest === state.itemRequest && !document.documentElement.classList.contains("library-open")) {
     if (next) await openItem(next.id, null, { closeSidebar: false });
     else showWorkspaceStatus(state.listStatus || "표시할 노트가 없습니다.");
   }
@@ -3155,6 +3131,7 @@ async function openItem(itemId, preferredView = null, { closeSidebar = true } = 
   state.openingItemId = null;
   state.currentId = itemId;
   state.detail = data;
+  if (readingLayout.active()) window.noteLibrary?.hide();
   const kind = data.meta?.kind;
   if ((kind === "study" || kind === "transcript") && state.nav !== kind) {
     setLibraryNav(kind);
@@ -7289,6 +7266,19 @@ function setButtonBusy(button, busyText) {
   };
 }
 
+// A failed panel must not remove working controls or offer to save placeholder values.
+function retrySettingsBlock(node, message, section) {
+  const text = document.createElement("p");
+  text.setAttribute("role", "alert");
+  text.textContent = message;
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "btn btn-sm";
+  retry.textContent = "다시 불러오기";
+  retry.onclick = () => showSettingsSection(section);
+  node.replaceChildren(text, retry);
+}
+
 async function showSettingsSection(section) {
   const targetSection = resolveSettingsTarget(section);
   const request = ++settingsLoad;
@@ -7301,13 +7291,18 @@ async function showSettingsSection(section) {
   card.innerHTML = '<p role="status">설정을 불러오는 중…</p>';
   try {
     if (targetSection === "general") {
-      const [prefs, tplData] = await Promise.all([
+      const [prefs, tplData] = await Promise.allSettled([
         settingsJson("/api/settings/preferences"),
         settingsJson("/api/templates"),
       ]);
       if (request !== settingsLoad) return;
-      state.templates = tplData.templates;
-      renderGeneralSettings(card, prefs);
+      if (tplData.status === "fulfilled") state.templates = tplData.value.templates;
+      renderGeneralSettings(card, prefs.value || {});
+      const failed = [prefs, tplData].find(result => result.status === "rejected");
+      if (failed) {
+        retrySettingsBlock(card.querySelector('[aria-labelledby="genDefaultsHeading"]'),
+          "자동 생성 기본값을 불러오지 못했어요. " + failed.reason.message, "general");
+      }
       refreshSearchStatus();
       const vault = card.querySelector("#obsidianVaultFolders");
       settingsJson("/api/settings/obsidian").then(data => {
@@ -7347,8 +7342,9 @@ async function showSettingsSection(section) {
     }
   } catch (error) {
     if (request !== settingsLoad) return;
-    card.innerHTML = `<p role="alert">${escapeHtml(error.message)}</p><button type="button" class="btn btn-sm" id="settingsRetry">다시 불러오기</button>`;
-    card.querySelector("#settingsRetry").onclick = () => showSettingsSection(targetSection);
+    const body = targetSection === "integrations" && card.querySelector("#integrationBody");
+    retrySettingsBlock(body || card, error.message, targetSection);
+    (body || card).querySelector("button").id = "settingsRetry";
   }
 }
 
@@ -7914,7 +7910,7 @@ function renderMeetingSettings(card, data, connData = null) {
   const timezones = [...new Set(["Asia/Seoul", "Asia/Tokyo", "UTC", ...(Intl.supportedValuesOf?.("timeZone") || [])])];
   card.innerHTML = `<section data-meeting-settings aria-labelledby="meetingHeading">
     <div class="settings-pane-heading"><h3 id="meetingHeading">회의 앱</h3></div>
-    <p class="settings-note">새 회의만 전사 탭으로 가져옵니다.</p>
+    <p class="settings-note">새 회의만 가져옵니다.</p>
     <datalist id="meetingTimezones">${timezones.map(zone => `<option value="${escapeHtml(zone)}">`).join("")}</datalist>
     <div class="meeting-apps">
       ${Object.entries(meetingProviders).map(([provider, info]) => meetingAppMarkup(provider, info)).join("")}
@@ -9928,8 +9924,8 @@ function returnToTemplateList(key) {
 function templateDefaultChoices(groupKey, selectedList) {
   const selected = new Set(selectedList || []);
   const options = new Map();
-  for (const [k, def] of Object.entries(state.templates.study || {})) options.set(k, def.name || k);
-  for (const [k, def] of Object.entries(state.templates.custom || {})) {
+  for (const [k, def] of Object.entries(state.templates?.study || {})) options.set(k, def.name || k);
+  for (const [k, def] of Object.entries(state.templates?.custom || {})) {
     if (def.target === "study" || def.target === "both") options.set(k, def.name || k);
   }
   return [...options.entries()].map(([k, label]) =>
@@ -10845,6 +10841,7 @@ function escapeHtml(s) {
   try {
     document.getElementById("appRoot").classList.toggle("sidebar-collapsed", localStorage.getItem(sidebarPreferenceKey) === "true");
   } catch (e) {}
+  window.noteLibrary?.init();
   readingLayout.start();
   updateSidebarToggle();
   mobileLayout.addEventListener("change", () => {
@@ -10868,8 +10865,9 @@ function escapeHtml(s) {
   const nav = requestedNav === "actions" ? null : requestedNav;
   const id = params.get("id");
   const selectedNav = ["study", "materials"].includes(nav) ? "study" : "transcript";
-  if (!id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
-  const workspace = switchNav(selectedNav, id, params.get("view"), !id && (!nav || selectedNav === "study"));
+  const useLibrary = window.noteLibrary && readingLayout.active() && !id && !nav;
+  if (!useLibrary && !id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
+  const workspace = useLibrary ? window.noteLibrary.openDesk() : switchNav(selectedNav, id, params.get("view"), !id && (!nav || selectedNav === "study"));
   if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
   if (nav === "settings") openSettings(params.get("section") || activeSettings);
   try {

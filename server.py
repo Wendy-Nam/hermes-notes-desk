@@ -64,6 +64,7 @@ CONTAINER_APP_DIR = Path(os.environ.get(
 os.environ["NOTES_DESK_DATA_DIR"] = str(DATA_DIR)
 os.environ.setdefault("NOTES_DESK_APP_DIR", str(HERE))
 
+import notes_projects  # noqa: E402
 import doc_ingest  # noqa: E402
 import live_captions  # noqa: E402
 import note_annotations  # noqa: E402
@@ -1017,7 +1018,8 @@ class NotesHandler(BaseHTTPRequestHandler):
 
         if path in ("/assets/mermaid-10.9.8.min.js", "/assets/render-mermaid.js",
                     "/assets/recording.js", "/assets/recording-pcm.js", "/assets/annotations.js",
-                    "/assets/notion-import.js", "/assets/annotations.css", "/assets/recording.css"):
+                    "/assets/notion-import.js", "/assets/library.js", "/assets/library.css",
+                    "/assets/annotations.css", "/assets/recording.css"):
             asset = HERE / path.lstrip("/")
             if asset.is_file():
                 cache = "private, max-age=31536000, immutable" if asset.name.endswith(".min.js") else "no-cache"
@@ -1060,14 +1062,20 @@ class NotesHandler(BaseHTTPRequestHandler):
         if tutor_route and not tutor_route[2]:
             return self.tutor_result(lambda: self.tutor_get(tutor_route[1]))
 
+        if path == "/api/organizer":
+            return notes_projects.handle(self, ne)
+
         if path == "/api/items":
             query = (q.get("q") or [""])[0]
             kind = (q.get("kind") or [""])[0]
             cat = (q.get("category") or [""])[0]
             source_category = (q.get("source_category") or [""])[0]
             items = ne.search_items(query=query, kind=kind, category=cat, limit=-1, source_category=source_category)
+            include_source = q.get("library") == ["1"]
             for item in items:
                 _add_audio_availability(item, item)
+                if include_source:
+                    notes_projects.add_source(item, ne.ITEMS_DIR)
             return self.send_json(200, {"ok": True, "items": items})
 
         if path == "/api/poster-templates":
@@ -1374,6 +1382,8 @@ class NotesHandler(BaseHTTPRequestHandler):
         annotation = note_annotations.ROUTE.fullmatch(path)
         if annotation:
             return note_annotations.handle(self, annotation[1], write=True)
+        if path == "/api/organizer":
+            return notes_projects.handle(self, ne, write=True)
         if path == "/api/live-caption":
             return live_captions.handle_caption(self, query, _call_engine)
         if path == "/api/live-caption/translation":
