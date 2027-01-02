@@ -1,4 +1,59 @@
 "use strict";
+// Read projection only: never use this normalized text as input to a save or export.
+function noteDisplayText(value) {
+  if (typeof value !== 'string') return '';
+  // Match the generator's terminal timestamped footer, not a user's ordinary “생성:” line.
+  return value.replace(/(?:\s*\n[ \t]*---[ \t]*\r?\n|\s+)_?생성[ \t]*[:：][^\r\n·]{1,180}·\s*v\d+[.\d]*\s*·[^\r\n·]{1,200}·\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?_?\s*$/u, '');
+}
+function notePreview(detail, view, retired) {
+  const views = detail.views || {}, title = (detail.meta?.title || '').trim();
+  const isBrief = k => /^(?:brief|summary|executive|meeting_summary|google_meet_summary|video_summary)(?:__.*)?$/i.test(k || '');
+  if (!view || isBrief(view) || retired(view)) return '';
+  const plain = (value) => noteDisplayText(value).slice(0, 20000).replace(/```[\s\S]*?```/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  const norm = s => s.normalize('NFC').toLowerCase().replace(/\[(?:p\.?\s*)?\d+(?:[:.-]\d+)*\]/gi,'').replace(/[\s\p{P}\p{S}]+/gu,'');
+  const heading = /^(?:한\s*문단\s*요약|한\s*줄\s*요약|(?:전체|핵심|회의|내용|간단|기본|문서|영상)?\s*요약|summary|overview|tl;?dr)\s*[:：]?$/i;
+  function lines(value) {
+    return plain(value).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  }
+  function clean(line) {
+    return line.replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\[\d+:\d+(?::\d+)?\]/g,'').replace(/\*\*|__|`/g,'')
+      .replace(/^(?:#{1,6}\s+|>\s*|[-+*•]\s+|\d+[.)]\s+)+/,'').replace(/\s+/g,' ').trim();
+  }
+  const current = views[view] || (view === 'raw' ? detail.raw_text : view === 'refined' ? detail.refined_text : '');
+  const opening = lines(current).slice(0,4).map(clean).filter(line=>line && norm(line)!==norm(title));
+  if (opening.slice(0,2).some(line => heading.test(line) || /^(?:한 문단 요약|핵심 요약|요약)\s*[:：]/.test(line))) return '';
+  const start = norm(opening.join(' ')).slice(0,420);
+  const keys = [...new Set(['brief','summary','meeting_summary','google_meet_summary','video_summary','executive',...Object.keys(views).filter(isBrief)])];
+  const candidates = keys.filter(k => !retired(k)).map(k=>views[k]);
+  candidates.push(detail.meta?.summary);
+  for (const source of candidates) {
+    if (!source) continue;
+    const rows = lines(source);
+    for (let i=0;i<rows.length;i++) {
+      const raw=rows[i];
+      if (/^(?:#{1,6}\s|!\[|\||---|<|```|https?:\/\/|_?생성\s*[:：].*·\s*v\d+)/i.test(raw))continue;
+      let text=clean(raw);
+      if (heading.test(text) || norm(text)===norm(title) || text.length<12)continue;
+      // Treat each line independently. Never concatenate a title or a section label with prose.
+      if(title && text.startsWith(title+' ')) text=text.slice(title.length).trim();
+      if (/^(?:\*\*|__)[^.!?。]+(?:\*\*|__)$/.test(raw))continue;
+      const sentences=text.split(/(?<=[.!?。！？])\s+/).filter(s=>s.length>6 && /(?:[.!?。！？][”’"']?|다|요|함|됨|음|임)$/.test(s));
+      const out=[];
+      for(const s of sentences.slice(0,3)){
+        if(out.includes(s))continue;
+        if([...out,s].join(' ').length>220)break;
+        out.push(s);
+        if(out.join(' ').length>=130)break;
+      }
+      if(!out.length)continue;
+      const lead=norm(out[0]);
+      if (lead && (start.includes(lead.slice(0,62)) || norm(title)===lead))return '';
+      return out.join(' ');
+    }
+  }
+  return '';
+}
+
 // Only the configured personal Tailscale desk uses these controls. No remote HTML.
 const NotesMobile = (() => {
   const jobs = new Map();
@@ -202,32 +257,9 @@ const NotesMobile = (() => {
         bind("checkJob", () => render());
       }
     }
-    function glance(text) {
-      if (text.length < 340) return "";
-      const source = text
-        .replace(/```[\s\S]*?```/g, "")
-        .split("\n")
-        .map((x) => x.trim())
-        .filter((x) => x && !/^(?:#|\||!\[|<!--|<|---)/.test(x))
-        .map((x) =>
-          x
-            .replace(/^(?:[-*+>] |\d+[.)] )/, "")
-            .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-            .replace(/\*\*|`/g, "")
-            .trim(),
-        )
-        .filter((x) => x.length > 22)
-        .join(" ");
-      if (source.length < 245) return "";
-      const sentences = source.match(/[^.!?。]+[.!?。]+(?=\s|$)/g) || [];
-      let result = "";
-      for (const sentence of sentences.slice(0, 3)) {
-        if (result.length + sentence.length > 220) break;
-        result += sentence;
-        if (result.length > 100) break;
-      }
-      if (result.length < 35) return "";
-      return `<aside class="readGlance"><strong>한 문단 요약</strong>${e(result.trim())}</aside>`;
+    function glance(view) {
+      const paragraph = notePreview(m, view, key => !views().includes(key));
+      return paragraph ? `<aside class="readGlance"><strong>한 문단 요약</strong>${e(paragraph)}</aside>` : '';
     }
     function summary() {
       const keys = views();
@@ -258,8 +290,8 @@ const NotesMobile = (() => {
         (pending ? `<div id="ndPending" role="status">${e(title(jobs.get(id).view))} 작성 중…</div>` : "") +
         (undo.has(view) ? btn("undoAi", "AI 수정 되돌리기", "ndLink") : "") +
         (view
-          ? glance(text) +
-            `<div id="ndCopy" class="devText">${prose(text)}</div>` +
+          ? glance(view) +
+            `<div id="ndCopy" class="devText">${prose(noteDisplayText(text))}</div>` +
             tools(
               btn("quoteMemo", "구절에 메모", "ndLink"),
               !pending && !immutable(view) && m.deletable_views?.includes(view)

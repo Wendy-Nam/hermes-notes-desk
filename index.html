@@ -4,6 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Notes Desk</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA5MDkwOSIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTYgOFExMSA2IDE2IDlRMjEgNiAyNiA4VjI1UTIxIDIzIDE2IDI1UTExIDIzIDYgMjVaTTE2IDlWMjUiLz48L3N2Zz4=">
 <link rel="stylesheet" href="__NOTES_BASE_PATH__/assets/annotations.css"/>
 <link rel="stylesheet" href="__NOTES_BASE_PATH__/assets/recording.css"/>
 <link rel="preconnect" href="https://cdn.jsdelivr.net"/>
@@ -1184,7 +1185,7 @@
   .settings-confirm h2 { margin: 0 0 10px; font-size: var(--text-heading); }
   .settings-confirm p { margin: 0 0 16px; overflow-wrap: anywhere; }
   .settings-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .settings-task-list { display: grid; border-top: 1px solid var(--rule); }
+  .settings-task-list { display: grid; }
   .settings-task {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
     min-height: 76px; padding: 12px 0; border-bottom: 1px solid var(--rule);
@@ -1513,24 +1514,7 @@
   .sidebar .list-status .btn { display: flex; min-height: var(--nd-target); margin: 12px auto 0; }
   .sidebar-footer {display:flex; align-items:center; gap: 4px; flex-wrap:wrap; padding-inline:8px;}
   .sidebar-footer .sidebar-settings {width:auto; min-height:var(--nd-target); gap: 6px; font-size:var(--nd-label);}
-  #openAndroid {margin-inline-start:auto;}
-  .nd-pair {box-sizing:border-box; width:min(424px,calc(100% - 32px)); margin:auto; padding:24px; color:var(--ink); background:var(--surface); border:none; border-radius:20px; box-shadow:0 18px 40px #14161d26; word-break:keep-all; overflow-wrap:anywhere;}
-  .nd-pair::backdrop{background:rgba(20,22,29,.42)}
-  .nd-pair header {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
-  .nd-pair h2 {font-size:20px;line-height:1.4;margin:0;letter-spacing:-.03em;}
-  .nd-pair :is(p,summary){margin:0;color:var(--muted);font-size:14px;line-height:1.6;}
-  .nd-pair label {display:block;font-size:14px;margin:20px 0 6px;font-weight:650;}
-  .nd-pair input {box-sizing:border-box; width:100%;background:var(--canvas);border:1px solid var(--rule-strong);color:var(--ink);border-radius:12px;font:inherit;font-size:16px;min-height:48px;padding:10px 12px;}
-  .nd-pair button,.nd-pair a {cursor:pointer;border:0;min-height:48px;display:flex;align-items:center;justify-content:center;border-radius:12px;text-decoration:none;font:inherit;font-size:15px;color:var(--ink);font-weight:650;}
-  .nd-pair button {background:transparent;}
-  .nd-pair header button {font-size:14px;min-width:44px;min-height:44px;}
-  .nd-pair #androidCopy,.nd-pair #androidLaunch {width:100%;box-sizing:border-box;margin:12px 0 0;}
-  .nd-pair #androidLaunch,.nd-pair:not(.on-phone) #androidCopy {background:var(--ink-strong);color:white;}
-  .nd-pair:not(.on-phone) #androidLaunch,.nd-pair [hidden]{display:none!important;}
-  .nd-pair #androidStatus{margin-top:8px;color:var(--link);}
-  .nd-pair #androidStatus:empty{margin:0;}
-  .nd-pair summary{cursor:pointer;padding:12px 0 8px;}
-  .nd-pair :focus-visible,.sidebar button:focus-visible{outline:2px solid var(--link);outline-offset:2px;}
+  .sidebar button:focus-visible{outline:2px solid var(--link);outline-offset:2px;}
   @media(max-width:920px),(pointer:coarse){
     .sidebar .search-input,.sidebar .item-card-title{font-size:16px;}
     .sidebar .search-category,.sidebar .search-row .icon-btn{min-height:44px;}
@@ -1541,7 +1525,6 @@
     .sidebar .item-meta{font-size:14px;}
   }
   @media(max-width:600px){
-    .nd-pair {width:100%;margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:16px 16px max(16px,env(safe-area-inset-bottom));}
     .reader-wrap {padding-inline:0;}
     .reader-card {border:0;box-shadow:none;border-radius:0;padding-inline:16px;}
     .settings-nav{grid-template-columns:repeat(5,minmax(0,1fr));}
@@ -1706,7 +1689,7 @@
     <div class="brand">
       <button class="brand-title brand-link" onclick="switchNav('transcript')" aria-label="노트 라이브러리">
         <span class="brand-mark">
-          <svg class="ico" style="width:14px;height:14px;" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5q4-2 9 0 5-2 9 0v15q-5-2-9 0-5-2-9 0z M12 5v15"/></svg>
         </span>
         <span>Notes Desk</span>
       </button>
@@ -1750,10 +1733,6 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4"/></svg>
         설정
       </button>
-      <button type="button" class="sidebar-settings" id="openAndroid" aria-haspopup="dialog" aria-controls="androidPair">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg>
-        앱 연결
-      </button>
     </footer>
   </aside>
   <div class="sidebar-scrim" onclick="closeMobileSidebar()" aria-hidden="true"></div>
@@ -1782,7 +1761,7 @@
         <button type="button" id="rdSource" hidden></button>
         <div id="rdChoices" hidden>
           <div class="view-tabs" id="viewTabs"></div>
-          <button type="button" class="btn btn-sm" id="createBtn" aria-label="템플릿 탭 추가">
+          <button type="button" class="btn btn-sm" id="createBtn" aria-label="다른 양식으로 만들기">
             <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>다른 양식으로 만들기
           </button>
         </div>
@@ -2057,11 +2036,17 @@
 
 <dialog class="modal generation-dialog template-dialog" id="templateDialog" aria-labelledby="templateDialogTitle">
   <div class="generation-head">
-    <h2 id="templateDialogTitle">템플릿 탭 추가</h2>
-    <button type="button" class="btn btn-sm" onclick="this.closest('dialog').close()">닫기</button>
+    <h2 id="templateDialogTitle">다른 양식으로 만들기</h2>
+    <button type="button" class="tpl-close" aria-label="닫기" onclick="this.closest('dialog').close()">×</button>
   </div>
   <p class="generation-note"></p>
   <form onsubmit="event.preventDefault(); submitTemplatePicker(this)">
+    <div class="tpl-search">
+      <input type="search" id="templateSearch" aria-label="양식 검색" placeholder="양식 이름이나 용도 검색" autocomplete="off" maxlength="100"/>
+      <button type="button" class="btn" id="templateOwn" aria-pressed="false" hidden>내 양식</button>
+    </div>
+    <div id="templateNone" hidden>일치하는 양식이 없어요. <button class="btn btn-ghost" id="templateReset" type="button">조건 지우기</button></div>
+    <div class="generation-status" role="status"></div>
     <fieldset id="templateChoices" class="template-choices" onchange="updateTemplatePickerButton(this.form)">
       <legend>템플릿 선택</legend>
     </fieldset>
@@ -2073,6 +2058,9 @@
         <option value="deep">심화</option>
       </select>
     </div>
+    <details class="tpl-options">
+      <summary>추가 요청 · 작성 옵션</summary>
+      <input id="templateCustomInstruction" name="custom_instruction" maxlength="400" aria-label="추가 요청" placeholder="예: 담당자와 기한을 표로 정리해 줘" />
     <div class="template-settings">
       <label for="templateGenerationModel">작성 모델</label>
       <select id="templateGenerationModel" class="btn btn-sm" name="generation_model" aria-describedby="templateGenerationModelStatus">
@@ -2090,13 +2078,11 @@
         <option value="image">이미지</option>
       </select>
     </div>
-    <details class="field template-extra">
-      <summary>추가 강조 요청 <small>선택</small></summary>
-      <input id="templateCustomInstruction" name="custom_instruction" maxlength="400" aria-label="추가 강조 요청" placeholder="예: 실습 명령어 위주로, 영업 관점 시사점 강조" />
     </details>
     <div class="generation-footer">
-      <div class="generation-status" role="status"></div>
-      <button type="submit" class="btn btn-primary">생성</button>
+      <span id="templateSelected"></span>
+      <button id="templateExisting" type="button" class="btn btn-ghost" hidden>기존 노트 보기</button>
+      <button type="submit" class="btn btn-primary">새로 만들기</button>
     </div>
   </form>
 </dialog>
@@ -2304,52 +2290,6 @@
   <small data-job-others></small><time aria-hidden="true"></time>
 </div>
 <div class="toast" id="toast" role="status"></div>
-<dialog class="nd-pair" id="androidPair" aria-labelledby="androidTitle" aria-describedby="androidInfo">
-  <header><h2 id="androidTitle">Android 앱 연결</h2><button type="button" id="androidClose">닫기</button></header>
-  <p id="androidInfo"></p>
-  <section id="androidSteps">
-    <label for="androidAddress">이 서버의 주소</label>
-    <input type="text" id="androidAddress" autocomplete="off" readonly/>
-    <a id="androidLaunch">앱에서 열기</a>
-    <button type="button" id="androidCopy">주소 복사</button>
-    <p id="androidStatus" role="status"></p>
-  </section>
-  <details><summary>연결이 안 되나요?</summary><p>우선 휴대폰 브라우저에서 자료 목록이 열리는지 확인하세요. Tailscale을 사용한다면 같은 계정으로 연결하세요. 이전 앱은 0.2.0 이상으로 업데이트하세요.</p></details>
-</dialog>
-<script>
-(() => {
-  const byId = id => document.getElementById(id);
-  const pair = byId('androidPair');
-  const address = byId('androidAddress');
-  const status = byId('androidStatus');
-  byId('openAndroid').addEventListener('click', () => {
-    // Never transfer the current document ID, chat, credentials, or query string.
-    const path = location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '');
-    const server = location.origin + path;
-    const phone = /Android/i.test(navigator.userAgent);
-    const compatible = location.protocol === 'https:' && !location.port &&
-      /^[a-z0-9.-]+\.[a-z]{2,63}$/i.test(location.hostname) && !/\.localhost$/.test(location.hostname) &&
-      /^(?:\/[a-z0-9_-]{1,64}){0,4}$/i.test(path);
-    pair.classList.toggle('on-phone', phone);
-    status.textContent = '';
-    byId('androidSteps').hidden = !compatible;
-    byId('androidInfo').textContent = !compatible
-      ? '휴대폰에서 열 수 있는 HTTPS 도메인이 필요해요. Tailscale 등으로 연결한 서버 주소에서 다시 열어 주세요.'
-      : phone ? 'NotesDesk 앱에서 서버 주소를 확인한 뒤 연결하세요. 앱이 열리지 않으면 주소를 복사해서 붙여넣으세요.'
-        : '휴대폰의 NotesDesk 앱에 이 주소를 붙여넣고 연결하세요. 이미 다른 서버를 쓰고 있다면 설정에서 서버 연결을 선택하세요.';
-    address.value = compatible ? server : '';
-    byId('androidLaunch').removeAttribute('href');
-    if (compatible && phone) byId('androidLaunch').href = 'notesdesk://connect?server=' + encodeURIComponent(server);
-    pair.showModal();
-  });
-  byId('androidCopy').addEventListener('click', async () => {
-    if (!address.value) return;
-    try { await navigator.clipboard.writeText(address.value); status.textContent = '서버 주소를 복사했어요.'; }
-    catch { address.focus(); address.select(); status.textContent = '선택한 주소를 직접 복사하세요.'; }
-  });
-  byId('androidClose').addEventListener('click', () => pair.close());
-})();
-</script>
 <script src="__NOTES_BASE_PATH__/assets/library.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/annotations.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/recording.js"></script>
@@ -4071,34 +4011,63 @@ function noteClassLabel(meta) {
   if(meta.kind==='study')return MATERIAL_TYPES[meta.source_category]||MATERIAL_TYPES[meta.source_type]||'자료';
   return assigned||'기타';
 }
-function paragraphText(value) {
-  if(typeof value!=='string')return '';
-  return value.slice(0,20000).replace(/```[\s\S]*?```/g,'').split('\n').map(raw=>raw.trim())
-    .filter(line=>line&&!/^(?:#{1,6}\s|!\[|\||---|<|```|https?:\/\/|\[.\]:)/i.test(line))
-    .map(line=>line.replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1').replace(/\[\d+:\d+(?::\d+)?\]/g,'').replace(/[*_`~]/g,'').replace(/^\s*(?:[-+•]|\d+[.)])\s+/, '').trim())
-    .filter(line=>line.length>7).join(' ').replace(/\s+/g,' ').trim();
+// Read projection only: never use this normalized text as input to a save or export.
+function noteDisplayText(value) {
+  if (typeof value !== 'string') return '';
+  // Match the generator's terminal timestamped footer, not a user's ordinary “생성:” line.
+  return value.replace(/(?:\s*\n[ \t]*---[ \t]*\r?\n|\s+)_?생성[ \t]*[:：][^\r\n·]{1,180}·\s*v\d+[.\d]*\s*·[^\r\n·]{1,200}·\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?_?\s*$/u, '');
 }
-function glanceParagraph(detail,view) {
-  if(detail.views_before_transcript_repair?.includes(view)||isRetiredView(view))return '';
-  const text=detail.views||{};
-  const pick=['brief','summary','meeting_summary','google_meet_summary','video_summary','meeting',view,'detailed',...Object.keys(text)]
-    .find(k=>k&&!detail.views_before_transcript_repair?.includes(k)&&!isRetiredView(k)&&paragraphText(text[k]));
-  const source=paragraphText((pick && text[pick])||detail.meta?.summary||detail.refined_text||detail.raw_text);
-  if(!source)return '';
-  const sentences=source.split(/(?<=[.!?。！？])\s+/).filter(s=>s.length>6);
-  const ranked=sentences.slice(0,180).map((s,i)=>({s,i,weight:(i===0?6:0)+(i<6?2:0)+(/결정|합의|핵심|하기로|결론|목표|우선|다음 단계|예정/.test(s)?4:0)-(s.length>200?3:0)}));
-  const chosen=[];let length=0;
-  for(const item of ranked.sort((a,b)=>b.weight-a.weight||a.i-b.i)){
-    if(chosen.length&&(item.s.length+length>190||chosen.some(x=>x.s===item.s)))continue;
-    chosen.push(item);length+=item.s.length;if(chosen.length>=3||length>165)break;
+function notePreview(detail, view, retired) {
+  const views = detail.views || {}, title = (detail.meta?.title || '').trim();
+  const isBrief = k => /^(?:brief|summary|executive|meeting_summary|google_meet_summary|video_summary)(?:__.*)?$/i.test(k || '');
+  if (!view || isBrief(view) || retired(view)) return '';
+  const plain = (value) => noteDisplayText(value).slice(0, 20000).replace(/```[\s\S]*?```/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  const norm = s => s.normalize('NFC').toLowerCase().replace(/\[(?:p\.?\s*)?\d+(?:[:.-]\d+)*\]/gi,'').replace(/[\s\p{P}\p{S}]+/gu,'');
+  const heading = /^(?:한\s*문단\s*요약|한\s*줄\s*요약|(?:전체|핵심|회의|내용|간단|기본|문서|영상)?\s*요약|summary|overview|tl;?dr)\s*[:：]?$/i;
+  function lines(value) {
+    return plain(value).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   }
-  const result=chosen.sort((a,b)=>a.i-b.i).map(x=>x.s).join(' ')||source;
-  const clipped=result.length>205?result.slice(0,201).replace(/\s+\S*$/,'').trimEnd()+'…':result;
-  // The active note already has a good brief above the fold, no need to repeat it.
-  if(view===pick&&source.length<=235)return '';
-  if(!pick && !detail.meta?.summary && ['raw','refined'].includes(view)&&source.length<230)return '';
-  const label=!pick&&!detail.meta?.summary?'본문 미리보기':'한 문단 요약';
-  return `<details class="nd-glance" open><summary>${label}</summary><p>${escapeHtml(clipped)}</p></details>`;
+  function clean(line) {
+    return line.replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\[\d+:\d+(?::\d+)?\]/g,'').replace(/\*\*|__|`/g,'')
+      .replace(/^(?:#{1,6}\s+|>\s*|[-+*•]\s+|\d+[.)]\s+)+/,'').replace(/\s+/g,' ').trim();
+  }
+  const current = views[view] || (view === 'raw' ? detail.raw_text : view === 'refined' ? detail.refined_text : '');
+  const opening = lines(current).slice(0,4).map(clean).filter(line=>line && norm(line)!==norm(title));
+  if (opening.slice(0,2).some(line => heading.test(line) || /^(?:한 문단 요약|핵심 요약|요약)\s*[:：]/.test(line))) return '';
+  const start = norm(opening.join(' ')).slice(0,420);
+  const keys = [...new Set(['brief','summary','meeting_summary','google_meet_summary','video_summary','executive',...Object.keys(views).filter(isBrief)])];
+  const candidates = keys.filter(k => !retired(k)).map(k=>views[k]);
+  candidates.push(detail.meta?.summary);
+  for (const source of candidates) {
+    if (!source) continue;
+    const rows = lines(source);
+    for (let i=0;i<rows.length;i++) {
+      const raw=rows[i];
+      if (/^(?:#{1,6}\s|!\[|\||---|<|```|https?:\/\/|_?생성\s*[:：].*·\s*v\d+)/i.test(raw))continue;
+      let text=clean(raw);
+      if (heading.test(text) || norm(text)===norm(title) || text.length<12)continue;
+      // Treat each line independently. Never concatenate a title or a section label with prose.
+      if(title && text.startsWith(title+' ')) text=text.slice(title.length).trim();
+      if (/^(?:\*\*|__)[^.!?。]+(?:\*\*|__)$/.test(raw))continue;
+      const sentences=text.split(/(?<=[.!?。！？])\s+/).filter(s=>s.length>6 && /(?:[.!?。！？][”’"']?|다|요|함|됨|음|임)$/.test(s));
+      const out=[];
+      for(const s of sentences.slice(0,3)){
+        if(out.includes(s))continue;
+        if([...out,s].join(' ').length>220)break;
+        out.push(s);
+        if(out.join(' ').length>=130)break;
+      }
+      if(!out.length)continue;
+      const lead=norm(out[0]);
+      if (lead && (start.includes(lead.slice(0,62)) || norm(title)===lead))return '';
+      return out.join(' ');
+    }
+  }
+  return '';
+}
+function glanceParagraph(detail, view) {
+  const paragraph = notePreview(detail, view, key => detail.views_before_transcript_repair?.includes(key) || isRetiredView(key));
+  return paragraph ? `<aside class="nd-glance"><strong>한 문단 요약</strong><p>${escapeHtml(paragraph)}</p></aside>` : '';
 }
 
 function renderDocHeaderHtml(meta) {
@@ -4214,7 +4183,7 @@ async function renderReaderContent() {
       : renderFormattedTranscript(currentMarkdownText()));
   } else {
     const taskView = state.activeView;
-    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(currentMarkdownText(), state.currentId, taskView, true)}</div>`;
+    bodyHtml = `<div class="md-body" id="mdRendered">${formatEditorialMarkdown(noteDisplayText(currentMarkdownText()), state.currentId, taskView, true)}</div>`;
   }
 
   if (d.views_before_transcript_repair?.includes(state.activeView)) {
@@ -5509,6 +5478,11 @@ async function openTemplatePicker() {
   const request = ++templatePickerRequest;
   const choices = document.getElementById("templateChoices");
   const form = choices.form;
+  const search = document.getElementById('templateSearch');
+  search.value=''; search.disabled=true;
+  document.getElementById('templateOwn').hidden=true;
+  document.getElementById('templateOwn').setAttribute('aria-pressed','false');
+  document.getElementById('templateNone').hidden=true;
   const status = form.querySelector(".generation-status");
   const itemId = state.currentId;
   choices.innerHTML = "<legend>템플릿 선택</legend>";
@@ -5545,39 +5519,75 @@ async function openTemplatePicker() {
   }
   const options = templateOptions();
   status.textContent = options.length ? "" : "등록된 템플릿이 없습니다.";
-  const primary = options.slice(0, 4);
-  const selected = primary.find(option => !option.generated)?.key || primary[0]?.key;
+  const selected = options.find(option => !option.generated)?.key || options[0]?.key;
   const current = templateForView(state.activeView)?.template_key || state.activeView;
-  const card = ({key, definition, recommended, levels, generated}, index) => {
-    const states = [
-      recommended ? '<span class="template-recommended">추천</span>' : "",
-      key === current ? "현재 보기" : "",
-      levels.length ? `생성됨 (${levels.map(level => VIEW_LEVELS[level]).join(", ")})` : generated ? "생성됨" : "",
-    ].filter(Boolean).join(" · ");
-    return `<label class="template-choice">
-      <input type="radio" name="template_key" value="${escapeHtml(key)}" aria-labelledby="templateName${index}" aria-describedby="templateDetail${index}${states ? ` templateStatus${index}` : ""}" ${key === selected ? "checked" : ""}/>
-      <span class="template-choice-details">
-        <span class="template-choice-name"><strong id="templateName${index}">${escapeHtml(definition.name || key)}</strong>
-          ${states ? `<span class="template-availability" id="templateStatus${index}">${states}</span>` : ""}</span>
-        <span class="template-description" id="templateDetail${index}">${escapeHtml(definition.picker_hint || definition.description || "")}</span>
-      </span>
-    </label>`;
+  const descriptions = {
+    detailed:'내용과 맥락을 빠짐없이 정리', brief:'바쁜 날 빠르게 읽는 핵심 내용',
+    meeting:'결정 사항, 담당자, 다음 할 일', timeline:'발화 시각과 함께 흐름을 순서대로',
+    lecture:'핵심 개념과 복습할 질문', study_guide:'수준에 맞춰 예시와 연습 문제로 구성',
+    paper:'연구 질문, 방법, 결과와 한계', easy:'낯선 용어를 풀어서 설명',
   };
-  choices.insertAdjacentHTML("beforeend", `<div class="template-grid">${primary.map(card).join("")}</div>
-    ${options.length > primary.length ? `<details class="template-more"><summary>다른 템플릿 (${options.length - primary.length})</summary>
-      <div class="template-grid">${options.slice(primary.length).map((option, i) => card(option, i + primary.length)).join("")}</div></details>` : ""}`);
+  const row = ({key, definition, recommended, levels, generated}, index) => {
+    const hint = definition.picker_hint || definition.description || descriptions[key] || '';
+    const custom = Object.hasOwn(state.templates.custom || {},key);
+    const states = [custom ? '내 양식' : '', recommended ? '추천' : '',
+       key === current ? '현재 보기' : levels.length ? `작성됨 · ${levels.map(level=>VIEW_LEVELS[level]).join(', ')}` : generated ? '작성됨' : ''].filter(Boolean);
+    return `<label class="template-choice" data-own="${custom}">
+      <input type="radio" name="template_key" value="${escapeHtml(key)}" aria-labelledby="templateName${index}" aria-describedby="templateDetail${index} templateStatus${index}" ${key===selected?'checked':''}>
+      <span class="template-choice-details">
+        <span class="template-choice-name"><strong id="templateName${index}">${escapeHtml(definition.name||key)}</strong><small class="template-availability" id="templateStatus${index}">${states.join(' · ')}</small></span>
+        <span class="template-description" id="templateDetail${index}">${escapeHtml(hint)}</span>
+      </span></label>`;
+  };
+  choices.insertAdjacentHTML('beforeend', options.map(row).join(''));
+  const rows=[...choices.querySelectorAll('label')];
+  const own=document.getElementById('templateOwn');
+  own.hidden=!rows.some(row=>row.dataset.own==='true');
+  const filter=()=>{
+    const needle=search.value.normalize('NFC').toLowerCase().trim();
+    const mine=own.getAttribute('aria-pressed')==='true';
+    let count=0;
+    for (const row of rows){
+      row.hidden=(mine&&row.dataset.own!=='true')||!row.textContent.normalize('NFC').toLowerCase().includes(needle);
+      if(!row.hidden)count++;
+    }
+    document.getElementById('templateNone').hidden=!!count||!rows.length;
+    form.querySelector('.tpl-options').open=false;
+    choices.scrollTop=0;
+    updateTemplatePickerButton(form);
+  };
+  search.disabled=false;
+  search.oninput=filter;
+  search.onkeydown=event=>{
+    if(event.key==='Enter'&&!event.isComposing){
+      event.preventDefault();
+      const next=choices.querySelector('label:not([hidden]) input');
+      if(next){next.checked=true;next.focus();updateTemplatePickerButton(form);}
+    }
+  };
+  own.onclick=()=>{own.setAttribute('aria-pressed',String(own.getAttribute('aria-pressed')!=='true'));filter()};
+  document.getElementById('templateReset').onclick=()=>{search.value='';own.setAttribute('aria-pressed','false');filter();search.focus()};
   updateTemplatePickerButton(form);
-  choices.querySelector(":checked")?.focus();
+  choices.scrollTop=0;
 }
 
 function updateTemplatePickerButton(form) {
-  const button = form.querySelector('button[type="submit"]');
-  const selected = new FormData(form);
-  const key = selected.get("template_key");
-  document.getElementById("templateLevelSettings").hidden = key !== "study_guide";
-  const target = templateTargetKey(key, selected.get("difficulty"));
-  button.disabled = !key || Boolean(form.dataset.running) || pendingViewChanges.has(viewChangeKey(state.currentId, target));
-  button.textContent = key && Object.hasOwn(state.detail?.views || {}, target) ? "다시 생성" : "생성";
+  const button=form.querySelector('button[type="submit"]');
+  const input=form.querySelector('input[name=template_key]:checked');
+  const key=input&&!input.closest('label').hidden?input.value:'';
+  const target=key?templateTargetKey(key,form.elements.difficulty.value):'';
+  const exists=key&&Object.hasOwn(state.detail?.views||{},target);
+  const busy=key&&pendingViewChanges.has(viewChangeKey(state.currentId,target));
+  document.getElementById('templateLevelSettings').hidden=key!=='study_guide';
+  const view=document.getElementById('templateExisting');
+  view.hidden=!exists;
+  view.textContent=target===state.activeView?'현재 보기':'기존 노트 보기';
+  view.onclick=()=>{if(state.currentId!==form.closest('dialog').dataset.itemId)return;form.closest('dialog').close();if(target!==state.activeView)selectView(target)};
+  const name=document.getElementById('templateSelected');
+  name.textContent=key?input.closest('label').querySelector('strong').textContent:'양식을 선택하세요';
+  name.title=name.textContent;
+  button.disabled=!key||Boolean(form.dataset.running)||Boolean(busy);
+  button.textContent=busy?'작성 중…':exists?'다시 만들기':'새로 만들기';
 }
 
 async function runNoteGeneration(form, endpoint, payload, label, onSuccess, verifyResult = null) {
@@ -5618,6 +5628,7 @@ async function runNoteGeneration(form, endpoint, payload, label, onSuccess, veri
 }
 
 function submitTemplatePicker(form) {
+  if (form.querySelector('button[type="submit"]').disabled) return;
   const data = new FormData(form);
   const templateKey = data.get("template_key");
   if (!templateKey || !templateDefinition(templateKey) || form.dataset.running) return;

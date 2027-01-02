@@ -152,7 +152,7 @@ const Study = (() => {
     const hints = {
       address: "https://로 시작하는 서버 주소만 입력하세요. 계정이나 비밀번호는 넣지 마세요.",
       offline: "서버에 닿지 않았어요. Tailscale과 인터넷 연결을 확인하세요.",
-      wrongServer: "NotesDesk 화면의 ‘앱 연결’에서 주소를 다시 복사하세요.",
+      wrongServer: "브라우저 주소창에서 NotesDesk 기본 주소를 확인하세요.",
       notfound: "서버 경로를 찾지 못했어요. 주소 끝의 /notes를 확인하세요.",
       denied: "접근 권한이 없어요. 서버에서 허용한 계정으로 Tailscale에 로그인하세요.",
       storage: "연결을 저장하지 못했어요. 기기 저장 공간을 확인하세요.",
@@ -166,7 +166,7 @@ const Study = (() => {
       say("지금 작업을 마친 뒤 설정에서 서버를 변경하세요.");
       return;
     }
-    const content = `<form class="pairing" novalidate><p>${entry ? "웹에서 사용하던 자료와 대화를 그대로 이어 보세요." : "연결에 성공하면 새 서버의 자료가 열려요. 기존 서버의 자료는 옮기거나 지우지 않아요."}</p><label>NotesDesk 서버 주소<input aria-describedby="addressHint" class="input" id="address" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://서버이름.ts.net/notes" value="${e(candidate || original)}" maxlength="400"></label><div id="addressHint" class="hint"></div><button class="primary" id="connectButton" type="submit"></button><details><summary>서버 주소는 어디서 찾나요?</summary><p>웹의 왼쪽 아래에서 ‘앱 연결’을 누르세요. 같은 휴대폰이면 ‘앱에서 열기’, 다른 기기라면 ‘주소 복사’를 쓰세요.</p><p>Tailscale을 쓰고 있다면 웹과 같은 계정으로 연결하세요. 아직 서버가 없다면 관리자에게 주소를 요청하세요.</p></details></form>`;
+    const content = `<form class="pairing" novalidate><p>${entry ? "웹에서 사용하던 자료와 대화를 그대로 이어 보세요." : "연결에 성공하면 새 서버의 자료가 열려요. 기존 서버의 자료는 옮기거나 지우지 않아요."}</p><label>NotesDesk 서버 주소<input aria-describedby="addressHint" class="input" id="address" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://서버이름.ts.net/notes" value="${e(candidate || original)}" maxlength="400"></label><div id="addressHint" class="hint"></div><button class="primary" id="connectButton" type="submit"></button><details><summary>서버 주소는 어디서 찾나요?</summary><p>브라우저에서 NotesDesk를 열고 주소창의 기본 주소를 복사하세요. 예: https://example.org/notes · ? 또는 # 뒤의 내용은 제외하세요.</p><p>Tailscale을 쓰고 있다면 웹과 같은 계정으로 연결하세요. 아직 서버가 없다면 관리자에게 주소를 요청하세요.</p></details></form>`;
     if (entry) {
       $("#catalog").hidden = $("#dock").hidden = $("#subpage").hidden = true;
       const box = $("#setup");

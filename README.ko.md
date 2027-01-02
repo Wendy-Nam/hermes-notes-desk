@@ -4,7 +4,7 @@
 
 [English README](./README.md)
 
-[Android 앱 설치·연결 안내](android/README.md) · 서버가 있다면 휴대폰 웹 메뉴에서 **앱 연결 → 앱에서 열기**를 누르고 앱에 표시된 주소를 확인하세요.
+[Android 앱 설치·연결 안내](android/README.md) · 브라우저에서 쓰는 NotesDesk 기본 주소를 앱 첫 화면에 입력하세요.
 
 ### 집중 읽기 (선택)
 

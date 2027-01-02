@@ -410,7 +410,7 @@ window.NoteAnnotations = (() => {
       range: hit.range,
       showDelete: true,
       onEdit: () => closeFloating(view),
-      onSeek: () => closeFloating(view),
+      inline: true,
       onDelete: () => closeFloating(view),
     });
     const list = node("ul", "", "note-annotation-list");
@@ -456,7 +456,7 @@ window.NoteAnnotations = (() => {
     selection.addRange(range);
   }
 
-  function buildCard(view, record, {index = null, range = null, showDelete = false, onEdit = null, onSeek = null, onDelete = null} = {}) {
+  function buildCard(view, record, {index = null, range = null, showDelete = false, onEdit = null, inline = false, onDelete = null} = {}) {
     const card = node("li", "", "note-annotation-item");
     if (index != null) card.dataset.annotationIndex = String(index);
     if (record.id) card.dataset.annotationId = record.id;
@@ -483,13 +483,12 @@ window.NoteAnnotations = (() => {
     }
     if (record.kind === "underline") {
       card.append(node("blockquote", record.anchor.quote, "note-annotation-quote"));
-      if (range) {
+      if (range && !inline) {
         actions.prepend(button("구절 보기", () => {
           const freshRange = findRange(textModel(view.body), record.anchor);
           if (freshRange) showRange(freshRange);
-          onSeek?.();
         }, "btn btn-ghost btn-sm"));
-      } else {
+      } else if (!range) {
         card.append(node("span", "현재 본문에서 위치를 찾지 못했습니다.", "note-annotation-hint"));
       }
     } else if (record.time_ms != null) {

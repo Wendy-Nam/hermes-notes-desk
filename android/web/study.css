@@ -944,11 +944,12 @@ h1 {
 }
 /* Summary preview is derived from the current saved summary, never the transcript. */
 .readGlance {
-  margin: 12px 0 20px;
-  line-height: 1.65;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-  font-size: 0.97rem;
+  margin: 14px 0 20px;
+  line-height: 1.7;
+  padding: 15px 16px;
+  background: #f5f6f4;
+  border-radius: 12px;
+  font-size: 1rem;
   color: var(--ink);
   overflow-wrap: anywhere;
 }

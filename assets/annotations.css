@@ -1,7 +1,17 @@
+/* The rail, editor and floating controls are mounted outside the reader. */
+:root { --note-ink: #323530; }
+:is(.note-annotations-rail, .note-annotations-popover, .note-annotation-dialog, .note-annotations-mini-bar, .note-annotations-entry-bar) {
+  --accent: var(--note-ink);
+  --accent-hover: #171916;
+  --accent-tint: #f0f1ef;
+  --link: #323530;
+  accent-color: var(--note-ink);
+}
+.note-annotation-dialog textarea:focus-visible { outline: 2px solid var(--note-ink); outline-offset: 2px; box-shadow: none; }
 ::highlight(note-annotations) {
-  background-color: color-mix(in srgb, var(--accent, #d2532e) 13%, transparent);
+  background-color: color-mix(in srgb, var(--note-ink, #323530) 13%, transparent);
   text-decoration: underline;
-  text-decoration-color: var(--accent, #d2532e);
+  text-decoration-color: var(--note-ink, #323530);
 }
 
 .note-annotations-entry-bar {
@@ -19,7 +29,7 @@
   color: var(--ink, #242a35);
 }
 .note-annotations-entry-btn:focus-visible {
-  outline: 2px solid var(--accent, #d2532e);
+  outline: 2px solid var(--note-ink, #323530);
   outline-offset: 2px;
 }
 .note-annotations-entry-icon { flex: 0 0 auto; }
@@ -80,7 +90,7 @@
   line-height: 1;
 }
 .note-annotations-rail-head .btn:focus-visible, .note-annotations-rail-close:focus-visible {
-  outline: 2px solid var(--accent, #d2532e);
+  outline: 2px solid var(--note-ink, #323530);
   outline-offset: 2px;
 }
 .note-annotations-rail-body {
@@ -110,12 +120,12 @@
 }
 .note-annotation-item:focus { outline: none; }
 .note-annotation-item:focus-visible {
-  outline: 2px solid var(--accent, #d2532e);
+  outline: 2px solid var(--note-ink, #323530);
   outline-offset: 2px;
 }
 .note-annotation-item--flash {
-  border-color: var(--accent, #d2532e);
-  background: color-mix(in srgb, var(--accent, #d2532e) 7%, var(--canvas, #f8f8f7));
+  border-color: var(--note-ink, #323530);
+  background: color-mix(in srgb, var(--note-ink, #323530) 7%, var(--canvas, #f8f8f7));
 }
 .note-annotation-text, .note-annotation-quote {
   overflow-wrap: anywhere;
@@ -123,7 +133,7 @@
   margin: 4px 0;
 }
 .note-annotation-quote {
-  border-inline-start: 2px solid var(--accent, #d2532e);
+  border-inline-start: 2px solid var(--note-ink, #323530);
   padding-inline-start: 9px;
   max-height: 8em;
   overflow: auto;
@@ -203,7 +213,7 @@
   margin: 2px 4px 0;
 }
 .note-annotations-mini-bar .btn:focus-visible, .note-annotations-popover .btn:focus-visible {
-  outline: 2px solid var(--accent, #d2532e);
+  outline: 2px solid var(--note-ink, #323530);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -229,3 +239,7 @@
   }
   .note-annotations-rail.is-open { transform: translateY(0); }
 }
+
+/* One container for inline comments; the rail still groups its own entries. */
+.note-annotations-popover .note-annotation-item { border: 0; background: transparent; padding: 6px; }
+.note-annotations-popover .note-annotation-actions { margin-top: 4px; }

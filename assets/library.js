@@ -1079,12 +1079,6 @@ window.noteSettings = (() => {
       '외부 도구 연결과 관리',
       'm9 15 6-6m-4-3 2-2a5 5 0 0 1 7 7l-2 2m-5 5-2 2a5 5 0 0 1-7-7l2-2',
     ],
-    [
-      'pair',
-      '모바일 앱 연결',
-      'Android에서 이 서버 열기',
-      'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2',
-    ],
   ];
   // task, section, aliases, optional source selector, optional inner tab
   const tasks = [
@@ -1130,7 +1124,7 @@ window.noteSettings = (() => {
     ],
     ['고급 모델 설정', 'connections', '임베딩 OCR 비전 JEV 심층 분석 상세', '', 'advanced'],
   ];
-  const order = ['general', 'templates', 'glossary', 'meetings', 'sync', 'pair', 'connections', 'mcp'];
+  const order = ['general', 'templates', 'glossary', 'meetings', 'sync', 'connections', 'mcp'];
   menus.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
   const titleOf = (k) => menus.find(([id]) => id === k)?.[1];
   const normalize = (t) => t.toLowerCase().replace(/[\s·/\-]/g, '');
@@ -1187,10 +1181,6 @@ window.noteSettings = (() => {
     );
   }
   async function navigate(key, task, fromURL = false) {
-    if (key === 'pair') {
-      $('openAndroid').click();
-      return;
-    }
     const target = resolveSettingsTarget(key);
     const reuse =
       target === last && content.children.length && !content.querySelector('#settingsRetry') && !fromURL;
@@ -1275,15 +1265,15 @@ window.noteSettings = (() => {
       `<div class="sd-search">${icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6')}<input type="search" id="sdQuery" placeholder="설정 검색" aria-label="설정 검색" autocomplete="off" spellcheck="false"><button id="sdClear" aria-label="검색 지우기" hidden>${icon('m6 6 12 12M18 6 6 18')}</button></div><span class="sd-sr" aria-live="polite" id="sdCount"></span><div id="sdLinks"><div id="sdHome">` +
       menus
         .map(
-          ([key, title, desc, path], i) =>
-            (i === 0
+          ([key, title, desc, path]) =>
+            (key === 'general'
               ? '<h3>노트</h3>'
-              : i === 3
+              : key === 'meetings'
                 ? '<h3>가져오기와 동기화</h3>'
-                : i === 6
+                : key === 'connections'
                   ? '<h3>AI와 도구</h3>'
                   : '') +
-            `<button type="button" data-settings="${key}">${icon(path)}<span>${title}<small>${desc}</small></span>${icon(key === 'pair' ? 'M6 18 18 6M7 6h11v11' : 'm9 5 7 7-7 7')}</button>`,
+            `<button type="button" data-settings="${key}">${icon(path)}<span>${title}<small>${desc}</small></span>${icon('m9 5 7 7-7 7')}</button>`,
         )
         .join('') +
       `</div><div id="sdHits" hidden></div></div>`;

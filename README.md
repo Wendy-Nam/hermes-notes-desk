@@ -4,7 +4,7 @@ A self-hosted workspace for reading, searching, and organizing documents and tra
 
 [한국어 README](./README.ko.md)
 
-[Android client: build and connect](android/README.md) · Android 11+, an existing HTTPS server, and no embedded server address. Open **앱 연결 → 앱에서 열기** in the web sidebar on your phone, verify the server, then confirm in the app.
+[Android client: build and connect](android/README.md) · For Android 11+, enter the base HTTPS URL of your existing NotesDesk server in the app.
 
 ### Optional reading layout
 
