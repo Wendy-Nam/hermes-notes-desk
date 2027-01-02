@@ -565,8 +565,15 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertIn("easy", templates["study"])
         easy, easy_tokens, _ = engine._length_guidance("easy", "가" * 30000)
         detailed, detailed_tokens, _ = engine._length_guidance("detailed", "가" * 30000)
-        self.assertIn("2,500~4,000자", easy)
+        self.assertIn("최대 4,000자", easy)
         self.assertLess(easy_tokens, detailed_tokens)
+
+    def test_easy_length_has_no_minimum_or_item_count(self):
+        for chars, ceiling in ((40, 40), (799, 400), (800, 800), (5000, 2500), (15000, 3500), (30000, 4000)):
+            with self.subTest(chars=chars), patch("notes_study.choose_note_scale", side_effect=lambda _, scale, *_args: scale):
+                guidance, _, _ = engine._length_guidance("easy", "가" * chars)
+                self.assertIn(f"최대 {ceiling:,}자", guidance)
+                self.assertNotRegex(guidance, r"[0-9]~|[0-9]개|[0-9]줄")
 
     def test_easy_note_uses_examples_without_scripted_analogies(self):
         templates = engine.load_templates()
@@ -585,9 +592,12 @@ class PlaudCoreViewsTest(unittest.TestCase):
                 self.assertIn("원문에 나온 사례를 우선", system["content"])
                 self.assertIn("비유는 기본적으로 쓰지", system["content"])
                 self.assertIn("썰 풀듯이 편한 반말", system["content"])
-                self.assertIn("첫 문장에 핵심", system["content"])
+                self.assertIn("이야기의 중심", system["content"])
+                self.assertIn("같은 장면은 한 문단", system["content"])
+                self.assertIn("한 번만 담아", system["content"])
                 self.assertIn("사실·수치·인용은 현재 원문에 있는 것만", system["content"])
                 for old_rule in ("비유로 시작", "그러니까 이게 뭐냐면", "<details>", "해요체로",
+                                 "첫 문장에 핵심", "첫 단락에서 이 자료가 답하는 질문과 답", "한 문장에 한 가지씩",
                                  "ASD-STE100", "평서체", "명사형 개조식"):
                     self.assertNotIn(old_rule, system["content"])
 
@@ -753,6 +763,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(llm.call_args.kwargs["tier"], "fast")
         self.assertEqual(llm.call_args.kwargs["max_tokens"], 1200)
         self.assertNotIn("[[VISUAL:", llm.call_args.args[0][0]["content"])
+        self.assertIn("첫 단락에서 이 자료가 답하는 질문과 답", llm.call_args.args[0][0]["content"])
         self.assertIn("ASD-STE100", llm.call_args.args[0][0]["content"])
         self.assertIn("평서체", llm.call_args.args[0][0]["content"])
 

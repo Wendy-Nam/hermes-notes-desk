@@ -4051,7 +4051,8 @@ function noteDisplayText(value) {
 function notePreview(detail, view, retired) {
   const views = detail.views || {}, title = (detail.meta?.title || '').trim();
   const isBrief = k => /^(?:brief|summary|executive|meeting_summary|google_meet_summary|video_summary)(?:__.*)?$/i.test(k || '');
-  if (!view || isBrief(view) || retired(view)) return '';
+  // Let the easy note unfold without a summary above the story. The brief tab stays available.
+  if (!view || view === 'easy' || isBrief(view) || retired(view)) return '';
   const plain = (value) => noteDisplayText(value).slice(0, 20000).replace(/```[\s\S]*?```/g, '').replace(/<!--[\s\S]*?-->/g, '');
   const norm = s => s.normalize('NFC').toLowerCase().replace(/\[(?:p\.?\s*)?\d+(?:[:.-]\d+)*\]/gi,'').replace(/[\s\p{P}\p{S}]+/gu,'');
   const heading = /^(?:한\s*문단\s*요약|한\s*줄\s*요약|(?:전체|핵심|회의|내용|간단|기본|문서|영상)?\s*요약|summary|overview|tl;?dr)\s*[:：]?$/i;

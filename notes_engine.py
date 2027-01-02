@@ -3472,12 +3472,13 @@ def generate_view(
         persona = load_persona()
         tpl_root = yaml.safe_load((APP_DIR / "templates.yaml").read_text(encoding="utf-8")) if (APP_DIR / "templates.yaml").is_file() else {}
         read_rules = str((tpl_root or {}).get("readability_rules") or "").strip()
-        # Keep grounding and source references shared, but don't override the easy note's spoken voice.
+        # Keep grounding shared; the easy note tells a story instead of leading with an abstract.
         if template_key == "easy":
             tone_rule = "- 직접 인용은 원문 그대로 두고, 해설은 친구한테 이야기하듯 반말로 써.\n"
         else:
+            opening = str((tpl_root or {}).get("editorial_opening_rules") or "").strip()
             style = str((tpl_root or {}).get("editorial_style_rules") or "").strip()
-            read_rules = "\n".join(filter(None, (read_rules, style)))
+            read_rules = "\n".join(filter(None, (opening, read_rules, style)))
             tone_rule = "- 간결하고 밀도 높은 한국어 평서체(`~함`, `~이다`, `~한다`) 및 명사형 개조식으로 작성하라.\n"
         sys_msg = (
             f"{prompt_tpl}\n\n"
