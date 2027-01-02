@@ -9,9 +9,9 @@
 }
 .note-annotation-dialog textarea:focus-visible { outline: 2px solid var(--note-ink); outline-offset: 2px; box-shadow: none; }
 ::highlight(note-annotations) {
-  background-color: color-mix(in srgb, var(--note-ink, #323530) 13%, transparent);
+  background-color: rgb(255 216 72 / 60%);
   text-decoration: underline;
-  text-decoration-color: var(--note-ink, #323530);
+  text-decoration-color: rgb(174 124 12 / 60%);
 }
 
 .note-annotations-entry-bar {
