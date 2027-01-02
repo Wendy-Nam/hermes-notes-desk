@@ -1,0 +1,295 @@
+/* Use the same horizontal gutter as the list; no nested sheet padding. */
+body[data-mode] .libMaterial.psTop {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  padding: calc(6px + env(safe-area-inset-top)) var(--pad) 4px;
+  align-items: center;
+}
+body[data-mode] .libMaterial.psTop .parentPage {
+  padding: 0;
+  gap: 2px;
+  color: var(--blue);
+  margin: 0;
+  min-height: 48px;
+}
+body[data-mode] .libMaterial.psTop h1 {
+  font-size: 1.24rem;
+  justify-self: center;
+  margin: 0;
+}
+body[data-mode] .pageBody > .ndBrowse,
+body[data-mode] .ndBrowse {
+  padding-inline: var(--pad);
+}
+body[data-mode] .ndBrowse .queryLine {
+  gap: 12px;
+  margin: 6px 0 8px;
+  align-items: center;
+}
+body[data-mode] .ndBrowse .refine {
+  white-space: normal;
+  text-align: right;
+  overflow-wrap: anywhere;
+  max-width: 42%;
+  justify-content: flex-end;
+}
+body[data-mode] .ndBrowse .ndCount {
+  margin: 0;
+  min-height: 38px;
+  font-size: 0.87rem;
+}
+body[data-mode] .ndBrowse #ndResults .psPair {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  gap: 4px;
+}
+body[data-mode] .ndBrowse #ndResults .psPair > button {
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+body[data-mode] .ndBrowse #ndResults .psPair > .libActions {
+  flex: 0 0 44px;
+}
+body[data-mode] .ndBrowse .ndListRow {
+  padding: 15px 0;
+  align-items: center;
+  font-size: 1.04rem;
+  line-height: 1.48;
+}
+.ndBrowse .ndListRow > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ndBrowse .ndListRow > time {
+  max-width: 36%;
+  flex: none;
+  overflow-wrap: anywhere;
+  justify-content: flex-end;
+}
+#sheet:has(.ndMobile) {
+  --ndHead: 62px;
+  padding-inline: var(--pad);
+  max-width: 480px;
+  scroll-padding-block: 120px 56px;
+}
+#sheet:has(.ndMobile) > .head {
+  height: var(--ndHead);
+  padding: 6px 0 8px;
+}
+#recordView.ndMobile {
+  min-width: 0;
+  min-height: calc(100% - var(--ndHead, 62px));
+  padding: 0;
+}
+.ndMobile .recordMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+  line-height: 1.5;
+  font-size: 0.84rem;
+}
+.ndMobile .recordMeta .deskJump {
+  padding: 0;
+  min-height: 44px;
+}
+#recordView.ndMobile h3 {
+  font-size: 1.4rem;
+  line-height: 1.42;
+  letter-spacing: -0.035em;
+  margin: 3px 0 12px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#recordView.ndMobile .ndTabs {
+  top: var(--ndHead, 62px);
+  gap: clamp(12px, 5vw, 24px);
+  margin: 0;
+  z-index: 2;
+  justify-content: flex-start;
+}
+#recordView.ndMobile .ndTabs button {
+  min-width: 44px;
+  min-height: 48px;
+  font-size: 1rem;
+  justify-content: center;
+}
+#recordView.ndMobile .ndTabs button:first-child {
+  justify-content: flex-start;
+}
+.ndMobile .devBody {
+  padding: 10px 0 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ndMobile .devText {
+  font-size: 1.035rem;
+  line-height: 1.78;
+  letter-spacing: -0.015em;
+  word-break: normal;
+  margin: 12px 0 18px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ndMobile .ndH {
+  font-size: 1.09em;
+  line-height: 1.9;
+  letter-spacing: -0.035em;
+}
+.ndMobile .ndBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  min-width: 0;
+}
+.ndMobile .ndBar > strong,
+.ndMobile .ndBar > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.ndMobile .ndBar > span {
+  font-size: 0.87rem;
+  color: var(--sub);
+}
+.ndMobile .ndBar > button {
+  flex: none;
+  font-size: 0.95rem;
+}
+.ndMobile .ndLink {
+  color: var(--blue);
+  font-weight: 650;
+}
+.ndMobile .ndDanger {
+  color: #ac4227;
+}
+.ndMobile select.ndSelectOne {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  display: block;
+  color: var(--ink);
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background-color: var(--tint);
+  border-radius: 12px;
+  padding: 0 10px;
+  margin: 6px 0 12px;
+  white-space: nowrap;
+}
+.ndMobile .ndBar select.ndSelectOne {
+  flex: 1;
+  margin: 0;
+  width: 0;
+  background-color: white;
+  font-weight: 660;
+  padding-left: 0;
+}
+.ndMobile #ndConfig:not(:empty),
+.ndMobile #ndMemos > section,
+.ndMobile .ndQA {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ndMobile #ndConfig .label {
+  margin: 0;
+}
+.ndMobile #ndPending,
+.ndMobile .ndPrompt {
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--sub);
+  margin: 10px 0;
+}
+.ndMobile .ndFind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ndMobile .ndFind .psFind {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 10px;
+  gap: 5px;
+}
+.ndFind input {
+  width: 0;
+  flex: 1;
+}
+.ndMobile .ndFind span {
+  font-size: 0.83rem;
+  color: var(--sub);
+}
+.ndMobile .ndFind button {
+  min-width: 44px;
+  color: var(--blue);
+}
+.ndMobile .ndFind + p mark {
+  background: #ffedc1;
+  scroll-margin-top: 135px;
+}
+.ndMobile textarea.input {
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.58;
+  resize: vertical;
+  width: 100%;
+  max-width: 100%;
+  margin: 6px 0 12px;
+  color: var(--ink);
+}
+.ndMobile .ndFeedback:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: #fff;
+  padding: 12px 0;
+  color: var(--burn);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  border-top: 1px solid var(--line);
+}
+.ndMobile #ndAnswer:not(:empty) {
+  padding: 18px 0 8px;
+}
+.ndMobile .ndQA summary {
+  padding: 12px 0;
+  min-height: 48px;
+  font-weight: 620;
+}
+.ndMobile .ndQuote {
+  margin-inline: 0;
+}
+.ndMobile .devBody[aria-busy="true"] {
+  pointer-events: none;
+  opacity: 0.75;
+}
+@media (max-height: 530px) {
+  #sheet:has(.ndMobile) {
+    --ndHead: 54px;
+  }
+}
+@media (max-width: 355px) {
+  .ndMobile .ndBar {
+    gap: 8px;
+  }
+  .ndMobile .recordMeta,
+  .ndMobile .recordMeta .deskJump {
+    font-size: 0.8rem;
+  }
+  .ndMobile .ndBar > button {
+    font-size: 0.9rem;
+  }
+  .libDoor > span {
+    font-size: 0.87rem;
+  }
+}

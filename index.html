@@ -1495,6 +1495,61 @@
   @media (forced-colors: active) {
     select:not([multiple]) { appearance: auto; background-image: none; }
   }
+
+  /* Notes Desk: keep the reading canvas; use SEED's 4/8 spacing scale at interaction edges. */
+  :root { --nd-page: 16px; --nd-gap: 8px; --nd-target: 44px; --nd-label: 14px; }
+  .sidebar .library-tools { padding-inline: var(--nd-page); gap: var(--nd-gap); }
+  .sidebar .search-row { min-height: var(--nd-target); border-radius: 12px; }
+  .sidebar .search-input { min-height: 40px; font-size: var(--nd-label); }
+  .sidebar .search-row .icon-btn { min-height: 40px; min-width: 40px; }
+  .sidebar .item-list { padding-inline: 8px; }
+  .sidebar .item-card-top{gap:6px;}
+  .sidebar .item-card { padding: 12px 8px; margin: 0; border-radius: 10px; border: 0; }
+  .sidebar .item-card.active { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
+  .sidebar .item-card-title { font-size: 14px; line-height: 1.5; }
+  .sidebar .item-more { width: 44px; height: 44px; margin: -10px -8px -10px 0; }
+  .sidebar .list-date-group { margin-inline: 8px; }
+  .sidebar .list-status { color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
+  .sidebar .list-status .btn { display: flex; min-height: var(--nd-target); margin: 12px auto 0; }
+  .sidebar-footer {display:flex; align-items:center; gap: 4px; flex-wrap:wrap; padding-inline:8px;}
+  .sidebar-footer .sidebar-settings {width:auto; min-height:var(--nd-target); gap: 6px; font-size:var(--nd-label);}
+  #openAndroid {margin-inline-start:auto;}
+  .nd-pair {box-sizing:border-box; width:min(424px,calc(100% - 32px)); margin:auto; padding:24px; color:var(--ink); background:var(--surface); border:none; border-radius:20px; box-shadow:0 18px 40px #14161d26; word-break:keep-all; overflow-wrap:anywhere;}
+  .nd-pair::backdrop{background:rgba(20,22,29,.42)}
+  .nd-pair header {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .nd-pair h2 {font-size:20px;line-height:1.4;margin:0;letter-spacing:-.03em;}
+  .nd-pair :is(p,summary){margin:0;color:var(--muted);font-size:14px;line-height:1.6;}
+  .nd-pair label {display:block;font-size:14px;margin:20px 0 6px;font-weight:650;}
+  .nd-pair input {box-sizing:border-box; width:100%;background:var(--canvas);border:1px solid var(--rule-strong);color:var(--ink);border-radius:12px;font:inherit;font-size:16px;min-height:48px;padding:10px 12px;}
+  .nd-pair button,.nd-pair a {cursor:pointer;border:0;min-height:48px;display:flex;align-items:center;justify-content:center;border-radius:12px;text-decoration:none;font:inherit;font-size:15px;color:var(--ink);font-weight:650;}
+  .nd-pair button {background:transparent;}
+  .nd-pair header button {font-size:14px;min-width:44px;min-height:44px;}
+  .nd-pair #androidCopy,.nd-pair #androidLaunch {width:100%;box-sizing:border-box;margin:12px 0 0;}
+  .nd-pair #androidLaunch,.nd-pair:not(.on-phone) #androidCopy {background:var(--ink-strong);color:white;}
+  .nd-pair:not(.on-phone) #androidLaunch,.nd-pair [hidden]{display:none!important;}
+  .nd-pair #androidStatus{margin-top:8px;color:var(--link);}
+  .nd-pair #androidStatus:empty{margin:0;}
+  .nd-pair summary{cursor:pointer;padding:12px 0 8px;}
+  .nd-pair :focus-visible,.sidebar button:focus-visible{outline:2px solid var(--link);outline-offset:2px;}
+  @media(max-width:920px),(pointer:coarse){
+    .sidebar .search-input,.sidebar .item-card-title{font-size:16px;}
+    .sidebar .search-category,.sidebar .search-row .icon-btn{min-height:44px;}
+    .sidebar .search-row .icon-btn {min-width:44px;}
+    .sidebar .nav-tabs button,.sidebar .item-more,.sidebar .icon-btn{min-height:44px;}
+    .sidebar .item-card {padding-block:16px;}
+    .sidebar .item-more{opacity:1;}
+    .sidebar .item-meta{font-size:14px;}
+  }
+  @media(max-width:600px){
+    .nd-pair {width:100%;margin:auto 0 0;max-width:100%;border-radius:20px 20px 0 0;padding:16px 16px max(16px,env(safe-area-inset-bottom));}
+    .reader-wrap {padding-inline:0;}
+    .reader-card {border:0;box-shadow:none;border-radius:0;padding-inline:16px;}
+    .settings-nav{grid-template-columns:repeat(5,minmax(0,1fr));}
+    .settings-nav button{min-height:44px;overflow-wrap:anywhere;}
+    .settings-task,.settings-subcard-row,.settings-row{min-width:0;overflow-wrap:anywhere;}
+    .settings-task-actions{flex-wrap:wrap;}
+    .settings-pane input,.settings-pane textarea,.ingest-form input{max-width:100%;font-size:16px;}
+  }
 </style>
 </head>
 <body>
@@ -1549,6 +1604,10 @@
       <button type="button" class="sidebar-settings" onclick="openSettings()" aria-haspopup="dialog">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4"/></svg>
         설정
+      </button>
+      <button type="button" class="sidebar-settings" id="openAndroid" aria-haspopup="dialog" aria-controls="androidPair">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg>
+        앱 연결
       </button>
     </footer>
   </aside>
@@ -2068,6 +2127,52 @@
 <button class="recording-indicator" id="liveRecordingIndicator" type="button" onclick="openIngestModal('record')" hidden></button>
 <button class="recording-indicator" id="recordingIndicator" type="button" onclick="openIngestModal('audio')" hidden></button>
 <div class="toast" id="toast"></div>
+<dialog class="nd-pair" id="androidPair" aria-labelledby="androidTitle" aria-describedby="androidInfo">
+  <header><h2 id="androidTitle">Android 앱 연결</h2><button type="button" id="androidClose">닫기</button></header>
+  <p id="androidInfo"></p>
+  <section id="androidSteps">
+    <label for="androidAddress">이 서버의 주소</label>
+    <input type="text" id="androidAddress" autocomplete="off" readonly/>
+    <a id="androidLaunch">앱에서 열기</a>
+    <button type="button" id="androidCopy">주소 복사</button>
+    <p id="androidStatus" role="status"></p>
+  </section>
+  <details><summary>연결이 안 되나요?</summary><p>우선 휴대폰 브라우저에서 자료 목록이 열리는지 확인하세요. Tailscale을 사용한다면 같은 계정으로 연결하세요. 이전 앱은 0.2.0 이상으로 업데이트하세요.</p></details>
+</dialog>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const pair = byId('androidPair');
+  const address = byId('androidAddress');
+  const status = byId('androidStatus');
+  byId('openAndroid').addEventListener('click', () => {
+    // Never transfer the current document ID, chat, credentials, or query string.
+    const path = location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '');
+    const server = location.origin + path;
+    const phone = /Android/i.test(navigator.userAgent);
+    const compatible = location.protocol === 'https:' && !location.port &&
+      /^[a-z0-9.-]+\.[a-z]{2,63}$/i.test(location.hostname) && !/\.localhost$/.test(location.hostname) &&
+      /^(?:\/[a-z0-9_-]{1,64}){0,4}$/i.test(path);
+    pair.classList.toggle('on-phone', phone);
+    status.textContent = '';
+    byId('androidSteps').hidden = !compatible;
+    byId('androidInfo').textContent = !compatible
+      ? '휴대폰에서 열 수 있는 HTTPS 도메인이 필요해요. Tailscale 등으로 연결한 서버 주소에서 다시 열어 주세요.'
+      : phone ? 'NotesDesk 앱에서 서버 주소를 확인한 뒤 연결하세요. 앱이 열리지 않으면 주소를 복사해서 붙여넣으세요.'
+        : '휴대폰의 NotesDesk 앱에 이 주소를 붙여넣고 연결하세요. 이미 다른 서버를 쓰고 있다면 설정에서 서버 연결을 선택하세요.';
+    address.value = compatible ? server : '';
+    byId('androidLaunch').removeAttribute('href');
+    if (compatible && phone) byId('androidLaunch').href = 'notesdesk://connect?server=' + encodeURIComponent(server);
+    pair.showModal();
+  });
+  byId('androidCopy').addEventListener('click', async () => {
+    if (!address.value) return;
+    try { await navigator.clipboard.writeText(address.value); status.textContent = '서버 주소를 복사했어요.'; }
+    catch { address.focus(); address.select(); status.textContent = '선택한 주소를 직접 복사하세요.'; }
+  });
+  byId('androidClose').addEventListener('click', () => pair.close());
+})();
+</script>
 <script src="__NOTES_BASE_PATH__/assets/annotations.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/recording.js"></script>
 <script src="__NOTES_BASE_PATH__/assets/notion-import.js"></script>
@@ -2311,6 +2416,7 @@ async function switchNav(nav, itemId = null, preferredView = null, discover = fa
 }
 
 async function loadItems({ quiet = false } = {}) {
+  if (!quiet) clearTimeout(searchDelay);
   if (!(state.nav in libraryFilters)) return false;
   const request = ++state.listRequest;
   const q = document.getElementById("searchInput").value.trim();
@@ -2358,9 +2464,13 @@ function renderItemList() {
   const count = document.getElementById("itemCount");
   count.hidden = Boolean(state.listStatus) || !(state.nav in libraryFilters);
   if (state.listStatus) {
+    const filtered = document.getElementById('searchInput').value.trim() || document.getElementById('itemCategory').value;
+    const action = state.listError || state.listStatus === "노트 목록 불러오는 중…" ? '' : filtered
+      ? '<button type="button" class="btn btn-sm" onclick="clearLibraryFilter()">검색 조건 지우기</button>'
+      : '<button type="button" class="btn btn-sm" onclick="openIngestModal()">첫 자료 추가</button>';
     box.innerHTML = `<div class="list-status" role="status">
       <p>${escapeHtml(state.listStatus)}</p>
-      ${state.listError ? '<button class="btn btn-sm" onclick="loadItems()">다시 불러오기</button>' : ""}
+      ${state.listError ? '<button class="btn btn-sm" onclick="loadItems()">다시 불러오기</button>' : action}
     </div>`;
     return;
   }
@@ -2477,6 +2587,25 @@ function maybeLoadMoreItems() {
   if (noteList.scrollTop + noteList.clientHeight >= noteList.scrollHeight - 160) loadMoreItems();
 }
 
+// Search after composition, not between Korean syllables. Ignore obsolete results.
+const librarySearch = document.getElementById('searchInput');
+let searchDelay;
+librarySearch.addEventListener('input', event => {
+  clearTimeout(searchDelay);
+  if (event.isComposing || !(state.nav in libraryFilters)) return;
+  ++state.listRequest;
+  searchDelay = setTimeout(() => loadItems(), 280);
+});
+librarySearch.addEventListener('compositionend', () => {
+  clearTimeout(searchDelay);
+  searchDelay = setTimeout(() => loadItems(), 280);
+});
+function clearLibraryFilter() {
+  librarySearch.value = '';
+  document.getElementById('itemCategory').value = '';
+  librarySearch.focus();
+  loadItems();
+}
 const noteList = document.getElementById("itemList");
 const noteContextMenu = document.getElementById("noteContextMenu");
 const noteDeleteDialog = document.getElementById("noteDeleteDialog");

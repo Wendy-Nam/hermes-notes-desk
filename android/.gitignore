@@ -1,0 +1,10 @@
+/build/
+*.apk
+*.jks
+*.keystore
+*.p12
+*.pem
+local.properties
+!images/mobile.png
+!images/connection.png
+!images/meetings.png

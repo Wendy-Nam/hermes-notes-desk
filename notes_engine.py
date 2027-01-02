@@ -4061,7 +4061,13 @@ def generate_series_rollup(series_name: str, item_ids: list[str] | None = None, 
         max_tokens=7000,
     )
     slug = re.sub(r"[^a-zA-Z0-9가-힣_-]+", "-", series_name).strip("-")[:60] or "series"
+    # Selecting sources is a create operation. A title (or its truncated slug)
+    # is not an identity. Keep the stable CLI series key and explicit refresh IDs.
+    if not rollup_id and item_ids:
+        rollup_id = "series_" + uuid.uuid4().hex
     rollup_id = rollup_id or "series_" + hashlib.sha1(series_name.encode()).hexdigest()[:10]
+    if re.fullmatch(r"series_[0-9a-f]{32}", rollup_id):
+        slug += "_" + rollup_id[7:]
     source_list = "\n".join(f"- [S{i}] {s['title']}" for i, s in enumerate(sources, 1))
     md_path = STUDY_DIR / f"{datetime.now(KST):%Y-%m-%d}_통합_{slug}.md"
     full_md = (
@@ -6898,7 +6904,10 @@ def rag_ask(
         # Step 1: cast wide over passages, summaries and notes to find every session that touches the topic.
         found = rag_search(search_query, top_k=40, kind=kind, category=category, item_ids=item_ids, scope=scope)
         # Step 2: read each of those sessions in full and pull out everything about the question.
-        hits = _session_digests(q, _named_sessions(search_query, category) + (found or hits)) + hits
+        # Name lookup is library-wide. A scoped comparison must never expand
+        # the selected IDs, even for a request for "all" mentions of a person.
+        named = [] if item_ids else _named_sessions(search_query, category)
+        hits = _session_digests(q, named + (found or hits)) + hits
     person_evidence = _person_evidence_query(search_query)
     if not hits and (hermes is None or person_evidence):
         return {

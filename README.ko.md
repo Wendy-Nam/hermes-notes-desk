@@ -4,6 +4,8 @@
 
 [English README](./README.md)
 
+[Android 앱 설치·연결 안내](android/README.md) · 서버가 있다면 휴대폰 웹 메뉴에서 **앱 연결 → 앱에서 열기**를 누르고 앱에 표시된 주소를 확인하세요.
+
 ## 문서로 시작하기
 
 SQLite FTS5를 지원하는 Python 3.10 이상이 필요합니다. 저장소 디렉터리에서 실행합니다.
