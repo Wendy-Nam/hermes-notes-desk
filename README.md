@@ -28,11 +28,11 @@ export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
 NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 ```
 
-Open `http://127.0.0.1:8767/notes`. An empty library opens **자료 요약실**, where **파일 올리기** uploads a file and **링크 추가** adds a URL. Import and search Markdown or TXT source files without API credentials. To generate study notes, connect an AI model and select **AI 요약 교재도 생성**, or use **만들기 → 템플릿 탭 추가** after import. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
+Open `http://127.0.0.1:8767/notes`. Choose **+ 추가** to paste a URL, upload documents, audio or video, record live, or search the web. Pasting a URL on the library background also opens this form; confirm to start importing. Import and search Markdown or TXT source files without API credentials. To generate study notes, connect an AI model and use **만들기 → 템플릿 탭 추가** after import. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
 
-Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. The **AI 튜터** button in the lower-right corner opens a messenger. Choose **대화** to ask about a note or the library, or **검색** to find relevant passages. Open **설정** to manage the glossary and templates.
+Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. Open **AI 튜터** and choose **질문** to ask about a note or the library, or **원문 검색** to find relevant passages. Open **설정** to manage the glossary and templates.
 
-Use the **대화** (chat) and **검색** (search) tabs at the top of the tutor. The history icon at the top right reopens earlier conversations and their sources. Click the floating tutor button again to close the panel. Conversations follow the signed-in account across devices. **새 대화** starts a separate conversation. Use **노트에 Q&A 저장** to share a particular answer with the note. Include `private-tutor/` under the state directory in server backups. Stop the service before copying the SQLite files.
+The **질문** tab offers editable prompts. Select a prompt, confirm the note scope, then send. **원문 검색** keeps its own draft. Filter **기록** by conversation or note title to resume a conversation. Conversations follow the signed-in account across devices. **새 대화** starts a separate conversation. Use **노트에 Q&A 저장** to share a particular answer with the note. Include `private-tutor/` under the state directory in server backups. Stop the service before copying the SQLite files.
 
 ### Provider settings
 
@@ -40,7 +40,7 @@ Open **설정 → 연결**, choose the model API or Hermes, and enter its addres
 
 In **대화 기록**, open **⋯** inside a saved conversation or search card, choose **삭제** (Delete), and confirm its title to delete that session.
 
-Open the tutor’s **검색** tab to check keyword and semantic search availability. Select a citation number in an answer to preview the excerpt. **본문 보기** opens the source passage. A timed citation with available audio shows a listening action such as **02:15 듣기**. Choose **노트 편집** in the tutor or on a text selection to request a change to the active tab. Review the proposed edits and apply them to save the note.
+Open the tutor’s **원문 검색** tab to check keyword and semantic search availability. Select a citation number in an answer to preview the excerpt. **본문 보기** opens the source passage. A timed citation with available audio shows a listening action such as **02:15 듣기**. Choose **노트 편집** in the tutor or on a text selection to request a change to the active tab. Review the proposed edits and apply them to save the note.
 
 On a shared installation, set `NOTES_DESK_SETTINGS_ADMIN_LOGIN` to the operator’s Tailscale login in the server environment or private data-root `.env`. An existing `NOTES_DESK_HERMES_TUTOR_LOGIN` is used when the admin login is unset. **설정**, **AI 튜터** still controls the signed-in user’s preferred provider. Include the private `connection-settings.json` in your state-directory backup. It can contain API keys. If you set a custom `NOTES_DESK_STATE_DIR`, set its container-side path in the Plaud and Meet scheduled jobs as well.
 
@@ -68,7 +68,7 @@ To transcribe a recording, open **+ 추가** and select **음성 파일**. Uploa
 
 Under **+ 추가 → 직접 녹음**, allow microphone access to record in the browser. Turn on live captions with Groq and choose a translation language to show the text model’s translation alongside the original. Save the recording to transcribe the full audio. Capture timestamped memos during recording, or select a passage in the reader and choose **밑줄·주석** to add a private annotation.
 
-To import a Notion page, an administrator saves an internal connection token under **설정 → 외부 연동 → Notion** and shares the page with that connection in Notion. Paste its URL under **+ 추가 → 링크**. Pages appear under **자료** and AI meeting notes under **전사**, with available summary and transcript sections. For first-time PLAUD setup, select the official MCP login token file under **설정 → 외부 연동 → PLAUD 처음 연결**.
+To import a Notion page, an administrator saves an internal connection token under **설정 → 외부 연동 → Notion** and shares the page with that connection in Notion. Paste its URL under **+ 추가 → 링크로 가져오기**. Pages appear under **자료** and AI meeting notes under **전사**, with available summary and transcript sections. For first-time PLAUD setup, select the official MCP login token file under **설정 → 외부 연동 → PLAUD 처음 연결**.
 
 
 Optional format tools belong in the environment that runs note generation. Install `pypdf` for PDFs, `python-pptx` for PPTX, `python-docx` for DOCX, `yt-dlp` for YouTube captions, Poppler's `pdftoppm` for PDF slide rendering, and `chromium` for PDF export.
@@ -207,7 +207,7 @@ To remove a note, open its list menu (or right-click it), select **삭제**, and
 
 ### Import a YouTube video
 
-Paste a public YouTube link into **+ 추가 → 링크**. The web form defaults to **Gemini로 영상 요약**. Submitting it sends the URL to Google; the saved Gemini key or `GEMINI_API_KEY` determines quota and charges. Choose **자막만 가져오기** to skip video analysis. Public caption extraction requires `yt-dlp` (included in the Compose image). Apify caption requests are off by default. To opt into potentially billable fallback, set `NOTES_DESK_YOUTUBE_APIFY=1` in the ingestion worker environment and configure an Apify token.
+Paste a public YouTube link into **+ 추가 → 링크로 가져오기**. The web form defaults to **Gemini로 영상 요약**. Submitting it sends the URL to Google; the saved Gemini key or `GEMINI_API_KEY` determines quota and charges. Choose **자막만 가져오기** to skip video analysis. Public caption extraction requires `yt-dlp` (included in the Compose image). Apify caption requests are off by default. To opt into potentially billable fallback, set `NOTES_DESK_YOUTUBE_APIFY=1` in the ingestion worker environment and configure an Apify token.
 
 ### Connect a meeting app
 

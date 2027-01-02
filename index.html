@@ -1962,13 +1962,13 @@
 <aside class="chat-pane" id="chatPane" aria-labelledby="chatTitle" hidden>
   <header class="chat-head">
     <div class="chat-head-profile">
-      <div class="chat-avatar" aria-hidden="true">
-        <svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2v12a3 3 0 0 0-2.4-1.1H4zm8.5 2a2 2 0 0 1 2-2H20v12.9h-5.1a3 3 0 0 0-2.4 1.1zM7 9h2.5m6 0H17"/></svg>
-      </div>
       <div>
         <h2 id="chatTitle">AI 튜터</h2>
         <p class="chat-context" id="chatContext">전체 노트</p>
       </div>
+      <button type="button" id="freshQuestion" hidden class="icon-btn" title="새 대화" aria-label="새 대화">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M18 3l3 3-10 10-4 1 1-4z"/></svg>
+      </button>
       <button type="button" class="icon-btn chat-close-btn" id="chatCloseBtn" onclick="toggleChat(false)" aria-label="AI 튜터 닫기" title="닫기">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
@@ -1976,9 +1976,9 @@
     <div class="chat-head-nav">
       <div class="chat-tabs" id="chatTabs" role="tablist" aria-label="튜터 보기">
         <button type="button" class="chat-tab" id="chatConversationTab" role="tab" data-chat-action="question"
-                aria-selected="true" aria-controls="chatConversationPanel">대화</button>
+                aria-selected="true" aria-controls="chatConversationPanel">질문</button>
         <button type="button" class="chat-tab" id="chatSearchTab" role="tab" data-chat-action="search"
-                aria-selected="false" aria-controls="chatSearchPanel" tabindex="-1">검색</button>
+                aria-selected="false" aria-controls="chatSearchPanel" tabindex="-1">원문 검색</button>
       </div>
       <button type="button" class="icon-btn" id="chatHistoryBtn" onclick="toggleTutorHistory()"
               aria-label="대화 기록" title="대화 기록" aria-controls="chatHistory" aria-pressed="false">
@@ -1994,6 +1994,8 @@
       </button>
       <button type="button" class="btn btn-sm" id="chatNewBtn" onclick="startTutorConversation()">새 대화</button>
     </div>
+    <input id="pastQuestion" type="search" aria-label="대화 기록에서 찾기" placeholder="대화 제목이나 노트 이름 검색" autocomplete="off" />
+    <p id="pastEmpty" class="chat-history-status" role="status" hidden>일치하는 대화가 없어요.</p>
     <p class="chat-history-status" id="chatHistoryStatus" role="status"></p>
     <button type="button" class="btn btn-sm" id="chatHistoryRetry" onclick="loadChatHistory()" hidden>기록 다시 불러오기</button>
     <ul class="chat-session-list" id="chatSessionList"></ul>
@@ -2012,13 +2014,13 @@
         <option value="workspace">전체 노트</option>
       </select>
       <select id="chatMode" class="btn btn-sm" aria-label="답변 방식">
-        <option value="auto">자동 (일반)</option>
+        <option value="auto">자동 답변</option>
         <option value="free">상세 설명</option>
         <option value="analogy">일상 비유</option>
         <option value="work">실무 적용</option>
         <option value="evidence">원문 근거</option>
         <option value="quiz">복습 퀴즈</option>
-        <option value="note-edit">탭 수정</option>
+        <option value="note-edit">수정 제안</option>
       </select>
       <select id="chatSearchCategory" class="btn btn-sm" aria-label="검색할 노트 분류" hidden>
         <option value="">전체</option>
@@ -2212,14 +2214,8 @@
 
 <!-- Ingest Modal -->
 <dialog class="modal nb-discover" id="nbDiscover" aria-labelledby="nbDiscoverTitle">
-  <header><h2 id="nbDiscoverTitle">자료 추가</h2>
+  <header><button id="researchBack" type="button" aria-label="자료 추가로 돌아가기" class="icon-btn intake-back"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"/></svg></button><h2 id="nbDiscoverTitle">웹에서 자료 찾기</h2>
     <button type="button" class="icon-btn" onclick="this.closest('dialog').close()" aria-label="닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-  <div class="ingest-source nb-tabs" aria-label="추가할 유형" role="group">
-      <button type="button" onclick="nbDiscover.close(); openIngestModal('file')" aria-pressed="false">파일</button>
-      <button type="button" onclick="nbDiscover.close(); openIngestModal('url')" aria-pressed="false">링크</button>
-      <button type="button" onclick="nbDiscover.close(); openIngestModal('record')" aria-pressed="false">녹음</button>
-      <button type="button"  aria-pressed="true">리서치</button>
-  </div>
   <div class="nd-discover-body">
   <form class="nb-search" id="nbSearchForm"><input type="search" id="nbQuery" placeholder="무엇을 조사할까요?" aria-label="조사할 주제" />
     <select id="nbScope" aria-label="찾을 곳"><option value="">웹</option><option value="site:youtube.com">YouTube</option><option value="filetype:pdf">PDF</option></select>
@@ -2239,17 +2235,25 @@
 
 <dialog class="modal ingest-modal" id="ingestModal" aria-labelledby="ingestHeading">
   <div class="ingest-head">
-    <h2 id="ingestHeading">자료 추가</h2>
+    <button class="icon-btn intake-back" id="intakeBack" type="button" hidden aria-label="자료 추가로 돌아가기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"/></svg></button><h2 id="ingestHeading">자료 추가</h2>
     <button type="button" class="icon-btn" onclick="closeIngestModal()" aria-label="추가 닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </div>
   <form class="ingest-form" id="ingestForm">
-    <div class="ingest-source" aria-label="추가할 유형" role="group">
-      <button type="button" data-source="file" aria-pressed="true">파일</button>
-      <button type="button" data-source="url" aria-pressed="false">링크</button>
-      <button type="button" data-source="record" aria-pressed="false">녹음</button>
-      <button type="button" onclick="closeIngestModal(); openDiscover()" aria-pressed="false">리서치</button>
-    </div>
     <div class="nd-add-body">
+    <div class="field" id="ingestUrlField" hidden>
+      <label for="ingestUrl">링크로 가져오기</label>
+      <div class="nd-linkbox"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>
+      <input type="url" id="ingestUrl" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="YouTube, Notion, 웹 주소 붙여넣기" aria-describedby="ingestLinkHint"/>
+      <button type="button" id="clearIngestUrl" aria-label="링크 지우기" hidden>×</button></div>
+      <small id="ingestLinkHint" role="status">지원 링크: Notion · YouTube · SNS · 웹페이지</small>
+    </div>
+    <fieldset id="ndVideo" hidden>
+      <legend>유튜브 가져오기 방식</legend>
+      <label><input type="radio" name="ytMode" value="gemini" checked>Gemini로 영상 요약</label>
+      <small>Google에 영상 주소를 보내며 연결한 키의 요금제가 적용돼요.</small>
+      <label><input type="radio" name="ytMode" value="captions">자막만 가져오기</label>
+      <small>공개 자막이 있을 때만 가져와요.</small>
+    </fieldset>
     <div id="liveRecorder" hidden></div>
     <div id="ingestAudioField" hidden>
       <button class="dropzone" type="button" id="audioDropZone" onclick="document.getElementById('audioInput').click()">
@@ -2263,34 +2267,31 @@
       <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
         <span id="ingestFileName">파일 선택 또는 끌어놓기</span>
-        <small>문서 28MB · 영상과 음성 256MB까지</small>
+        <small><span class="nd-drag-copy">여기로 끌어놓거나 </span>기기에서 선택하세요</small>
       </button>
       <div id="ndPicked" hidden></div>
+      <details id="intakeTypes"><summary>지원 형식과 용량</summary>
+        <dl><dt>문서 · 28MB</dt><dd>PDF, PPTX, DOCX, MD, TXT</dd><dt>영상 · 256MB</dt><dd>MP4, MOV, WebM, AVI, M4V, MPEG, MPG, WMV, 3GP</dd><dt>음성 · 256MB, 4시간</dt><dd>MP3, M4A, AAC, WAV, FLAC, OGG, Opus</dd></dl>
+      </details>
       <input type="file" id="fileInput" hidden multiple accept=".pdf,.pptx,.docx,.md,.txt,.mp4,.m4v,.mov,.webm,.avi,.mpeg,.mpg,.wmv,.3gp,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"/>
     </div>
-    <div class="field" id="ingestUrlField" hidden>
-      <label for="ingestUrl">자료 링크</label>
-      <input type="url" id="ingestUrl" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="https://" aria-describedby="ingestLinkHint"/>
-      <small id="ingestLinkHint" role="status">지원 링크: Notion · YouTube · SNS · 웹페이지</small>
-    </div>
-    <fieldset id="ndVideo" hidden>
-      <legend>유튜브 가져오기 방식</legend>
-      <label><input type="radio" name="ytMode" value="gemini" checked>Gemini로 영상 요약</label>
-      <small>영상 주소를 Google에 보내요. 무료 한도와 요금은 연결한 API 키의 요금제에 따라 달라요.</small>
-      <label><input type="radio" name="ytMode" value="captions">자막만 가져오기</label>
-      <small>Gemini 분석 없이 공개 자막만 찾아요.</small>
-    </fieldset>
     <button id="ndAudioBack" class="nd-plain" type="button" hidden>다른 파일 선택</button>
     <div class="field" id="ingestAudioTitleField" hidden>
       <label for="ingestAudioTitle">녹음 제목 <small>선택</small></label>
       <input id="ingestAudioTitle" placeholder="자동 감지" maxlength="180"/>
-      <small>완료한 녹음은 전사 탭에서 볼 수 있습니다.</small>
+      <small>완료된 녹음은 전체 노트에 저장돼요.</small>
     </div>
     <div class="recording-progress" id="recordingProgress" hidden>
       <progress id="recordingProgressBar" aria-label="녹음 처리 중"></progress>
       <p id="recordingProgressMessage" role="status" aria-live="polite"></p>
     </div>
     <p class="nd-add-error" id="ndFileIssue" role="alert" hidden></p>
+    <div class="nd-intake-actions" id="intakeActions">
+      <button id="resumeFiles" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6l2 2h10v12H3z"/></svg><span></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      <button id="resumeAudio" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m5-9v14m4-16v18m5-14v10m4-6v2"/></svg><span></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      <button id="startLive" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 12a7 7 0 0 0 14 0m-7 7v3"/></svg><span>직접 녹음</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      <button id="startResearch" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6"/></svg><span>웹에서 자료 찾기</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
     </div>
     <div class="ingest-footer"><button class="btn" type="button" id="ingestClose" onclick="closeIngestModal()">취소</button><button class="btn btn-primary" id="ingestSubmit" type="submit" disabled>가져오기</button></div>
   </form>
@@ -4677,8 +4678,8 @@ let tutorModeUserOverrode = false;
 
 function applyTutorIdentity(profile) {
   const title = document.getElementById("chatTitle");
-  title.textContent = profile.display_name;
-  title.title = profile.display_name;
+  title.textContent = profile.display_name?.trim() || 'AI 튜터';
+  title.title = title.textContent;
   if (profile.default_mode === "auto" || profile.default_mode === "free") {
     tutorDefaultMode = profile.default_mode;
     const thread = state.tutorThread;
@@ -5045,7 +5046,12 @@ function updateChatScope(remember = false) {
   if (remember && thread && !thread.session && !thread.turns.length) {
     state.chatScopePreference = scope.value;
     thread.target = null;
-    if (scope.value === "workspace") thread.mode = "auto";
+    if (scope.value === 'workspace') {
+      pendingWholeEdit = false;
+      thread.mode = 'auto';
+      thread.quote = '';
+      thread.quoteEditTarget = null;
+    }
   }
   const target = thread && !isSearch ? tutorTarget(thread) : null;
   const isNote = target?.scope === "note";
@@ -5055,6 +5061,9 @@ function updateChatScope(remember = false) {
     : isHistory ? "대화 기록" : isSearch ? "노트 검색" : isNote ? target.note_title || "연결된 노트" : "전체 노트";
   context.title = context.textContent;
   document.getElementById("chatHistory").hidden = !isHistory;
+  const fresh = document.getElementById('freshQuestion');
+  fresh.hidden = isHistory || isSearch || !thread || (!thread.session && !thread.turns.length && !unavailable);
+  fresh.disabled = Boolean(editingNote || thread?.turns.some(t => t.status === 'pending'));
   const messages = document.getElementById("chatMessages");
   messages.hidden = isHistory;
   messages.setAttribute("aria-label", isSearch ? "노트 검색 결과" : "AI 튜터 대화");
@@ -5077,7 +5086,7 @@ function updateChatScope(remember = false) {
   document.getElementById("chatNewSearchBtn").hidden = !isSearch || !thread.turns.length;
   document.getElementById("chatSearchStatus").hidden = !isSearch;
   const input = document.getElementById("chatInput");
-  input.placeholder = isSearch ? "검색어를 입력하세요" : "궁금한 내용을 입력하세요";
+  input.placeholder = isSearch ? '찾을 단어나 문장 입력' : pendingWholeEdit ? '수정할 내용을 입력하면 수정안을 먼저 보여 드려요' : thread.quote ? '선택한 구절에 질문하기' : isNote ? '이 노트에 질문하기' : '전체 노트에서 물어보기';
   input.setAttribute("aria-label", isSearch ? "노트 검색어" : "AI에게 질문");
   if (isSearch) input.setAttribute("aria-describedby", "chatSearchStatus");
   else input.removeAttribute("aria-describedby");
@@ -5100,6 +5109,8 @@ async function loadChatHistory() {
   const request = ++tutorHistoryRequest;
   const list = document.getElementById("chatSessionList");
   list.replaceChildren();
+  document.getElementById('pastQuestion').value = '';
+  document.getElementById('pastEmpty').hidden = true;
   chatHistoryMessage("대화 기록을 불러오는 중…");
   try {
     const {sessions} = await reqJson("/api/tutor/sessions");
@@ -5152,6 +5163,7 @@ async function loadChatHistory() {
       row.append(button, more, remove);
       list.append(row);
     }
+    filterTutorHistory();
   } catch (error) {
     if (request === tutorHistoryRequest) chatHistoryMessage(`대화 기록을 불러오지 못했습니다. ${error.message}`, true, true);
   }
@@ -6565,7 +6577,7 @@ function clearQuote() {
     thread.quote = "";
     thread.quoteEditTarget = null;
   }
-  renderChatQuote();
+  updateChatScope();
 }
 
 function askSelection(text, editTarget = null) {
@@ -6923,18 +6935,78 @@ function chatCitations(citations, expanded, turnIndex) {
     : `<details class="chat-citations"><summary>근거 구절 ${links.length}건</summary>${list}</details>`;
 }
 
+// Suggestions are drafts, not requests. Keep search, edit and session targets independent.
+function tutorSuggestions(thread) {
+  if (state.chatAction === 'search' || !thread || pendingWholeEdit) return '';
+  const target = tutorTarget(thread);
+  const meta = target.item_id === state.currentId ? state.detail?.meta : null;
+  let choices;
+  if (thread.quote) choices = ['이 구절은 무슨 뜻이야?', '앞뒤 맥락까지 쉽게 설명해 줘', '이 주장에 대한 근거가 어디 있어?'];
+  else if (target.scope !== 'note') choices = ['여러 노트에서 반복된 주제가 뭐야?', '서로 다른 의견과 근거를 비교해 줘', '다음에 확인할 일들을 찾아 줘'];
+  else if (meta?.category === 'lecture') choices = ['핵심 개념 세 가지만 알려 줘', '예시를 들어 쉽게 설명해 줘', '복습 문제 세 개를 내 줘'];
+  else if (meta?.category === 'interview') choices = ['반복해서 나온 불편은 뭐야?', '인상적인 답변을 원문과 함께 찾아 줘', '추가로 물어볼 질문을 추천해 줘'];
+  else if (meta?.kind === 'transcript') choices = ['이번에 결정된 건 뭐야?', '담당자별 할 일과 기한을 알려 줘', '아직 정해지지 않은 건 뭐야?'];
+  else if (['youtube','video'].includes(meta?.source_type) || meta?.source_category === 'video') choices = ['이 영상의 핵심은 뭐야?', '다시 볼 만한 구간과 시점을 알려 줘', '실제로 따라 할 방법을 알려 줘'];
+  else choices = ['핵심 내용을 세 줄로 알려 줘', '주요 주장과 근거를 짚어 줘', '실제로 적용할 수 있는 예를 들어 줘'];
+  return `<div class="nd-prompts" ${thread.draft ? 'hidden' : ''}><h3>${thread.quote ? '선택한 구절에 질문' : '추천 질문'}</h3>${choices.map(q=>`<button type="button" data-prompt>${escapeHtml(q)}</button>`).join('')}</div>`;
+}
+function resizeTutorInput() {
+  const field = document.getElementById('chatInput');
+  if (!field.getClientRects().length) return;
+  field.style.height = 'auto';
+  field.style.height = `${field.scrollHeight}px`;
+  const prompts = document.querySelector('#chatMessages .nd-prompts');
+  if (prompts) prompts.hidden = !!field.value;
+}
+document.getElementById('chatMessages').addEventListener('click', async event => {
+  const draft = event.target.closest('[data-prompt]');
+  if (draft) {
+    const input = document.getElementById('chatInput');
+    if (!input.value) {
+      input.value = draft.textContent;
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+    }
+    input.focus();
+  }
+  const button = event.target.closest('[data-copy-answer]');
+  if (!button) return;
+  const answer = activeChatThread()?.turns[Number(button.dataset.copyAnswer)]?.answer;
+  if (!answer) return;
+  try {
+    await navigator.clipboard.writeText(answer);
+    button.textContent = '복사했어요';
+    setTimeout(()=>{button.textContent = '복사';}, 1800);
+  } catch { button.textContent = '복사 불가'; }
+});
+document.getElementById('freshQuestion').onclick = () => {
+  const thread = activeChatThread();
+  if (thread?.draft.trim() && !confirm('작성 중인 질문을 지우고 새 대화를 시작할까요?')) return;
+  state.chatScopePreference = state.currentId ? 'note' : 'workspace';
+  startTutorConversation();
+};
+function filterTutorHistory() {
+  const term = document.getElementById('pastQuestion').value.trim().toLocaleLowerCase();
+  const entries = document.querySelectorAll('#chatSessionList li');
+  let found = 0;
+  for (const row of entries) {
+    row.hidden = !row.querySelector('.chat-session').textContent.toLocaleLowerCase().includes(term);
+    if (!row.hidden) found++;
+  }
+  document.getElementById('pastEmpty').hidden = !entries.length || found > 0;
+}
+document.getElementById('pastQuestion').addEventListener('input',filterTutorHistory);
+
 function renderChatThread() {
   const thread = activeChatThread();
   if (!thread) return;
   const box = document.getElementById("chatMessages");
-  const avatar = '<span class="chat-avatar" aria-hidden="true">AI</span>';
-  const bubble = content => `<div class="chat-bot-row">${avatar}<div class="chat-msg bot">${content}</div></div>`;
+  const bubble = content => `<div class="chat-bot-row"><div class="chat-msg bot">${content}</div></div>`;
   const unavailable = state.chatAction === "question" && tutorUnavailable(thread);
   let contents;
   if (!thread.turns.length && !unavailable) {
-    contents = bubble(state.chatAction === "search"
-      ? "노트의 관련 구간을 찾습니다. 결과를 누르면 해당 노트를 열 수 있습니다."
-      : "노트에 관해 궁금한 내용을 질문해 주세요.");
+    contents = state.chatAction === 'search'
+      ? '<p class="nd-search-guide">단어나 문장을 검색하면 해당 구절을 원문에서 바로 열 수 있어요.</p>'
+      : tutorSuggestions(thread);
   } else {
     contents = thread.turns.map((turn, index) => {
       let answer;
@@ -6957,7 +7029,7 @@ function renderChatThread() {
         const pinned = turn.pinned || pinnedHere;
         const noteAction = turn.itemId && !unavailable
           ? `<button type="button" class="btn btn-sm" data-chat-pin="${index}" ${pinned || turn.pinning ? "disabled" : ""}>${pinned ? "노트에 저장됨" : turn.pinning ? "저장 중…" : "노트에 Q&A 저장"}</button>` : "";
-        answer = `<div class="md-body" data-answer-turn="${index}">${formatEditorialMarkdown(turn.answer, "", "", false)}</div>${chatCitations(turn.citations, false, index)}${noteAction}`;
+        answer = `<div class="md-body" data-answer-turn="${index}">${formatEditorialMarkdown(turn.answer, "", "", false)}</div>${chatCitations(turn.citations, false, index)}<div class="answer-actions"><button class="btn btn-sm" type="button" data-copy-answer="${index}">복사</button>${noteAction}</div>`;
       }
       const quote = turn.quote ? `<div class="chat-quote">${escapeHtml(turn.quote)}</div>` : "";
       return `<div class="chat-msg user">${quote}${escapeHtml(turn.question)}</div>${bubble(answer)}`;
@@ -6969,7 +7041,12 @@ function renderChatThread() {
   for (const area of box.querySelectorAll("[data-answer-turn]")) {
     wireCitationMarkers(area, thread.turns[Number(area.dataset.answerTurn)].citations || []);
   }
-  box.scrollTop = box.scrollHeight;
+  resizeTutorInput();
+  // Keep the beginning of a long answer in view instead of jumping to its last line.
+  const last = box.querySelector('.chat-bot-row:last-child');
+  if (last && last.clientHeight > box.clientHeight * .72) {
+    box.scrollTop += last.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+  } else box.scrollTop = thread.turns.length ? box.scrollHeight : 0;
   updateChatSubmit();
 }
 
@@ -7129,6 +7206,7 @@ document.getElementById("chatComposer").addEventListener("submit", event => {
 document.getElementById("chatInput").addEventListener("input", event => {
   const thread = activeChatThread();
   if (thread) thread.draft = event.target.value;
+  resizeTutorInput();
   updateChatSubmit();
 });
 document.getElementById("chatInput").addEventListener("keydown", event => {
@@ -7154,6 +7232,7 @@ document.getElementById("chatMode").addEventListener("change", event => {
     input.placeholder = "궁금한 내용을 입력하세요";
     tutorModeUserOverrode = true;
     activeChatThread().mode = event.target.value;
+    updateChatScope();
   }
 });
 document.getElementById("chatSearchCategory").addEventListener("change", event => {
@@ -10351,7 +10430,7 @@ const audioInput = document.getElementById("audioInput");
 const recordingTitle = document.getElementById("ingestAudioTitle");
 const recordingJobKey = `notes-desk-recording-job-v1:${apiBase}`;
 const recording = {file: null, jobId: "", itemId: "", status: "", message: ""};
-let ingestSource = "file";
+let ingestSource = "home";
 
 let ingestFile = null;
 let ingestFiles = [];
@@ -10382,32 +10461,35 @@ function isYoutubeIngestUrl(value) {
 function updateIngestControls() {
   const isRecord = ingestSource === "record";
   liveRecorder?.setVisible(isRecord);
-  const isFile = ingestSource === "file";
+  const home = ingestSource === 'home';
+  const isFile = (home && !ingestFiles.length) || ingestSource === 'file';
   const isAudio = ingestSource === "audio";
-  const isUrl = ingestSource === "url";
+  const isUrl = home;
   const processing = ["uploading", "running"].includes(recording.status);
   const url = document.getElementById("ingestUrl");
-  for (const button of ingest.querySelectorAll("[data-source]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.source === (isAudio ? "file" : ingestSource)));
-  }
+  updateIntakeHeader(home, isAudio, isRecord);
+  document.getElementById('clearIngestUrl').hidden = !url.value;
   url.disabled = !isUrl;
-  document.getElementById("ndAudioBack").hidden = !isAudio;
-  document.getElementById("ndAudioBack").textContent = recording.jobId || processing ? "다른 자료 추가" : "다른 파일 선택";
+  document.getElementById("ndAudioBack").hidden = !isAudio || !!recording.jobId || processing;
+  document.getElementById("ndAudioBack").textContent = "파일 선택 취소";
   document.getElementById("ingestAudioField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("ingestAudioTitleField").hidden = !isAudio || Boolean(recording.jobId);
   document.getElementById("audioDropZone").disabled = processing;
   recordingTitle.disabled = processing || !isAudio || Boolean(recording.jobId);
-  document.getElementById("ingestFileField").hidden = !isFile;
+
   document.getElementById("ingestUrlField").hidden = !isUrl;
   const youtube = isUrl && isYoutubeIngestUrl(url.value.trim());
   const linkValid = validImportLink(url.value.trim());
   document.getElementById("ndVideo").hidden=!youtube||!linkValid;
   const gemini = youtube && document.querySelector("#ndVideo input:checked")?.value === "gemini";
+  document.getElementById("ingestLinkHint").hidden = !url.value.trim() || linkValid;
   document.getElementById("ingestLinkHint").textContent = url.value.trim() && !linkValid
     ? "http:// 또는 https://로 시작하는 주소를 넣어 주세요."
     : youtube ? "YouTube 링크" : "Notion · YouTube · SNS · 웹페이지";
   document.getElementById("ingestLinkHint").classList.toggle("bad-link", !!url.value.trim() && !linkValid);
   const badFile = showPickedFiles(isFile);
+  document.getElementById('intakeTypes').hidden = !!ingestFiles.length;
+  document.getElementById('ingestFileField').hidden = !isFile || (home && linkValid);
   document.getElementById("ingestAudioName").textContent = recording.file?.name || "녹음 파일 선택 또는 끌어놓기";
   const submit = document.getElementById("ingestSubmit");
   submit.hidden = !!isRecord && !liveRecorder?.isDraft();
@@ -10421,8 +10503,11 @@ function updateIngestControls() {
     submit.textContent = isUrl ? (youtube ? (gemini ? "Gemini로 요약" : "자막 가져오기") : "링크 가져오기") : ingestFiles.length > 1 ? `${ingestFiles.length}개로 통합 노트 만들기` : "파일 가져오기";
     submit.disabled = isUrl ? !linkValid : !ingestFile || badFile;
   }
-  document.getElementById("ingestClose").textContent = isAudio && processing ? "백그라운드에서 계속"
-    : "닫기";
+  const close = document.getElementById('ingestClose');
+  close.hidden = !isAudio || !processing;
+  close.textContent = '백그라운드에서 계속';
+  submit.hidden = submit.hidden || (home && !linkValid) || !close.hidden;
+  close.parentElement.hidden = submit.hidden && close.hidden;
   document.getElementById("recordingProgress").hidden = !isAudio || !recording.message;
   document.getElementById("recordingProgressBar").hidden = !processing;
   const progressMessage = document.getElementById("recordingProgressMessage");
@@ -10438,6 +10523,7 @@ function importProblem(file, many) {
   const name=file.name;
   if (!file.size) return '빈 파일이에요.';
   if (!document.getElementById('fileInput').accept.split(',').some(ext=>name.toLowerCase().endsWith(ext))) return '지원하지 않는 형식이에요.';
+  if (AUDIO_FILE_RE.test(name) && (recording.jobId || recording.status === 'uploading')) return '다른 녹음 전사가 끝난 뒤 추가해 주세요.';
   const media=AUDIO_FILE_RE.test(name)||VIDEO_FILE_RE.test(name);
   if (many && media) return '영상과 음성은 하나씩 올려 주세요.';
   const limit=media ? 256 : 28;
@@ -10446,39 +10532,82 @@ function importProblem(file, many) {
 function showPickedFiles(visible) {
   const el=document.getElementById('ndPicked'), zone=document.getElementById('dropZone');
   zone.classList.toggle('has-files', !!ingestFiles.length);
-  document.getElementById('ingestFileName').textContent=ingestFiles.length?'파일 더 선택하기':'파일 선택 또는 끌어놓기';
+  document.getElementById('ingestFileName').textContent=ingestFiles.length?'파일 더 추가':'파일 업로드';
   el.hidden=!ingestFiles.length;
   const issues=ingestFiles.map(f=>importProblem(f, ingestFiles.length>1));
   const html=ingestFiles.map((f,i)=>`<div class="nd-pick"><span>${escapeHtml(f.name)}<small>${issues[i] ? escapeHtml(issues[i]) : f.size<1048576?Math.ceil(f.size/1024)+' KB':(f.size/1048576).toFixed(1)+' MB'}</small></span><button class="icon-btn" aria-label="${escapeHtml(f.name)} 선택 해제" type="button" data-unpick="${i}">×</button></div>`).join('');
   if (el.innerHTML!==html) el.innerHTML=html;
   const issue=document.getElementById('ndFileIssue');
   issue.hidden=!visible||!issues.some(Boolean);
-  issue.textContent=issue.hidden?'':'지원하지 않는 파일을 목록에서 빼면 계속할 수 있어요.';
+  issue.textContent=issue.hidden?'':'표시된 파일을 빼거나 다른 파일로 바꿔 주세요.';
   return issues.some(Boolean);
 }
 function setImportFiles(list) {
   const seen=new Set();
   ingestFiles=list.filter(f=>{const id=[f.name,f.lastModified,f.size].join(':');if(seen.has(id))return false;seen.add(id);return true});
   ingestFile=ingestFiles[0]||null;
+  ingestSource=ingestFile?'file':'home';
   document.getElementById('fileInput').value='';
   if (ingestFile && ingestFiles.length===1 && AUDIO_FILE_RE.test(ingestFile.name) && !recording.jobId && recording.status!=='uploading') {
     const file=ingestFile;ingestFiles=[];ingestFile=null;selectRecording(file);return;
   }
   updateIngestControls();
 }
+function updateIntakeHeader(home, audio, live) {
+  const el = id => document.getElementById(id);
+  el('intakeBack').hidden = home;
+  el('ingestHeading').textContent = home ? '자료 추가' : live ? '직접 녹음' : audio ? '녹음 파일 전사' : `선택한 파일 ${ingestFiles.length}개`;
+  el('intakeActions').hidden = !home;
+  if (!home) return;
+  el('resumeFiles').hidden = !ingestFiles.length;
+  el('resumeFiles').querySelector('span').textContent = `선택한 파일 ${ingestFiles.length}개 · 계속하기`;
+  el('resumeAudio').hidden = !(recording.file || recording.jobId || recording.status);
+  el('resumeAudio').querySelector('span').textContent = recording.jobId ? '전사 진행 상황' : '녹음 파일 · 계속하기';
+  el('startLive').querySelector('span').textContent = liveRecorder?.isRecording() ? '녹음 중 · 돌아가기' : liveRecorder?.isDraft() ? '녹음 초안 열기' : '직접 녹음';
+  const count = research.results.filter(row => row.on && !row.state).length || 0;
+  el('startResearch').querySelector('span').textContent = count ? `자료 찾기 · ${count}개 선택 중` : '웹에서 자료 찾기';
+}
 function openIngestModal(source) {
-  ingestSource = source || (liveRecorder?.isRecording() ? 'record' : 'file');
-  if (ingestSource==='file' && recording.file && !recording.jobId && !ingestFiles.length) ingestSource='audio';
+  const entering = !ingest.open;
+  ingestSource = source === 'url' || (source === 'file' && !ingestFiles.length) ? 'home' : source || 'home';
   updateIngestControls();
   if (!ingest.open) ingest.showModal();
-  ingest.querySelector('.nd-add-body').scrollTop=0;
-  const target=ingestSource==='url'?document.getElementById('ingestUrl'):ingest.querySelector('[data-source][aria-pressed=true]');
-  target?.focus({preventScroll:true});
+  ingest.querySelector('.nd-add-body').scrollTop = 0;
+  const target = ingestSource !== 'home' ? 'intakeBack' : source === 'url' || (entering && !mobileLayout.matches) ? 'ingestUrl' : 'ingestHeading';
+  document.getElementById(target).focus({preventScroll:true});
 }
-function closeIngestModal(){ingest.close();}
-for (const button of ingest.querySelectorAll('[data-source]')) {
-  button.onclick=()=>openIngestModal(button.dataset.source);
-}
+function closeIngestModal() { ingest.close(); }
+document.getElementById('ingestHeading').tabIndex = -1;
+document.getElementById('intakeBack').onclick = () => openIngestModal('home');
+document.getElementById('resumeFiles').onclick = () => openIngestModal('file');
+document.getElementById('resumeAudio').onclick = () => openIngestModal('audio');
+document.getElementById('startLive').onclick = () => openIngestModal('record');
+document.getElementById('startResearch').onclick = () => { closeIngestModal(); openDiscover(); };
+document.getElementById('researchBack').onclick = () => {
+  document.getElementById('nbDiscover').close();
+  openIngestModal('home');
+  document.getElementById('startResearch').focus();
+};
+document.getElementById('clearIngestUrl').onclick = () => {
+  const input = document.getElementById('ingestUrl');
+  input.value = '';
+  updateIngestControls();
+  input.focus();
+};
+// Only handle a deliberate paste on the library background. Never read the clipboard on open.
+document.addEventListener('paste', event => {
+  if (event.defaultPrevented || !document.documentElement.classList.contains('library-open') ||
+      document.querySelector('dialog[open]') || event.target.isContentEditable ||
+      event.target.closest('input,textarea,select,[role=textbox]')) return;
+  const value = event.clipboardData?.getData('text/plain')?.trim();
+  if (!value || /\s/.test(value) || !validImportLink(value)) return;
+  const input = document.getElementById('ingestUrl');
+  if (input.value && input.value !== value) return;
+  event.preventDefault();
+  input.value = value;
+  openIngestModal('url');
+});
+
 document.getElementById('ndPicked').onclick=event=>{
   const btn=event.target.closest('[data-unpick]'); if(!btn)return;
   setImportFiles(ingestFiles.filter((_,i)=>i!==Number(btn.dataset.unpick)));
@@ -10488,7 +10617,7 @@ document.getElementById('ndAudioBack').onclick=()=>{
   if (!recording.jobId&&recording.status!=='uploading') {
     recording.file=null;audioInput.value='';recordingTitle.value='';recording.message='';recording.status='';
   }
-  ingestSource='file';updateIngestControls();document.getElementById('dropZone').focus();
+  openIngestModal('home');
 };
 document.getElementById('ingestUrl').addEventListener('input',updateIngestControls);
 document.getElementById('ndVideo').addEventListener('change',updateIngestControls);
@@ -10497,10 +10626,10 @@ document.getElementById('fileInput').addEventListener('change',e=>{
 });
 document.getElementById('ingestForm').addEventListener('submit',e=>{
   e.preventDefault();
-  if(!ingest.open || document.getElementById('ingestSubmit').disabled)return;
+  if(!ingest.open || document.getElementById('ingestSubmit').disabled || document.getElementById('ingestSubmit').hidden)return;
   if(ingestSource==='record'){liveRecorder?.submitDraft();return;}
   if(ingestSource==='audio'){submitRecording();return;}
-  if(ingestSource==='url'){submitUrlIngest();return;}
+  if(ingestSource==='home'){submitUrlIngest();return;}
   if(!ingestFiles.length||ingestFiles.some(f=>importProblem(f,ingestFiles.length>1)))return;
   const batch=ingestFiles;setImportFiles([]);
   if(batch.length>1)uploadFilesAsRollup(batch);else uploadFile(batch[0]);
@@ -10731,6 +10860,7 @@ function refreshResearchControls(){
   const busy=research.importing||document.getElementById('nbDiscoverStatus').hasAttribute('aria-busy');
   document.getElementById('nbRefine').hidden=!research.results.length;
   document.getElementById('ndFresh').hidden=busy||!research.results.length;
+  document.getElementById('nbImportBtn').hidden=!research.results.length;
   document.getElementById('nbImportBtn').disabled=busy||!research.results.some(x=>!x.state&&x.on);
   document.querySelector('#nbSearchForm button').disabled=busy;
   document.getElementById('nbRefineBtn').disabled=busy;
@@ -10739,7 +10869,7 @@ function openDiscover(){
   const box=document.getElementById('nbDiscover');
   if(!box.open)box.showModal();
   updateDiscoverCount();
-  const el=research.results.length?box.querySelector('button[aria-pressed=true]'):document.getElementById('nbQuery');
+  const el=research.results.length?document.getElementById('researchBack'):document.getElementById('nbQuery');
   el.focus({preventScroll:true});
 }
 document.getElementById('ndFresh').onclick=()=>{

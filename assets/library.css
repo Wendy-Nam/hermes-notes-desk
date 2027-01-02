@@ -2462,32 +2462,6 @@
   padding: 0;
   gap: 0;
 }
-:is(#ingestForm, #nbDiscover) .ingest-source {
-  flex: none;
-  margin: 0;
-  padding: 0 var(--pad);
-  gap: 0;
-  background: white;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-radius: 0;
-  border-bottom: 1px solid var(--rule);
-}
-:is(#ingestForm, #nbDiscover) .ingest-source button {
-  min-height: 46px;
-  background: none;
-  border-radius: 0;
-  box-shadow: none;
-  font-size: 15px;
-  line-height: 1.45;
-  padding: 6px 0;
-  color: #666962;
-  white-space: nowrap;
-}
-:is(#ingestForm, #nbDiscover) .ingest-source button[aria-pressed="true"] {
-  box-shadow: inset 0 -2px #222520;
-  color: #222520;
-  font-weight: 700;
-}
 .nd-add-body,
 .nd-discover-body {
   flex: 1 1 0;
@@ -2712,9 +2686,6 @@
   :is(#ingestModal, #nbDiscover) h2 {
     font-size: 19px;
   }
-  :is(#ingestModal, #nbDiscover) .ingest-source button {
-    font-size: 14px;
-  }
   .nd-add-body,
   .nd-discover-body {
     padding-block: 18px;
@@ -2910,4 +2881,769 @@
   #jobProgress:not([hidden]) {
     bottom: max(80px, calc(env(safe-area-inset-bottom) + 72px));
   }
+}
+
+/* One entry surface, with the same frame for recording, files and research. */
+:is(#ingestModal, #nbDiscover) :is(.ingest-head, header) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  box-shadow: inset 0 -1px 0 var(--rule);
+}
+:is(#ingestModal, #nbDiscover) h2 {
+  flex: 1 1 auto;
+  margin: 0;
+  outline: none;
+}
+:is(#ingestModal, #nbDiscover) .intake-back {
+  margin-left: -12px;
+}
+#ingestForm .nd-linkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 12px;
+  border: 1px solid #c5c8c2;
+  padding: 0 6px 0 14px;
+  margin-top: 9px;
+  min-height: 54px;
+}
+#ingestForm .nd-linkbox:focus-within {
+  border-color: #50544d;
+  box-shadow: 0 0 0 2px #2225200a;
+}
+#ingestForm .nd-linkbox .ico {
+  flex: none;
+  color: #686c64;
+  width: 19px;
+  height: 19px;
+}
+#ingestForm .nd-linkbox #ingestUrl {
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  background: transparent;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  height: 50px;
+  width: 0;
+  min-width: 0;
+}
+#ingestForm #clearIngestUrl {
+  border: 0;
+  background: none;
+  color: #676b64;
+  cursor: pointer;
+  width: 44px;
+  font-size: 21px;
+}
+#ingestForm #ingestFileField {
+  margin: 22px 0 0;
+}
+#ingestForm #ingestFileField:has(.has-files) {
+  margin-top: 0;
+}
+#ingestForm #dropZone:not(.has-files) {
+  border-radius: 13px;
+  min-height: clamp(136px, 22vh, 192px);
+  padding: 16px 8px;
+  background: #fafbf9;
+  gap: 5px;
+}
+#ingestForm #dropZone:not(.has-files):is(.drag, :hover) {
+  background: #f2f4f0;
+  border-color: #484d45;
+}
+#ingestForm #dropZone .ico {
+  width: 24px;
+  height: 24px;
+  color: #4b5048;
+  margin-bottom: 4px;
+}
+#ingestForm #dropZone.has-files .ico {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+#ingestForm #dropZone small {
+  font-weight: 400;
+  color: #686b65;
+}
+#intakeTypes {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #656a62;
+}
+#intakeTypes summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  width: fit-content;
+  cursor: pointer;
+  list-style: none;
+}
+#intakeTypes summary::-webkit-details-marker {
+  display: none;
+}
+#intakeTypes summary:after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  margin-top: -3px;
+}
+#intakeTypes[open] summary:after {
+  transform: rotate(225deg);
+  margin-top: 3px;
+}
+#intakeTypes dl {
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+}
+#intakeTypes dt {
+  font-weight: 600;
+  color: #3d423a;
+}
+#intakeTypes dd {
+  margin: 0;
+}
+#intakeActions {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--rule);
+  margin-top: 14px;
+  padding-top: 8px;
+}
+#intakeActions button {
+  display: flex;
+  align-items: center;
+  min-height: 62px;
+  border: 0;
+  background: none;
+  padding: 8px 4px;
+  gap: 14px;
+  cursor: pointer;
+  color: #242721;
+  font-size: 16px;
+  font-weight: 570;
+  line-height: 1.45;
+  text-align: left;
+  border-radius: 10px;
+}
+#intakeActions button:hover {
+  background: #f6f7f5;
+}
+#intakeActions .ico {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  color: #4f544b;
+}
+#intakeActions .ico:last-child {
+  margin-left: auto;
+  width: 16px;
+  height: 16px;
+  color: #72776c;
+}
+#ingestForm #ndVideo {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  margin-top: 22px;
+  padding: 6px 0 10px;
+  border: 0;
+}
+#ingestForm #ndVideo legend {
+  padding: 0;
+  font-size: 14px;
+  color: #545952;
+  font-weight: 600;
+}
+#ingestForm #ndVideo label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 580;
+}
+#ingestForm #ndVideo input {
+  min-height: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+}
+#ingestForm #ndVideo small {
+  margin: -2px 0 6px 28px;
+  line-height: 1.6;
+}
+#ingestForm .ingest-footer:not([hidden]) button:not([hidden]) {
+  flex: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 48px;
+  white-space: normal;
+  font-size: 16px;
+}
+#ingestForm #ingestSubmit:enabled,
+#nbDiscover .btn-primary:enabled {
+  background: #242721;
+  color: white;
+  border-color: #242721;
+}
+#nbDiscover footer:has(#nbImportBtn[hidden]):has(#nbDiscoverStatus:empty) {
+  display: none;
+}
+#ingestForm #liveRecorder .live-caption-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#ingestForm #liveRecorder input[type="checkbox"] {
+  width: 18px;
+  min-height: 18px;
+}
+#ingestForm #liveRecorder .live-hint {
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+  color: #646860;
+}
+#ingestForm #liveRecorder .live-options {
+  gap: 12px;
+}
+#ingestForm #liveRecorder .live-field :is(input, select, textarea) {
+  margin-top: 6px;
+  width: 100%;
+  border-radius: 10px;
+}
+#ingestForm #liveRecorder [data-main] {
+  border-radius: 10px;
+  min-height: 48px;
+  padding-inline: 18px;
+}
+@media (max-width: 700px) {
+  #intakeActions button {
+    min-height: 58px;
+    font-size: 15px;
+  }
+  #ingestForm #dropZone .nd-drag-copy {
+    display: none;
+  }
+  #ingestForm #dropZone:not(.has-files) {
+    min-height: 136px;
+  }
+  #ingestForm #ingestFileField {
+    margin-top: 18px;
+  }
+  #ingestForm #ingestFileField:has(.has-files) {
+    margin-top: 0;
+  }
+  #ingestForm #ingestUrl::placeholder {
+    font-size: 14px;
+  }
+  #intakeTypes dl {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  #intakeTypes dd + dt {
+    margin-top: 6px;
+  }
+  #ingestForm .nd-linkbox {
+    gap: 7px;
+    padding-left: 10px;
+  }
+  #ingestForm #ndVideo small {
+    margin-left: 0;
+  }
+}
+/* Native disclosure, not a second upload card. */
+#ingestForm #intakeTypes {
+  margin: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+#ingestForm #intakeTypes summary {
+  font-weight: 500;
+  color: inherit;
+}
+#ingestForm #intakeTypes[open] summary {
+  padding-bottom: 0;
+  border: 0;
+  margin-bottom: 0;
+}
+#ingestForm .nd-add-body {
+  overscroll-behavior: contain;
+}
+
+/* Reading companion. Keep long answers on the page, not inside a narrow bubble. */
+#chatPane {
+  --room: 20px;
+  --quiet: #646961;
+  --ink-t: #242722;
+  --line: #e7e8e4;
+  background: #fff;
+  color: var(--ink-t);
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.016em;
+}
+#chatPane [hidden] {
+  display: none !important;
+}
+#chatPane :is(button, select, input, textarea) {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+#chatPane :is(button, select, input, a):focus-visible,
+.nd-prompts button:focus-visible {
+  outline: 2px solid #995024;
+  outline-offset: -2px;
+}
+#chatPane .chat-head {
+  background: white;
+  padding: 12px var(--room) 0;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+#chatPane .chat-head-profile {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-right: -10px;
+}
+#chatPane .chat-head-profile > div {
+  min-width: 0;
+  flex: 1;
+}
+#chatPane .chat-head h2 {
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: -0.04em;
+  font-weight: 700;
+}
+#chatPane #chatContext {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--quiet);
+  margin: 3px 0 0;
+}
+#chatPane .icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  color: #454940;
+  flex-shrink: 0;
+}
+#chatPane .icon-btn .ico {
+  width: 19px;
+  height: 19px;
+}
+#chatPane .chat-head-nav {
+  margin-right: -8px;
+}
+#chatPane .chat-tabs {
+  flex: 1;
+  gap: 21px;
+}
+#chatPane .chat-tab {
+  min-height: 44px;
+  flex: none;
+  padding: 0 1px;
+  font-weight: 550;
+  font-size: 14px;
+  color: #6a6e66;
+  border: 0;
+}
+#chatPane .chat-tab[aria-selected="true"] {
+  color: var(--ink-t);
+  font-weight: 670;
+  box-shadow: inset 0 -2px var(--ink-t);
+}
+#chatPane #chatHistoryBtn {
+  width: auto;
+  gap: 6px;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 10px;
+}
+#chatHistoryBtn:after {
+  content: "기록";
+}
+#chatPane .chat-messages,
+#chatPane .chat-history {
+  background: white;
+  gap: 15px;
+  padding: 22px var(--room);
+}
+#chatMessages > * {
+  flex-shrink: 0;
+}
+#chatPane .chat-msg {
+  padding: 0;
+  line-height: 1.72;
+  font-size: 15px;
+  color: var(--ink-t);
+}
+#chatPane .chat-msg.user {
+  padding: 10px 15px;
+  border-radius: 17px;
+  background: #f2f3ef;
+  max-width: 91%;
+  font-weight: 520;
+}
+#chatPane .chat-bot-row {
+  width: 100%;
+  min-width: 0;
+}
+#chatPane .chat-msg.bot {
+  width: 100%;
+  border: 0;
+  background: none;
+  max-width: 100%;
+}
+#chatPane .chat-msg.bot .md-body {
+  font-size: 15px;
+  line-height: 1.76;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+#chatPane .chat-msg.bot :is(table, pre) {
+  max-width: 100%;
+  overflow: auto;
+  display: block;
+}
+#chatPane :is(.chat-citations summary, .chat-search-results strong) {
+  font-size: 13px;
+  line-height: 44px;
+  color: var(--quiet);
+}
+#chatPane .chat-citations {
+  margin-top: 10px;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+#chatPane .chat-search-results {
+  border: none;
+  margin: 0;
+}
+#chatPane .chat-citations ol {
+  font-size: 14px;
+  padding-left: 21px;
+  margin: 0;
+}
+#chatPane .chat-citations a {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 560;
+}
+#chatPane .chat-source-snippet {
+  color: var(--quiet);
+}
+#chatPane .answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: -9px;
+}
+#chatPane .answer-actions button {
+  font-size: 13px;
+  min-height: 42px;
+  background: none;
+  color: var(--quiet);
+  padding: 0 9px;
+  border: none;
+  margin: 0;
+  box-shadow: none;
+}
+#chatPane .answer-actions button:hover {
+  background: #f5f6f3;
+}
+#chatPane .chat-composer {
+  margin: 0 var(--room) max(16px, env(safe-area-inset-bottom));
+  padding: 0;
+  background: white;
+  border: none;
+  min-width: 0;
+}
+#chatPane .chat-options {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 6px;
+  overflow: visible;
+  flex-wrap: nowrap;
+}
+#chatPane .chat-options select {
+  min-width: 0;
+  flex: 0 1 auto;
+  height: 40px;
+  max-width: 52%;
+  padding: 0 8px;
+  background-color: #f5f6f3;
+  border: 0;
+  box-shadow: none;
+  border-radius: 9px;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  color: #464c42;
+}
+#chatPane .chat-search-status {
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#chatPane .chat-compose-line {
+  padding: 6px 6px 6px 12px;
+  border: 1px solid #c7cbc4;
+  border-radius: 17px;
+  background: #fff;
+  align-items: flex-end;
+  box-shadow: none;
+}
+#chatPane .chat-compose-line:focus-within {
+  border-color: #595e54;
+  box-shadow: 0 0 0 2px #25282008;
+}
+#chatPane .chat-textarea {
+  line-height: 24px;
+  resize: none;
+  box-sizing: border-box;
+  padding: 10px 0;
+  min-height: 44px;
+  max-height: min(152px, 24dvh);
+  font-size: 16px;
+}
+#chatPane .chat-send {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  margin: 0;
+}
+#chatPane .chat-send:enabled {
+  background: var(--ink-t);
+  color: white;
+}
+#chatPane .chat-quote-preview {
+  margin-bottom: 8px;
+  padding: 4px 8px 8px 12px;
+  background: #f6f7f4;
+  color: var(--ink-t);
+  border-left: 2px solid #777b72;
+  border-radius: 0 8px 8px 0;
+}
+#chatPane .chat-quote-preview p {
+  margin: 0;
+  max-height: 64px;
+}
+#chatPane .chat-history {
+  padding-top: 12px;
+}
+#chatPane .chat-session-list {
+  gap: 0;
+}
+#chatPane .chat-history-row {
+  border: 0;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 4px 0;
+}
+#chatPane .chat-session {
+  min-width: 0;
+  padding: 10px 0;
+  text-align: left;
+}
+#chatPane #pastQuestion {
+  width: 100%;
+  font-size: 16px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #f4f5f2;
+  border: 0;
+  padding: 0 12px;
+  height: 46px;
+  margin-bottom: 14px;
+}
+#chatPane #pastQuestion::placeholder {
+  font-size: 14px;
+}
+#chatPane #chatNewBtn,
+#chatPane #chatBackBtn,
+#chatPane #chatNewSearchBtn {
+  min-height: 40px;
+  border-radius: 10px;
+}
+#chatPane .nd-search-guide {
+  font-size: 14px;
+  color: var(--quiet);
+  margin: 0;
+  line-height: 1.75;
+  word-break: keep-all;
+}
+.nd-prompts {
+  margin: 0;
+  padding: 0;
+}
+.nd-prompts h3 {
+  font-size: 13px;
+  color: #646961;
+  font-weight: 550;
+  margin: 4px 0 10px;
+}
+:is(#chatPane, #libraryDialog) .nd-prompts button {
+  position: relative;
+  font-size: 15px;
+  line-height: 1.5;
+  min-height: 56px;
+  text-align: left;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  border: 0;
+  background: none;
+  font-weight: 540;
+  color: #282c25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  width: 100%;
+  cursor: pointer;
+  border-radius: 0;
+  border-bottom: 1px solid #edefeb;
+}
+:is(#chatPane, #libraryDialog) .nd-prompts button:after {
+  content: "↖";
+  font-size: 17px;
+  font-weight: 400;
+  color: #81857e;
+}
+:is(#chatPane, #libraryDialog) .nd-prompts button:hover {
+  color: #994318;
+}
+#libraryDialog:has(#scopePrompts) {
+  width: min(540px, calc(100vw - 32px));
+}
+#libraryDialog:has(#scopePrompts) form {
+  height: min(570px, 85dvh);
+  padding: 14px 24px 20px;
+}
+#libraryDialog:has(#scopePrompts) .lb-body {
+  flex: 1;
+  min-height: 0;
+  margin-top: 8px;
+}
+#libraryDialog:has(#scopePrompts) footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 16px;
+}
+#libraryDialog:has(#scopePrompts) footer button[data-lib="close"] {
+  display: none;
+}
+#libraryDialog:has(#scopePrompts) footer button[type="submit"] {
+  min-height: 48px;
+  flex: none;
+  border-radius: 11px;
+}
+#libraryDialog:has(#scopePrompts) .lb-input {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+#libraryDialog [name="question"] {
+  height: 48px;
+  border-radius: 11px;
+}
+#libraryDialog .ask-scope {
+  margin: 0 0 24px;
+  border-bottom: 1px solid var(--lb-line);
+  font-size: 14px;
+  line-height: 1.6;
+}
+#libraryDialog .ask-scope summary {
+  min-height: 44px;
+  padding-top: 6px;
+  cursor: pointer;
+  color: var(--lb-ink);
+  font-weight: 600;
+}
+#libReply h3 {
+  font-size: 16px;
+  line-height: 1.6;
+}
+#libReply p {
+  font-size: 15px;
+  line-height: 1.78;
+}
+#libraryDialog #libReply button {
+  display: block;
+  min-height: 44px;
+  white-space: normal;
+  padding: 8px 0;
+  text-align: left;
+  line-height: 1.5;
+  font-size: 14px;
+  color: #555a50;
+}
+@media (max-width: 600px) {
+  #chatPane {
+    --room: 16px;
+  }
+  #chatPane .chat-head {
+    padding-top: max(10px, env(safe-area-inset-top));
+  }
+  #chatPane .chat-tab {
+    font-size: 14px;
+  }
+  #chatPane .chat-composer {
+    margin-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  #libraryDialog:has(#scopePrompts) {
+    width: 100vw;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+    margin: 0;
+  }
+  #libraryDialog:has(#scopePrompts) form {
+    box-sizing: border-box;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: max(12px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+  }
+}
+#libraryDialog details.ask-scope,
+#chatPane details.chat-citations {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+}
+#libraryDialog details.ask-scope {
+  border-bottom: 1px solid var(--lb-line);
+}
+#chatPane .chat-options select {
+  min-height: 44px;
+}
+#chatPane .chat-session-list [hidden] {
+  display: none !important;
 }

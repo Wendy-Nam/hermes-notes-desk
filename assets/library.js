@@ -721,12 +721,17 @@ window.noteLibrary = (() => {
       '개';
     const key = JSON.stringify([...ids].sort());
     modal(
-      '함께 질문',
-      `<details><summary>${esc(label)}</summary>${records
+      'AI 튜터',
+      `<details class="ask-scope"><summary>${esc(label)}</summary>${records
         .filter((r) => ids.includes(r.id))
         .map((r) => `<p>${esc(noteTitle(r))}</p>`)
         .join('')}</details>
-      <section id="libReply" aria-live="polite"></section><label class="lb-input"><input name="question" autocomplete="off" required autofocus placeholder="이 노트들에서 무엇을 찾을까요?" aria-label="질문"></label>`,
+      <section id="libReply" aria-live="polite"></section>
+      <div id="scopePrompts" class="nd-prompts"><h3>추천 질문</h3>${(ids.length === 1
+        ? ['핵심 내용 세 가지만 알려 줘', '다음에 할 일은 뭐야?']
+        : ['공통된 핵심 주제는 뭐야?', '노트마다 달라진 결정은 뭐야?', '남은 일과 담당자를 알려 줘'])
+        .map(q=>`<button type="button" data-scope-prompt>${esc(q)}</button>`).join('')}</div>
+      <label class="lb-input"><input name="question" autocomplete="off" required autofocus placeholder="${ids.length}개 노트에 질문하기" aria-label="질문"></label>`,
       '질문하기',
       async (data) => {
         const text = data.get('question').trim(),
@@ -735,12 +740,15 @@ window.noteLibrary = (() => {
         const send = dialog.querySelector('button[type=submit]');
         if (send.disabled) return;
         send.disabled = true;
+        pane.parentNode.querySelector('#scopePrompts').hidden = true;
         pane.textContent = '선택한 노트에서 근거를 찾고 있어요…';
         try {
           const answer = await postJson('/api/rag/ask', { item_ids: ids, question: text });
-          if (!pane.isConnected) return;
+          if (!pane.isConnected || !dialog.open) return;
           lastAnswer = { key, text, answer };
           renderAnswer(pane, lastAnswer);
+          if (input.value.trim() === text) input.value = '';
+          pane.parentNode.scrollTop = 0;
         } catch (e) {
           pane.textContent = '답변을 가져오지 못했어요. ' + e.message;
         } finally {
@@ -748,6 +756,18 @@ window.noteLibrary = (() => {
         }
       },
     );
+    const input = dialog.querySelector('[name=question]');
+    const prompts = $('scopePrompts');
+    dialog.querySelector('footer').prepend(input.closest('label'));
+    prompts.onclick = event => {
+      const trigger = event.target.closest('[data-scope-prompt]');
+      if (!trigger || input.value) return;
+      input.value = trigger.textContent;
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+    };
+    input.oninput = () => { prompts.hidden = !!input.value || !!$('libReply').textContent; };
+    prompts.hidden = lastAnswer?.key === key;
     if (lastAnswer?.key === key) renderAnswer($('libReply'), lastAnswer);
     function renderAnswer(pane, { text, answer }) {
       pane.innerHTML = `<h3>${esc(text)}</h3><p>${esc(answer.answer)}</p>`;
@@ -896,9 +916,7 @@ window.noteLibrary = (() => {
         search();
         break;
       case 'ingest':
-        openIngestModal(
-          liveRecorder?.isRecording() ? 'record' : kind === 'transcript' ? 'audio' : 'file',
-        );
+        openIngestModal(liveRecorder?.isRecording() ? 'record' : 'home');
         break;
       case 'settings':
         if (box.classList.contains('drawer')) drawer(false);
