@@ -1639,7 +1639,7 @@ class NotesHandler(BaseHTTPRequestHandler):
             jid = start_job("ingest_file", _ingest_upload, preview_owner=self.tutor_owner())
             return self.send_json(202, {"ok": True, "job_id": jid})
 
-        m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|regenerate-watch-note|chat|pin-qa|diagram|image|export-pdf|delete)$", path)
+        m_item = re.match(r"^/api/items/([^/]+)/(meta|generate|refine|regenerate-watch-note|chat|pin-qa|unpin-qa|diagram|image|export-pdf|delete)$", path)
         if m_item:
             item_id = unquote(m_item.group(1))
             action = m_item.group(2)
@@ -1663,6 +1663,18 @@ class NotesHandler(BaseHTTPRequestHandler):
                 except (OSError, sqlite3.Error):
                     return self.send_json(503, {"ok": False, "error": "노트 정보를 저장하지 못했습니다. 다시 시도해 주세요."})
                 return self.send_json(200, {"ok": True, "meta": meta})
+
+            if action == "unpin-qa":
+                qa_id = body.get("qa_id")
+                if not isinstance(qa_id, str) or not re.fullmatch(r"[0-9a-f]{8}", qa_id):
+                    return self.send_json(400, {"ok": False, "error": "삭제할 문답을 확인하세요."})
+                try:
+                    result = _call_engine(ne.unpin_qa, item_id, qa_id)
+                except ValueError:
+                    return self.send_json(409, {"ok": False, "error": "문답을 확인할 수 없어요. 노트를 다시 열어 주세요."})
+                except (OSError, sqlite3.Error, RuntimeError):
+                    return self.send_json(503, {"ok": False, "error": "문답을 삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요."})
+                return self.send_json(200, result)
 
             if action == "pin-qa":
                 res = _call_engine(

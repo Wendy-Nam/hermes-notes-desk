@@ -3775,3 +3775,16 @@ body:has(dialog[open]) #readProgress {
 #videoToggle[aria-expanded=true] svg {transform:rotate(-90deg)}
 #videoBar.open {top:0}
 @media(max-width:760px){#videoToggle {min-height:42px} .nd-focus .doc-byline:has(#videoToggle){flex-wrap:wrap;gap:4px 12px}}
+
+.saved-questions h2 span, .saved-qa-time { color:var(--soft); font-weight:400 }
+.saved-qa { border-top:1px solid var(--rule); padding:18px 0; overflow-wrap:anywhere }
+.saved-qa-head { display:flex; align-items:baseline; gap:10px; justify-content:space-between }
+.saved-qa-head h3 { margin:0; font-size:1.05em; line-height:1.55; color:var(--ink-strong) }
+.saved-qa-head button { color:var(--soft); flex:none; min-width:44px; min-height:40px }
+.saved-qa-head button:is(:hover,:focus-visible) { color:#ab3931; background:#fff1ef }
+.saved-qa-time, .saved-qa details { font-size:13px; color:var(--soft) }
+.saved-qa details { margin:12px 0 }
+.saved-qa summary { cursor:pointer; width:fit-content; padding:5px 0 }
+.saved-qa details .chat-quote { max-height:200px; overflow:auto; white-space:pre-wrap }
+.saved-qa .md-body { margin-top:16px }
+@media print { .saved-qa-head button { display:none } }

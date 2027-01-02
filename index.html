@@ -4167,6 +4167,56 @@ function renderMainContent() {
   return readerRenderDone;
 }
 
+function savedQuestionsHtml(qas) {
+  if (!qas?.length) return "";
+  return `<section class="studio-section saved-questions"><h2>저장한 튜터 Q&A <span>${qas.length}</span></h2>` + qas.map(q => `
+    <article class="saved-qa">
+      <div class="saved-qa-head">
+        <h3>Q. ${escapeHtml(q.question)}</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-remove-qa="${escapeHtml(q.id)}"
+          aria-label="${escapeHtml(q.question)} 문답 삭제">삭제</button>
+      </div>
+      ${q.created_at ? `<div class="saved-qa-time">${escapeHtml(q.created_at)}</div>` : ""}
+      ${q.quote ? `<details><summary>선택한 원문</summary><div class="chat-quote">${escapeHtml(q.quote)}</div></details>` : ""}
+      <div class="md-body">${formatEditorialMarkdown(q.answer || "")}</div>
+    </article>`).join("") + `</section>`;
+}
+
+async function removeSavedQuestion(button) {
+  const item = state.currentId;
+  const id = button.dataset.removeQa;
+  const section = button.closest('.saved-questions');
+  if (!item || !id || !section || button.disabled || !state.detail?.qas?.some(q => q.id === id)) return;
+  if (!await confirmDeletion('저장한 문답 삭제', '이 노트에서 이 문답만 삭제할까요? 원본 노트와 튜터 대화 기록은 그대로 남아요.')) return;
+  if (!button.isConnected || state.currentId !== item || state.editMode) return;
+  button.disabled = true;
+  try {
+    const result = await postJson(`/api/items/${encodeURIComponent(item)}/unpin-qa`, {qa_id: id});
+    for (const thread of new Set([state.tutorThread, ...state.chatThreads.values()])) {
+      for (const turn of thread?.turns || []) {
+        if (turn.itemId === item) turn.pinned = noteHasPinnedTurn(result, turn);
+      }
+    }
+    if (item === state.currentId && state.detail) {
+      state.detail.qas = result.qas;
+      state.detail.meta.qa_count = result.qa_count;
+      // Keep the reading position, player, annotations and inline edits intact.
+      const block = document.querySelector('#readerCard .saved-questions');
+      if (block && !state.editMode) block.outerHTML = savedQuestionsHtml(result.qas);
+      if (state.chatOpen && state.chatAction === 'question' && state.tutorThread) renderChatThread();
+    }
+    toast('노트에서 문답을 삭제했어요.');
+  } catch (error) {
+    button.disabled = false;
+    toast(error.message || '문답을 삭제하지 못했어요.', 5000);
+  }
+}
+
+document.getElementById('readerCard').addEventListener('click', event => {
+  const button = event.target.closest('.saved-qa-head > button[data-remove-qa]');
+  if (button) removeSavedQuestion(button);
+});
+
 async function renderReaderContent() {
   const card = document.getElementById("readerCard");
   window.NoteAnnotations?.clear();
@@ -4222,14 +4272,7 @@ async function renderReaderContent() {
   }
   let html = headerHtml + renderOcrStatus(meta) + glanceParagraph(d,state.activeView) + `<div class="doc-content" tabindex="0" aria-label="노트 본문" aria-haspopup="menu">${bodyHtml}</div>`;
 
-  if (d.qas && d.qas.length) {
-    html += `<section class="studio-section"><h2>노트에 박제한 1:1 튜터 Q&A (${d.qas.length})</h2>` + d.qas.map(q => `
-      <div class="callout callout-tip" style="margin-bottom:12px;">
-        <div class="callout-title">Q. ${escapeHtml(q.question)} <span style="font-weight:400;color:var(--soft);">(${escapeHtml(q.created_at || "")})</span></div>
-        ${q.quote ? `<div class="chat-quote">${escapeHtml(q.quote)}</div>` : ""}
-        <div class="md-body">${formatEditorialMarkdown(q.answer || "")}</div>
-      </div>`).join("") + `</section>`;
-  }
+  html += savedQuestionsHtml(d.qas);
 
   if (d.diagrams?.length || d.mermaid_diagrams?.length || d.images?.length) {
     html += `<section class="studio-section"><h2>Visual Studio 산출물</h2>`;

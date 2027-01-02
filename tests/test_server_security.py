@@ -76,6 +76,20 @@ class ServerSecurityTest(unittest.TestCase):
         meta.write_text('bad metadata')
         self.assertNotIn('source_type', result())
 
+    def test_remove_saved_question_requires_origin_item_and_exact_id(self):
+        route = '/notes/api/items/sample/unpin-qa'
+        body = {'qa_id': 'c0ffee00'}
+        with patch.object(server, '_call_engine', return_value={'ok': True, 'qa_count': 0, 'qas': []}) as call:
+            self.assertEqual(self.request('POST', route, body, {'Origin': 'https://other.invalid'})[0], 403)
+            self.assertEqual(self.request('POST', route.replace('sample', 'missing'), body)[0], 404)
+            for invalid in (None, [], '', 'c0ffee00/', 'all'):
+                self.assertEqual(self.request('POST', route, {'qa_id': invalid})[0], 400)
+            call.assert_not_called()
+            self.assertEqual(self.request('POST', route, body)[0], 200)
+            call.assert_called_once_with(server.ne.unpin_qa, 'sample', 'c0ffee00')
+            call.side_effect = ValueError
+            self.assertEqual(self.request('POST', route, body)[0], 409)
+
     def test_organizer_respects_write_guard_and_login(self):
         with patch.object(server.ne, 'STATE_DIR', self.item_dir):
             route = '/notes/api/organizer'

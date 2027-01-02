@@ -3134,18 +3134,7 @@ def _related_series_context(item_id: str, meta: dict[str, Any]) -> str:
     return "\n\n".join(snippets)
 
 
-def _sync_obsidian_note(item_id: str, meta: dict[str, Any], primary_md: str, qas: list[dict[str, Any]]) -> None:
-    if _is_google_meet(meta) or meta.get("vault_import_read_only"):
-        return
-    md_path_str = meta.get("md_path")
-    if not md_path_str:
-        return
-    md_path = Path(md_path_str)
-    if not md_path.is_file():
-        return
-    primary_md = _VIEW_VISUAL_LINK.sub("", primary_md)
-    raw_md = md_path.read_text(encoding="utf-8", errors="ignore")
-    fm, body = _parse_frontmatter(raw_md)
+def _pinned_qa_markdown(qas: list[dict[str, Any]]) -> str:
     qa_block = ""
     if qas:
         _tname = str(load_persona().get("tutor_name") or "1:1 튜터").strip()
@@ -3158,6 +3147,22 @@ def _sync_obsidian_note(item_id: str, meta: dict[str, Any], primary_md: str, qas
             lines.append(q.get("answer", "").strip())
             lines.append("")
         qa_block = "\n".join(lines).strip()
+    return qa_block
+
+
+def _sync_obsidian_note(item_id: str, meta: dict[str, Any], primary_md: str, qas: list[dict[str, Any]]) -> None:
+    if _is_google_meet(meta) or meta.get("vault_import_read_only"):
+        return
+    md_path_str = meta.get("md_path")
+    if not md_path_str:
+        return
+    md_path = Path(md_path_str)
+    if not md_path.is_file():
+        return
+    primary_md = _VIEW_VISUAL_LINK.sub("", primary_md)
+    raw_md = md_path.read_text(encoding="utf-8", errors="ignore")
+    fm, body = _parse_frontmatter(raw_md)
+    qa_block = _pinned_qa_markdown(qas)
 
     if meta.get("kind") == "transcript":
         ref_p = item_dir(item_id) / "refined.md"
@@ -5190,11 +5195,59 @@ def ask_tutor(
     return result
 
 
+def _pinned_entries(conn: sqlite3.Connection, item_id: str) -> tuple[Path, list[dict[str, Any]]]:
+    # Serialize the whole read/modify/write with other pins and note deletion.
+    conn.execute("BEGIN IMMEDIATE")
+    if not conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone():
+        raise ValueError("노트를 찾을 수 없어요.")
+    path = item_dir(item_id) / "qa.json"
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError("저장된 문답을 확인할 수 없어요.")
+    entries = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+    if not isinstance(entries, list) or any(not isinstance(q, dict) for q in entries):
+        raise ValueError("저장된 문답을 확인할 수 없어요.")
+    return path, entries
+
+
+def _study_qa_suffix(meta, previous, remaining):
+    # Only update an exact generated suffix on a managed study copy, never
+    # user-edited Markdown, imported vault documents, or transcripts.
+    path = Path(meta.get("md_path") or "")
+    if (meta.get("kind") != "study" or meta.get("vault_import_read_only") or _is_google_meet(meta)
+            or path.suffix != ".md" or not path.is_file() or path.is_symlink()
+            or not path.resolve().is_relative_to(STUDY_DIR.resolve())):
+        return None, None
+    data = path.read_bytes()
+    suffix = ("\n\n" + _pinned_qa_markdown(previous) + "\n").encode()
+    if not data.endswith(suffix):
+        return None, None
+    replacement = ("\n\n" + _pinned_qa_markdown(remaining) + "\n") if remaining else "\n"
+    return path, data[:-len(suffix)] + replacement.encode()
+
+
+def unpin_qa(item_id: str, qa_id: str) -> dict[str, Any]:
+    """Remove one saved copy, without deleting the conversation or invoking an AI provider."""
+    if not isinstance(qa_id, str) or not re.fullmatch(r"[0-9a-f]{8}", qa_id):
+        raise ValueError("삭제할 문답을 확인하세요.")
+    with closing(get_db()) as conn, conn:
+        path, entries = _pinned_entries(conn, item_id)
+        kept = [q for q in entries if q.get("id") != qa_id]
+        if len(entries) - len(kept) != 1:
+            raise ValueError("저장된 문답이 바뀌었어요. 노트를 다시 열어 주세요.")
+        mirror, updated = _study_qa_suffix(load_meta(item_id), entries, kept)
+        content = json.dumps(kept, ensure_ascii=False, indent=2)
+        with _change_view_file(conn, path, content, related=mirror):
+            if mirror is not None:
+                _write_note_file(mirror, updated)
+            index_item(item_id, conn)
+            # A chunk can mix several answers. Remove stale vectors now, even offline.
+            conn.execute("DELETE FROM rag_chunks WHERE item_id = ? AND source_kind = 'qa'", (item_id,))
+            if kept:
+                _mark_rag_dirty(conn, item_id)
+    return {"ok": True, "qa_count": len(kept), "qas": kept}
+
+
 def pin_qa(item_id: str, question: str, answer: str, quote: str = "") -> dict[str, Any]:
-    d = item_dir(item_id)
-    meta = load_meta(item_id)
-    qa_p = d / "qa.json"
-    qas = json.loads(qa_p.read_text(encoding="utf-8")) if qa_p.is_file() else []
     entry = {
         "id": hashlib.sha1(f"{time.time()}{question}".encode()).hexdigest()[:8],
         "created_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M KST"),
@@ -5202,15 +5255,17 @@ def pin_qa(item_id: str, question: str, answer: str, quote: str = "") -> dict[st
         "question": question.strip(),
         "answer": answer.strip(),
     }
-    qas.append(entry)
-    qa_p.write_text(json.dumps(qas, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    # Sync back to Obsidian md file
-    summary = _existing_view(d, ("detailed", "video_summary", "study_guide", meta.get("category")))
-    primary_md = summary.read_text(encoding="utf-8", errors="ignore") if summary else ""
-    if primary_md:
-        _sync_obsidian_note(item_id, meta, primary_md, qas)
-    index_item(item_id)
+    with closing(get_db()) as conn, conn:
+        qa_p, qas = _pinned_entries(conn, item_id)
+        qas.append(entry)
+        meta = load_meta(item_id)
+        summary = _existing_view(qa_p.parent, ("detailed", "video_summary", "study_guide", meta.get("category")))
+        with _change_view_file(conn, qa_p, json.dumps(qas, ensure_ascii=False, indent=2)):
+            index_item(item_id, conn)
+            if summary:
+                primary_md = summary.read_text(encoding="utf-8", errors="ignore")
+                if primary_md:
+                    _sync_obsidian_note(item_id, meta, primary_md, qas)
     try:
         index_item_embeddings(item_id)
     except Exception as exc:
