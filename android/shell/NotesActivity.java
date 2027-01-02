@@ -60,7 +60,7 @@ public final class NotesActivity extends Workspace {
     address.setHint("https://example.org/notes");
     address.setText(Endpoint.selected(this));
     address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-    AlertDialog dialog = new AlertDialog.Builder(this).setTitle("NotesDesk 서버 주소")
+    AlertDialog dialog = new AlertDialog.Builder(this).setTitle("모아노트 서버 주소")
       .setView(address).setPositiveButton("연결",null).setNegativeButton("취소",(d,i)->finish())
       .setOnCancelListener(d->finish()).show();
     Button connect = dialog.getButton(AlertDialog.BUTTON_POSITIVE);

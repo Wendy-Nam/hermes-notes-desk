@@ -78,9 +78,9 @@ const Desk = (() => {
       pdf: "8MB 이하의 PDF 파일을 선택해 주세요.",
       invalid: "공개 HTTPS 링크나 PDF 파일을 확인해 주세요.",
       unknown: "접수 여부를 확인하지 못했어요. 다시 보내기 전에 목록을 새로고침해 주세요.",
-      denied: "NotesDesk에 접근할 수 없어요. Tailscale 계정을 확인하세요.",
+      denied: "모아노트에 접근할 수 없어요. Tailscale 계정을 확인하세요.",
       busy: "이미 요청을 처리하고 있어요.",
-    })[x.message] || "NotesDesk에 연결할 수 없어요. Tailscale을 켠 뒤 다시 시도하세요.";
+    })[x.message] || "모아노트에 연결할 수 없어요. Tailscale을 켠 뒤 다시 시도하세요.";
   function request(op, d = {}) {
     return new Promise((resolve, reject) => {
       const id = ++seq;

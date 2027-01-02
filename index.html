@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Notes Desk</title>
+<title>모아노트</title>
+<meta name="application-name" content="모아노트"/>
+<meta name="apple-mobile-web-app-title" content="모아노트"/>
+<meta name="description" content="모아노트(MoaNote) — 흩어진 자료를 모아, 내 지식으로."/>
 <link rel="manifest" href="__NOTES_BASE_PATH__/manifest.webmanifest"/>
 <link rel="apple-touch-icon" href="__NOTES_BASE_PATH__/assets/icon-192.png"/>
 <meta name="theme-color" content="#ffffff"/>
@@ -1508,7 +1511,7 @@ if (location.hash.startsWith('#nd-share=')) {
     select:not([multiple]) { appearance: auto; background-image: none; }
   }
 
-  /* Notes Desk: keep the reading canvas; use SEED's 4/8 spacing scale at interaction edges. */
+  /* 모아노트: keep the reading canvas; use SEED's 4/8 spacing scale at interaction edges. */
   :root { --nd-page: 16px; --nd-gap: 8px; --nd-target: 44px; --nd-label: 14px; }
   .sidebar .library-tools { padding-inline: var(--nd-page); gap: var(--nd-gap); }
   .sidebar .search-row { min-height: var(--nd-target); border-radius: 12px; }
@@ -1700,7 +1703,7 @@ if (location.hash.startsWith('#nd-share=')) {
         <span class="brand-mark">
           <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5q4-2 9 0 5-2 9 0v15q-5-2-9 0-5-2-9 0z M12 5v15"/></svg>
         </span>
-        <span>Notes Desk</span>
+        <span>모아노트</span>
       </button>
       <div class="library-tools">
         <button class="btn btn-primary btn-sm" onclick="openIngestModal()">+ 추가</button>
@@ -2979,7 +2982,7 @@ document.getElementById("noteMenuDelete").addEventListener("click", () => {
   noteDeleteId = row.id;
   closeNoteMenu();
   deleteStatus("");
-  document.getElementById("noteDeleteMessage").textContent = `‘${row.title || "제목 없는 노트"}’ 노트를 Notes Desk에서 삭제할까요?`;
+  document.getElementById("noteDeleteMessage").textContent = `‘${row.title || "제목 없는 노트"}’ 노트를 모아노트에서 삭제할까요?`;
   noteDeleteDialog.returnValue = "";
   noteDeleteDialog.showModal();
   noteDeleteCancel.focus();
@@ -7396,14 +7399,14 @@ async function settingsJson(url, opts = {}) {
         await new Promise(resolve => setTimeout(resolve, 300));
         continue;
       }
-      if (location.protocol === "file:") throw new Error("실행 중인 Notes Desk 주소에서 설정을 여세요.");
+      if (location.protocol === "file:") throw new Error("실행 중인 모아노트 주소에서 설정을 여세요.");
       if (error.status === 401 || error.status === 403) throw new Error("설정에 접근할 권한이 없습니다. 접속 계정을 확인하세요.");
       if (error.status === 404) throw new Error("설정 기능을 찾을 수 없습니다. 페이지를 새로고침해 주세요.");
       if (temporary) {
         if (!readOnly) throw new Error("서버 응답을 확인하지 못했습니다. 다시 실행하기 전에 설정을 새로고침해 주세요.");
         if (error.hasServerMessage) throw new Error(error.message);
         throw new Error(navigator.onLine
-          ? "Notes Desk에 연결하지 못했습니다. 연결을 확인하고 다시 시도해 주세요."
+          ? "모아노트에 연결하지 못했습니다. 연결을 확인하고 다시 시도해 주세요."
           : "인터넷 연결을 확인하고 다시 시도해 주세요.");
       }
       throw error;
@@ -7697,7 +7700,7 @@ function renderMcpSettings(card, connections) {
     } catch (error) {
       if (!current() || discoveries.get(entry.id)?.controller !== controller) return;
       const message = error.name === "AbortError" ? "도구 목록 응답 시간이 초과되었습니다."
-        : error instanceof TypeError ? "Notes Desk에 연결하지 못했습니다. 다시 시도해 주세요." : error.message;
+        : error instanceof TypeError ? "모아노트에 연결하지 못했습니다. 다시 시도해 주세요." : error.message;
       discoveries.set(entry.id, {message, error: true});
     } finally {
       clearTimeout(timer);
@@ -7890,7 +7893,7 @@ function plaudSettingsMarkup() {
     <div class="connection-actions"><button type="button" class="btn btn-sm" data-plaud-sync disabled>지금 동기화</button></div>
       <form>
         <h5 data-plaud-collect-title>수집 설정</h5>
-        <label><input type="checkbox" name="enabled" disabled> Notes Desk에서 자동 수집</label>
+        <label><input type="checkbox" name="enabled" disabled> 모아노트에서 자동 수집</label>
         <div class="field"><label for="plaudInterval">수집 간격 (분)</label>
           <input type="number" id="plaudInterval" name="interval_minutes" min="1" max="1440" required disabled></div>
         <div class="connection-actions"><button type="submit" class="btn btn-primary btn-sm" disabled>저장</button></div>
@@ -8728,7 +8731,7 @@ function bindConnectionModels(form, button) {
     } catch (error) {
       if (!isCurrent()) return;
       const message = error.name === "AbortError" ? "모델 목록 응답 시간이 초과되었습니다."
-        : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+        : error instanceof TypeError ? "모아노트 서버에 연결하지 못했습니다." : error.message;
       settingsMessage(message, true, status);
     } finally {
       clearTimeout(timer);
@@ -8796,7 +8799,7 @@ function bindConnectionTest(form, button) {
     } catch (error) {
       if (!isCurrent()) return;
       const message = error.name === "AbortError" ? "응답 시간이 초과되었습니다."
-        : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+        : error instanceof TypeError ? "모아노트 서버에 연결하지 못했습니다." : error.message;
       settingsMessage(message, true, status);
     } finally {
       clearTimeout(timer);
@@ -9067,7 +9070,7 @@ function renderGeminiConnection(panel, data) {
     } catch (error) {
       if (form.isConnected && (timedOut || !controller.signal.aborted)) {
         const message = timedOut ? "Gemini 연결 확인 시간이 초과됐습니다."
-          : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+          : error instanceof TypeError ? "모아노트 서버에 연결하지 못했습니다." : error.message;
         settingsMessage(message, true, status);
       }
     } finally {
@@ -9161,7 +9164,7 @@ function renderMonidConnection(panel, data) {
     } catch (error) {
       if (panel.isConnected && (timedOut || !controller.signal.aborted)) {
         const message = timedOut ? "Monid 연결 확인 시간이 초과됐습니다."
-          : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+          : error instanceof TypeError ? "모아노트 서버에 연결하지 못했습니다." : error.message;
         settingsMessage(message, true, status);
       }
     } finally {
@@ -9287,7 +9290,7 @@ function renderImageConnection(panel, data) {
     } catch (error) {
       if (form.isConnected && (timedOut || !controller.signal.aborted)) {
         const message = timedOut ? "이미지 API 연결 확인 시간이 초과됐습니다."
-          : error instanceof TypeError ? "Notes Desk 서버에 연결하지 못했습니다." : error.message;
+          : error instanceof TypeError ? "모아노트 서버에 연결하지 못했습니다." : error.message;
         settingsMessage(message, true, status);
       }
     } finally {

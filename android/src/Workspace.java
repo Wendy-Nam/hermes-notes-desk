@@ -14,7 +14,7 @@ import java.net.*;
 import java.util.*;
 import org.json.*;
 
-/** Isolated WebView for the canonical NotesDesk tools. No native JS interface or caller-supplied URLs. */
+/** Isolated WebView for the canonical 모아노트 tools. No native JS interface or caller-supplied URLs. */
 public class Workspace extends Activity {
 
   private String HOME, HOST;
@@ -164,7 +164,7 @@ public class Workspace extends Activity {
         new Intent(Intent.ACTION_CREATE_DOCUMENT)
           .setType("application/pdf")
           .addCategory(Intent.CATEGORY_OPENABLE)
-          .putExtra(Intent.EXTRA_TITLE, "NotesDesk.pdf"),
+          .putExtra(Intent.EXTRA_TITLE, "모아노트.pdf"),
         87
       );
     } catch (Exception x) {
@@ -275,7 +275,7 @@ public class Workspace extends Activity {
     if (isFinishing() || isDestroyed()) return;
     progress.setVisibility(View.GONE);
     new AlertDialog.Builder(this)
-      .setTitle(standalone() ? "NotesDesk에 연결하지 못했어요" : "도구를 열지 못했어요")
+      .setTitle(standalone() ? "모아노트에 연결하지 못했어요" : "도구를 열지 못했어요")
       .setMessage("Tailscale 연결을 확인한 뒤 다시 시도해 주세요.")
       .setNegativeButton("닫기", (d, n) -> finish())
       .setPositiveButton("다시 시도", (d, n) -> {
@@ -438,7 +438,7 @@ public class Workspace extends Activity {
           new AlertDialog.Builder(Workspace.this)
             .setTitle("녹음에 마이크를 사용할까요?")
             .setMessage(
-              "실시간 자막을 켜면 음성이 NotesDesk 서버로 전송돼요. 녹음이 끝날 때까지 이 화면을 열어 두세요."
+              "실시간 자막을 켜면 음성이 모아노트 서버로 전송돼요. 녹음이 끝날 때까지 이 화면을 열어 두세요."
             )
             .setOnCancelListener(d -> {
               if (mic == r) resolveMic(false);

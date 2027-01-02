@@ -20,7 +20,7 @@ if [[ ${1:-} == --web-shell ]]; then
   manifest=shell/AndroidManifest.xml
   assets=shell/assets
   sources=(src/Workspace.java src/Endpoint.java src/NotesApi.java src/Study.java shell/*.java)
-  artifact=NotesDesk-Web
+  artifact=MoaNote-Web
 fi
 "$BT/aapt2" compile --dir res -o "$W/res.zip"
 "$BT/aapt2" link -o "$W/base.apk" -I "$PLAT" --manifest "$manifest" -A "$assets" "$W/res.zip"

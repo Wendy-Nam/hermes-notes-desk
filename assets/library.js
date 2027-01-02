@@ -937,7 +937,7 @@ window.noteLibrary = (() => {
     const control = (id, action, text, icon = '', cls = '', label = '') =>
       btn(action, text, icon, cls, label).replace('<button ', `<button id="${id}" `);
     box.innerHTML = `<aside id="libRail">
-        <header><strong>${svg('book')}Notes Desk</strong>${btn('collapse', '', 'panel', 'lb-icon', '탐색 접기')}</header>
+        <header><strong>${svg('book')}모아노트</strong>${btn('collapse', '', 'panel', 'lb-icon', '탐색 접기')}</header>
         <nav id="libNav" aria-label="노트 탐색"></nav>
         <footer>${btn('settings', '설정', 'settings')}</footer>
       </aside><button type="button" class="lb-shade" data-lib="collapse" aria-label="탐색 닫기"></button>

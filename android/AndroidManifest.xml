@@ -3,7 +3,7 @@
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
  <uses-feature android:name="android.hardware.microphone" android:required="false"/>
- <application android:label="NotesDesk" android:icon="@mipmap/desk" android:roundIcon="@mipmap/desk" android:allowBackup="false" android:debuggable="false" android:usesCleartextTraffic="false" android:theme="@style/NotesTheme" android:enableOnBackInvokedCallback="true">
+ <application android:label="모아노트" android:icon="@mipmap/desk" android:roundIcon="@mipmap/desk" android:allowBackup="false" android:debuggable="false" android:usesCleartextTraffic="false" android:theme="@style/NotesTheme" android:enableOnBackInvokedCallback="true">
   <activity android:name="org.notesdesk.mobile.NotesActivity" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:exported="true">
    <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="notesdesk" android:host="connect"/></intent-filter>
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

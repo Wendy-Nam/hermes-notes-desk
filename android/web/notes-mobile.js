@@ -63,13 +63,13 @@ const NotesMobile = (() => {
     protected: "이 요약은 보호되어 있어요.",
     readonly: "이 주소는 읽기만 지원해요.",
     busy: "앞선 요청이 끝난 뒤 시도해 주세요.",
-    denied: "NotesDesk 계정의 접근 권한을 확인하세요.",
+    denied: "모아노트 계정의 접근 권한을 확인하세요.",
     invalid: "입력 내용이나 선택한 양식을 확인해 주세요.",
     unknown: "처리 결과를 확인하지 못했어요. 다시 보내기 전에 자료를 다시 열어 확인하세요.",
     notfound: "대상을 찾지 못했어요. 자료를 다시 확인해 주세요.",
     timeout: "응답이 늦어요. 중복 요청하지 말고 자료를 다시 확인해 주세요.",
   };
-  const message = (x) => errors[x.message] || "처리하지 못했어요. NotesDesk에서 상태를 확인해 주세요.";
+  const message = (x) => errors[x.message] || "처리하지 못했어요. 모아노트에서 상태를 확인해 주세요.";
   const names = {
     brief: "핵심 요약",
     detailed: "상세 요약",
@@ -238,7 +238,7 @@ const NotesMobile = (() => {
           if (s !== "running") {
             jobs.delete(id);
             render();
-            flash("요약을 완료하지 못했어요. NotesDesk에서 상태를 확인하세요.");
+            flash("요약을 완료하지 못했어요. 모아노트에서 상태를 확인하세요.");
             return;
           }
           await new Promise((r) => setTimeout(r, 2500));
@@ -311,7 +311,7 @@ const NotesMobile = (() => {
       bind("dropView", () =>
         yes(
           get("#ndConfirm"),
-          `‘${title(view)}’만 NotesDesk에서 삭제할까요? 원문과 메모는 남아요.`,
+          `‘${title(view)}’만 모아노트에서 삭제할까요? 원문과 메모는 남아요.`,
           "요약 삭제",
           async () => {
             await send("deleteView", { view, previous: text, confirmed: true }, "삭제 중…");
@@ -705,7 +705,7 @@ const NotesMobile = (() => {
         quote = null;
         memo = "";
         render("memo");
-        say("NotesDesk에 저장했어요.");
+        say("모아노트에 저장했어요.");
       });
       const list = get("#ndMemos");
       list.innerHTML = minor("불러오는 중…");
@@ -747,7 +747,7 @@ const NotesMobile = (() => {
           bind(
             "deleteMemo",
             () =>
-              yes(box, "NotesDesk에서 이 메모를 삭제할까요?", "메모 삭제", async () => {
+              yes(box, "모아노트에서 이 메모를 삭제할까요?", "메모 삭제", async () => {
                 await send("deleteMemo", data, "삭제 중…");
                 render("memo");
               }),

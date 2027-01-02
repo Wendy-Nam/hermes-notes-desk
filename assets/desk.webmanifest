@@ -1,7 +1,8 @@
 {
   "id": "./",
-  "name": "NotesDesk",
-  "short_name": "NotesDesk",
+  "name": "모아노트",
+  "short_name": "모아노트",
+  "description": "흩어진 자료를 모아, 내 지식으로.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

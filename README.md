@@ -1,10 +1,10 @@
-# Notes Desk
+# MoaNote (모아노트)
 
 A self-hosted workspace for reading, searching, and organizing documents and transcripts. Start with a Markdown or text file. Plaud transcription, AI study notes, and semantic search are optional.
 
 [한국어 README](./README.ko.md)
 
-[Android client: build and connect](android/README.md) · For Android 11+, enter the base HTTPS URL of your existing NotesDesk server in the app.
+[Android client: build and connect](android/README.md) · For Android 11+, enter the base HTTPS URL of your existing MoaNote server in the app.
 
 The [Android web-shell preview](android/README.md) opens the mobile web app and accepts shared YouTube links and documents. Supported Android Chrome installations can also register the web app as a link share target. Review each draft before importing; regular tabs support pasting a YouTube title and URL.
 
@@ -30,7 +30,7 @@ export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
 NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 ```
 
-Open `http://127.0.0.1:8767/notes`. Choose **+ 추가** to paste a URL, upload documents, audio or video, record live, or search the web. Pasting a URL on the library background also opens this form; confirm to start importing. Import and search Markdown or TXT source files without API credentials. To generate study notes, connect an AI model and use **만들기 → 템플릿 탭 추가** after import. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
+Open `http://127.0.0.1:8767/notes`. Choose **+ 추가** to paste a URL, upload documents, audio or video, record live, or search the web. Pasting a URL on the library background also opens this form; confirm to start importing. Import and search Markdown or TXT source files without API credentials. To generate study notes, connect an AI model and use **만들기 → 다른 양식으로 만들기** after import. For a command-line import, run `python doc_ingest.py file ./meeting.md --source-only` in the same environment.
 
 Open documents in **자료** and recordings in **전사**. Customer sales meetings and calls use **세일즈**, and internal work discussions use **회의**. Select **전체** to filter by recording category or material format while searching titles and contents. Check or reopen tasks directly in generated note checklists. Open **AI 튜터** and choose **질문** to ask about a note or the library, or **원문 검색** to find relevant passages. Open **설정** to manage the glossary and templates.
 
@@ -59,7 +59,7 @@ NOTES_DESK_HERMES_BASE_URL=https://hermes.example.org/v1
 NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
 ```
 
-Use your authenticated Tailscale Serve login and a gateway URL reachable from the Notes Desk engine. An engine running inside the same Hermes container can reuse the profile’s `API_SERVER_KEY` for the default local gateway at `http://127.0.0.1:8642/v1`. Standalone containers need a reachable gateway address.
+Use your authenticated Tailscale Serve login and a gateway URL reachable from the MoaNote engine. An engine running inside the same Hermes container can reuse the profile’s `API_SERVER_KEY` for the default local gateway at `http://127.0.0.1:8642/v1`. Standalone containers need a reachable gateway address.
 
 Both note and library conversations use that profile’s personality and memory. Each conversation has its own Hermes session and resumes in the same session. Selected passages and retrieved sources accompany questions. The configured login controls access to the profile’s memory, and the gateway controls the agent’s tool permissions. [Hermes API Server configuration](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
 
@@ -77,14 +77,14 @@ Optional format tools belong in the environment that runs note generation. Insta
 
 The Compose image includes local OCR for scanned PDF pages in Korean and English. For a Hermes host installation, install `pypdf` in the Hermes container’s Python environment and include the Debian packages `poppler-utils tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng` in that container image. The host installer checks OCR availability in the same container that imports PDFs.
 
-During upload, Notes Desk retries individual scanned pages with signs of poor recognition. Open the original view to see the results and jump to pages that still need review. Enable Gemini re-reading in advanced AI connection settings to send the image of each page still flagged after local OCR to Google, using the configured Gemini API key. This option is off by default (`NOTES_DESK_PDF_GEMINI_OCR=0`). The original view shows how many Gemini readings were applied.
+During upload, MoaNote retries individual scanned pages with signs of poor recognition. Open the original view to see the results and jump to pages that still need review. Enable Gemini re-reading in advanced AI connection settings to send the image of each page still flagged after local OCR to Google, using the configured Gemini API key. This option is off by default (`NOTES_DESK_PDF_GEMINI_OCR=0`). The original view shows how many Gemini readings were applied.
 
-Scanned pages also use the bundled Korean PP-OCR model on CPU. Both engines run locally. To add it to a Hermes installation, run `python3 /opt/data/apps/notes-desk/scripts/install_pdf_ocr.py` as the Notes Desk user inside the Hermes container with Python 3.11 or newer. The installer verifies the models and keeps the separate Python environment under the persistent data mount. Compose builders can omit this model with `--build-arg NOTES_DESK_BUILD_KOREAN_OCR=0` and use Tesseract alone.
+Scanned pages also use the bundled Korean PP-OCR model on CPU. Both engines run locally. To add it to a Hermes installation, run `python3 /opt/data/apps/notes-desk/scripts/install_pdf_ocr.py` as the MoaNote user inside the Hermes container with Python 3.11 or newer. The installer verifies the models and keeps the separate Python environment under the persistent data mount. Compose builders can omit this model with `--build-arg NOTES_DESK_BUILD_KOREAN_OCR=0` and use Tesseract alone.
 
 
 ### Create a note view or diagram
 
-Open a note and choose **만들기 → 템플릿 탭 추가** to select a template. Four options are shown first. Expand **다른 템플릿** for the rest. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select a tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. Built-in recording tabs appear on the right. When detailed notes open with a summary, the separate brief tab is hidden. Existing brief links and original Google Meet summaries still open. Their menus support regeneration and protect against deletion. Regenerating a recording script keeps the timed segments in recording order and preserves available speaker labels. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
+Open a note and choose **만들기 → 다른 양식으로 만들기** to select a template. Search by name or purpose, or filter to your own templates with **내 양식**. Optional generated tabs appear on the left. Right-click one to regenerate or delete it. On mobile, select a tab and tap its **⋯** button. With a keyboard, focus the tab and press `Shift+F10`. Built-in recording tabs appear on the right. When detailed notes open with a summary, the separate brief tab is hidden. Existing brief links and original Google Meet summaries still open. Their menus support regeneration and protect against deletion. Regenerating a recording script keeps the timed segments in recording order and preserves available speaker labels. Audio plays in **스크립트**, and timestamp links open that tab at the selected position.
 
 Select or right-click a passage to add a poster, an SVG diagram, or a Mermaid flowchart. Choose above or below before generating. The position belongs to that view and carries through to PDF. If later edits remove the selected passage, the reader groups its visuals at the end of the view. Right-click a poster or diagram, or open its **⋯** menu on mobile. Choose **포스터 삭제** (delete poster) or **도식 삭제** (delete diagram) and confirm to remove the selected visual from the reader and future PDF exports.
 
@@ -92,7 +92,7 @@ The default **자동** visual setting adds a diagram or image when it helps expl
 
 ## Run a document workspace on your own server
 
-Clone the repository on a server with Docker Compose and start Notes Desk. Plaud is optional.
+Clone the repository on a server with Docker Compose and start MoaNote. Plaud is optional.
 
 ```bash
 git clone https://github.com/Wendy-Nam/hermes-notes-desk.git
@@ -100,7 +100,7 @@ cd hermes-notes-desk
 docker compose up -d --build
 ```
 
-The app listens on the server’s loopback port 8767. Sign in to Tailscale on the server and on the device you use to access Notes Desk. Run this command on the server.
+The app listens on the server’s loopback port 8767. Sign in to Tailscale on the server and on the device you use to access MoaNote. Run this command on the server.
 
 ```bash
 sudo tailscale serve --bg --set-path /notes http://127.0.0.1:8767
@@ -114,7 +114,7 @@ If a custom reverse proxy rewrites the Host header, set `NOTES_DESK_PUBLIC_ORIGI
 
 ## Install on an existing Hermes Docker host
 
-Run on the Linux **Docker host**. Keep the Hermes container running with its data mounted at `/opt/data`. Host and container need Python with PyYAML and SQLite FTS5. On a Debian or Ubuntu host install `python3`, `python3-yaml`, and `util-linux`. Sign in to Tailscale on the host and the device you will use to open Notes Desk.
+Run on the Linux **Docker host**. Keep the Hermes container running with its data mounted at `/opt/data`. Host and container need Python with PyYAML and SQLite FTS5. On a Debian or Ubuntu host install `python3`, `python3-yaml`, and `util-linux`. Sign in to Tailscale on the host and the device you will use to open MoaNote.
 
 Download and extract the source archive for the desired version from [GitHub Releases](https://github.com/Wendy-Nam/hermes-notes-desk/releases), or clone the repository. From that directory, supply the running Hermes container name.
 
@@ -159,15 +159,15 @@ For a standalone deployment, schedule `python notes_engine.py retry-rag --limit 
 
 ### Optional Plaud connection
 
-The Notes Desk Plaud pipeline generates **상세 노트**, **요약**, and the refined **스크립트**. Use **만들기 → 템플릿 탭 추가** for optional formats such as timelines and lecture notes. The **새 녹음에 추천 템플릿 추가** option in **설정 → 검색·동기화** can generate one recommended tab for each new recording. It is off by default. For existing Markdown imported with `sync-index`, open **스크립트** and run refinement when the transcript tab is empty. The old Plaud summary tab has been retired.
+The MoaNote Plaud pipeline generates **상세 노트**, **요약**, and the refined **스크립트**. Use **만들기 → 다른 양식으로 만들기** for optional formats such as timelines and lecture notes. The **새 녹음에 추천 템플릿 추가** option in **설정 → 검색·동기화** can generate one recommended tab for each new recording. It is off by default. For existing Markdown imported with `sync-index`, open **스크립트** and run refinement when the transcript tab is empty. The old Plaud summary tab has been retired.
 
 After authorizing PLAUD on the server, open **Settings → Integrations → PLAUD** to import new recordings now or enable scheduled collection. App scheduling starts disabled. When migrating, reuse the token and seen-state directory, verify the first run, then pause the old schedule. Host installations use `notes-desk-plaud.timer`. Standalone installations use the application scheduler.
 
-- **Existing Hermes Notes Desk producer.** Keep the current cron or gateway job that calls the Notes Desk `scripts/plaud_sync.py`. It passes new recordings to the note engine directly. Leave the existing token file, `PLAUD_STATE_DIR`, and note and audio directories in place.
+- **Existing Hermes MoaNote producer.** Keep the current cron or gateway job that calls the MoaNote `scripts/plaud_sync.py`. It passes new recordings to the note engine directly. Leave the existing token file, `PLAUD_STATE_DIR`, and note and audio directories in place.
 - **[Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe).** Run it inside Hermes with `PLAUD_OUTPUT_DIR=/opt/data/vaults/work-wiki/02_work/plaud-inbox` and `PLAUD_AUDIO_DIR=/opt/data/vaults/work-wiki/04_assets/plaud-audio`. Keep its current OAuth/Groq configuration and `PLAUD_STATE_DIR`. Run the command below once for existing Markdown. Add the same index step after the existing producer command succeeds to pick up new transcripts.
-- **Notes Desk processing from Plaud-Groq-transcribe.** Add `--notes-desk` to the existing pipeline command inside an environment with Notes Desk installed. Check the connection with `NOTES_DESK_APP_DIR=/opt/data/apps/notes-desk python3 plaud_sync.py --notes-desk --check`. Keep one Plaud scheduler per account. [Integration guide](https://github.com/Wendy-Nam/Plaud-Groq-transcribe/blob/main/README.en.md#3-optional-notes-desk-integration)
+- **MoaNote processing from Plaud-Groq-transcribe.** Add `--notes-desk` to the existing pipeline command inside an environment with MoaNote installed. Check the connection with `NOTES_DESK_APP_DIR=/opt/data/apps/notes-desk python3 plaud_sync.py --notes-desk --check`. Keep one Plaud scheduler per account. [Integration guide](https://github.com/Wendy-Nam/Plaud-Groq-transcribe/blob/main/README.en.md#3-optional-notes-desk-integration)
 
-With the server-side PLAUD account already connected, an administrator can run **지금 동기화** in **설정 → 회의 앱 → PLAUD**. Each run processes up to four new recordings and shows the latest run result. Turn on **Notes Desk에서 자동 수집** and save the interval to let Notes Desk manage polling. This uses the existing account token and recording history. The bundled Hermes job yields when Notes Desk owns the schedule. Pause that old schedule after confirming the Notes Desk run. Automatic collection is off until an administrator enables it.
+With the server-side PLAUD account already connected, an administrator can run **지금 동기화** in **설정 → 회의 앱 → PLAUD**. Each run processes up to four new recordings and shows the latest run result. Turn on **MoaNote에서 자동 수집** and save the interval to let MoaNote manage polling. This uses the existing account token and recording history. The bundled Hermes job yields when MoaNote owns the schedule. Pause that old schedule after confirming the MoaNote run. Automatic collection is off until an administrator enables it.
 - **Existing Markdown archive.** Place the exported recordings in the same inbox and run the index command. Its lightweight import uses the Plaud frontmatter and transcript from each note. Audio requires files accessible inside the shared mount.
 
 ```bash
@@ -205,7 +205,7 @@ For alternate vault paths, set `NOTES_DESK_INBOX_DIR` and `NOTES_DESK_AUDIO_DIR`
 
 Keep vaults, audio, SQLite indexes, credentials, and app overlays in the private data root. Git ignores `.env`, `*.local.yaml`, `*.learned.yaml`, `templates.custom.yaml`, and the example local workspace `.notes-data/`.
 
-To remove a note, open its list menu (or right-click it), select **삭제**, and confirm the note title with **예**. Notes Desk removes the note from its index and skips it during future syncs. Source documents and audio stay in the private vault. Glossary entries have a delete control in both the list and editor.
+To remove a note, open its list menu (or right-click it), select **삭제**, and confirm the note title with **예**. MoaNote removes the note from its index and skips it during future syncs. Source documents and audio stay in the private vault. Glossary entries have a delete control in both the list and editor.
 
 ### Import a YouTube video
 
@@ -213,7 +213,7 @@ Paste a public YouTube link into **+ 추가 → 링크로 가져오기**. The we
 
 ### Connect a meeting app
 
-In **Settings → 회의 앱**, connect Tiro with its API key, Callabo with a personal access token and workspace slug, or Readray with its read-only account authorization. Each connector starts disabled. Imported records are visible to users with access to this Notes Desk workspace. Readray looks for recordings and meetings by default. Selecting a dedicated folder uses the materials in that folder.
+In **Settings → 회의 앱**, connect Tiro with its API key, Callabo with a personal access token and workspace slug, or Readray with its read-only account authorization. Each connector starts disabled. Imported records are visible to users with access to this MoaNote workspace. Readray looks for recordings and meetings by default. Selecting a dedicated folder uses the materials in that folder.
 
 Enable the desired app and set its time zone, start and end times, and polling interval. The default is every 30 minutes from 09:00 to 18:00 in Asia/Seoul. Windows can cross midnight. **지금 동기화** checks for new meetings immediately, including outside the schedule. The importer recognizes each vendor's stable record ID before fetching details. It preserves local edits and remembers deleted records. Recordings from separate vendors keep their own identities.
 
@@ -221,7 +221,7 @@ Enable the desired app and set its time zone, start and end times, and polling i
 
 ### Collect Google Meet documents
 
-A connected Google Workspace account or Hermes Composio MCP can import Gemini notes and available transcripts into **전사**. Notes Desk shows an imported summary under **요약** and an imported transcript under **스크립트**. Open **Google Meet 원문** to see the Google document. The importer reads nested Google Docs tabs. When the Meet API provides a conference record ID, a later summary or transcript fills the missing tab on the same note. Matching uses document IDs for Drive-only sources. Already imported documents are skipped. With Drive access only, it searches accessible Meet recording folders. In the Hermes container, use the following commands. Register the schedule once per account.
+A connected Google Workspace account or Hermes Composio MCP can import Gemini notes and available transcripts into **전사**. MoaNote shows an imported summary under **요약** and an imported transcript under **스크립트**. Open **Google Meet 원문** to see the Google document. The importer reads nested Google Docs tabs. When the Meet API provides a conference record ID, a later summary or transcript fills the missing tab on the same note. Matching uses document IDs for Drive-only sources. Already imported documents are skipped. With Drive access only, it searches accessible Meet recording folders. In the Hermes container, use the following commands. Register the schedule once per account.
 
 ```bash
 profile=${HERMES_HOME:-/opt/data}
@@ -229,7 +229,7 @@ app="$profile/apps/notes-desk"
 python3 "$app/scripts/google_meet_sync.py" --check
 python3 "$app/scripts/google_meet_sync.py"
 install -m 755 "$app/scripts/hermes_job.py" "$profile/scripts/google_meet_sync.py"
-hermes cron create '*/30 * * * *' --name 'Notes Desk Google Meet' --script google_meet_sync.py --no-agent --deliver local
+hermes cron create '*/30 * * * *' --name 'MoaNote Google Meet' --script google_meet_sync.py --no-agent --deliver local
 ```
 
 If an earlier release imported Meet recordings into the materials library, run `python3 scripts/google_meet_sync.py --migrate-existing` from the updated app directory. The command restores separate summary and script tabs from recognizable sections of the saved document, keeping each recording’s link. If the result reports `requires_remote`, run the sync with a `--days` window covering those meetings.

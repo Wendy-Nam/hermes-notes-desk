@@ -1,12 +1,14 @@
-# Notes Desk
+# 모아노트 (MoaNote)
+
+흩어진 자료를 모아, 내 지식으로.
 
 문서와 전사본을 읽고 검색하고 정리하는 셀프호스팅 작업공간입니다. 마크다운이나 텍스트 파일로 시작할 수 있습니다. Plaud 전사, AI 학습노트, 의미 검색은 필요할 때 연결합니다.
 
 [English README](./README.md)
 
-[Android 앱 설치·연결 안내](android/README.md) · 브라우저에서 쓰는 NotesDesk 기본 주소를 앱 첫 화면에 입력하세요.
+[Android 앱 설치·연결 안내](android/README.md) · 브라우저에서 쓰는 모아노트 기본 주소를 앱 첫 화면에 입력하세요.
 
-안드로이드에서 유튜브 → 공유 → NotesDesk를 사용하려면 [웹 기반 시험 APK](android/README.md)를 사용하거나, 지원되는 Chrome에서 이 사이트를 웹 앱으로 설치하세요. 일반 탭에서도 ‘추가’에 제목을 포함한 YouTube 공유 문구를 붙여넣을 수 있습니다. 가져오기 전에 영상 요약과 자막 중 하나를 선택합니다.
+안드로이드에서 유튜브 → 공유 → 모아노트를 사용하려면 [웹 기반 시험 APK](android/README.md)를 사용하거나, 지원되는 Chrome에서 이 사이트를 웹 앱으로 설치하세요. 일반 탭에서도 ‘추가’에 제목을 포함한 YouTube 공유 문구를 붙여넣을 수 있습니다. 가져오기 전에 영상 요약과 자막 중 하나를 선택합니다.
 
 ### 집중 읽기 (선택)
 
@@ -35,7 +37,7 @@ export NOTES_DESK_DATA_DIR="$PWD/.notes-data"
 NOTES_DESK_ALLOW_LOCALHOST=1 python server.py
 ```
 
-`http://127.0.0.1:8767/notes`에서 **+ 추가**를 누릅니다. 링크를 붙여넣거나 파일을 선택하세요. 컴퓨터에서는 전체 노트 목록에 주소를 붙여넣어도 됩니다. 가져오기 버튼을 누르기 전에는 서버로 보내지 않습니다. 직접 녹음과 웹 자료 검색은 같은 창 아래에 있습니다. Markdown·TXT 원문을 가져와 읽거나 키워드로 검색하는 데 API 키는 필요 없습니다. AI 모델을 연결했다면 가져온 자료에서 **만들기 → 템플릿 탭 추가**를 누르세요. 같은 환경에서 CLI로 원문을 가져오려면 `python doc_ingest.py file ./meeting.md --source-only`를 실행합니다.
+`http://127.0.0.1:8767/notes`에서 **+ 추가**를 누릅니다. 링크를 붙여넣거나 파일을 선택하세요. 컴퓨터에서는 전체 노트 목록에 주소를 붙여넣어도 됩니다. 가져오기 버튼을 누르기 전에는 서버로 보내지 않습니다. 직접 녹음과 웹 자료 검색은 같은 창 아래에 있습니다. Markdown·TXT 원문을 가져와 읽거나 키워드로 검색하는 데 API 키는 필요 없습니다. AI 모델을 연결했다면 가져온 자료에서 **만들기 → 다른 양식으로 만들기**를 누르세요. 같은 환경에서 CLI로 원문을 가져오려면 `python doc_ingest.py file ./meeting.md --source-only`를 실행합니다.
 
 일반 녹음은 **+ 추가 → 파일 업로드**에서 올리세요. 파일당 최대 256 MiB, 4시간까지 지원합니다. 서버에 FFmpeg와 ffprobe가 필요하며 **설정 → 연결 → 고급 설정**에서 Groq API 키를 입력할 수 있습니다. 전사한 스크립트는 **전사**에 저장됩니다. 텍스트 모델을 연결하면 상세 노트와 요약도 생성합니다. Plaud 계정 없이 사용할 수 있습니다.
 
@@ -64,7 +66,7 @@ AI 튜터의 **원문 검색** 탭에서 키워드 검색과 의미 검색의 �
 
 기본값 `NOTES_DESK_TUTOR_BACKEND=model`은 앱에 설정한 모델 API를 사용합니다. 현재 노트의 튜터 이름과 말투는 `persona.example.yaml`을 복사한 `persona.local.yaml`에서 설정하세요. 해당 파일은 `NOTES_DESK_CONFIG_DIR`에 두며 Compose에서는 `/data/config`입니다.
 
-자기 Hermes 에이전트에 연결하려면 사용할 프로필에서 인증된 **Hermes API Server**를 켜고 아래 값을 Notes Desk의 비공개 설정에 넣으세요. Hermes 설치에서는 데이터 루트의 `.env`, 독립 Compose 설치에서는 `notes-desk.env`를 사용합니다. Compose 환경 파일을 바꿨으면 `docker compose up -d`로 반영하세요.
+자기 Hermes 에이전트에 연결하려면 사용할 프로필에서 인증된 **Hermes API Server**를 켜고 아래 값을 모아노트의 비공개 설정에 넣으세요. Hermes 설치에서는 데이터 루트의 `.env`, 독립 Compose 설치에서는 `notes-desk.env`를 사용합니다. Compose 환경 파일을 바꿨으면 `docker compose up -d`로 반영하세요.
 
 ```dotenv
 NOTES_DESK_TUTOR_BACKEND=hermes
@@ -73,7 +75,7 @@ NOTES_DESK_HERMES_BASE_URL=https://hermes.example.org/v1
 NOTES_DESK_HERMES_API_KEY=YOUR_HERMES_GATEWAY_KEY
 ```
 
-로그인 값에는 Tailscale Serve에서 본인으로 인증되는 계정을, URL에는 Notes Desk 엔진에서 접근 가능한 프로필의 게이트웨이 주소를 넣으세요. 엔진이 같은 Hermes 컨테이너에서 기본 게이트웨이 `http://127.0.0.1:8642/v1`에 연결하면 해당 프로필의 `API_SERVER_KEY`를 재사용할 수 있습니다. 별도 컨테이너에서는 자체 루프백 대신 인증된 게이트웨이의 네트워크 주소를 사용하세요.
+로그인 값에는 Tailscale Serve에서 본인으로 인증되는 계정을, URL에는 모아노트 엔진에서 접근 가능한 프로필의 게이트웨이 주소를 넣으세요. 엔진이 같은 Hermes 컨테이너에서 기본 게이트웨이 `http://127.0.0.1:8642/v1`에 연결하면 해당 프로필의 `API_SERVER_KEY`를 재사용할 수 있습니다. 별도 컨테이너에서는 자체 루프백 대신 인증된 게이트웨이의 네트워크 주소를 사용하세요.
 
 현재 노트와 전체 노트 모두 해당 프로필의 말투와 기억을 사용합니다. 대화마다 별도 Hermes 세션을 열고, 이전 대화를 이어갈 때는 같은 세션을 사용합니다. 참고 구절은 질문과 함께 해당 에이전트로 전달됩니다. 개인 기억에 접근할 수 있는 계정은 지정한 로그인 하나이며, 에이전트의 도구 권한은 연결한 게이트웨이의 정책을 따릅니다. [Hermes API Server 설정](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server)
 
@@ -86,13 +88,13 @@ Compose 이미지에는 한국어와 영어 스캔 PDF를 위한 로컬 OCR이 �
 
 PDF를 올리면 인식 품질이 낮아 보이는 쪽만 서버에서 자동으로 다시 읽습니다. 원본 탭에서 재인식 결과를 보고, 확인이 필요한 쪽으로 바로 이동할 수 있습니다. 설정의 AI 연결 고급 옵션에서 **PDF 확인 권장 페이지**를 켜면 로컬 OCR 후에도 확인이 필요한 페이지 이미지만 설정된 Gemini 키로 Google에 전송해 다시 읽습니다. 기본값은 꺼짐(`NOTES_DESK_PDF_GEMINI_OCR=0`)입니다. 원본 탭에서 Gemini 결과를 반영한 쪽수를 볼 수 있습니다.
 
-스캔 문서는 CPU에서 한국어 PP-OCR과 Tesseract를 함께 실행합니다. 문서는 서버에서 처리합니다. Hermes 설치에서는 컨테이너 안에서 Python 3.11 이상을 사용해 Notes Desk 사용자로 `python3 /opt/data/apps/notes-desk/scripts/install_pdf_ocr.py`를 실행하세요. 설치기는 모델을 검증하고 전용 Python 환경을 영구 데이터 폴더에 보관합니다. Compose 이미지를 Tesseract만 포함해 빌드하려면 `--build-arg NOTES_DESK_BUILD_KOREAN_OCR=0`을 사용하세요.
+스캔 문서는 CPU에서 한국어 PP-OCR과 Tesseract를 함께 실행합니다. 문서는 서버에서 처리합니다. Hermes 설치에서는 컨테이너 안에서 Python 3.11 이상을 사용해 모아노트 사용자로 `python3 /opt/data/apps/notes-desk/scripts/install_pdf_ocr.py`를 실행하세요. 설치기는 모델을 검증하고 전용 Python 환경을 영구 데이터 폴더에 보관합니다. Compose 이미지를 Tesseract만 포함해 빌드하려면 `--build-arg NOTES_DESK_BUILD_KOREAN_OCR=0`을 사용하세요.
 
 노트 목록에서 우클릭하거나 항목 옆의 메뉴를 열고 **삭제**를 선택하세요. 노트 제목을 확인한 뒤 **예**를 누르면 작업공간과 검색에서 제거됩니다. Obsidian 원문과 녹음 파일은 보관되며 동기화를 다시 해도 삭제한 노트는 목록에 돌아오지 않습니다. 사전 항목은 설정의 목록 또는 편집 화면에서 삭제하거나 복원할 수 있습니다. 전사할 때는 직접 등록한 용어와 해당 녹음의 제목·발화에 등장하는 학습 어휘를 사용합니다.
 
 ### 노트에서 템플릿과 도해 만들기
 
-노트를 열고 **만들기 → 템플릿 탭 추가**에서 정리 형식을 선택하세요. 처음에는 네 가지 선택지가 보입니다. **다른 템플릿**을 펼치면 나머지도 고를 수 있습니다. 생성된 보조 탭은 왼쪽에 표시되며, 우클릭해 **다시 생성** 또는 **삭제**를 선택할 수 있습니다. 모바일에서는 탭을 선택한 뒤 **⋯**을 누르세요. 키보드에서는 탭에 포커스를 두고 `Shift+F10`을 누르면 메뉴가 열립니다. 삭제 전 확인창에 노트와 탭 이름이 표시됩니다. 상세 노트가 핵심 요약으로 시작하면 별도 **요약** 탭은 숨깁니다. 기존 요약 링크와 Google Meet 원문 요약은 계속 열 수 있습니다. 녹음의 기본 탭에서도 **다시 생성**을 선택할 수 있습니다. 스크립트는 보관된 전사 구간을 시간순으로 정리하고 화자 표기를 유지합니다. 기본 탭은 삭제할 수 없습니다.
+노트를 열고 **만들기 → 다른 양식으로 만들기**에서 정리 형식을 선택하세요. 이름이나 용도로 검색하고 **내 양식**만 골라 볼 수 있습니다. 생성된 보조 탭은 왼쪽에 표시되며, 우클릭해 **다시 생성** 또는 **삭제**를 선택할 수 있습니다. 모바일에서는 탭을 선택한 뒤 **⋯**을 누르세요. 키보드에서는 탭에 포커스를 두고 `Shift+F10`을 누르면 메뉴가 열립니다. 삭제 전 확인창에 노트와 탭 이름이 표시됩니다. 상세 노트가 핵심 요약으로 시작하면 별도 **요약** 탭은 숨깁니다. 기존 요약 링크와 Google Meet 원문 요약은 계속 열 수 있습니다. 녹음의 기본 탭에서도 **다시 생성**을 선택할 수 있습니다. 스크립트는 보관된 전사 구간을 시간순으로 정리하고 화자 표기를 유지합니다. 기본 탭은 삭제할 수 없습니다.
 
 본문 시각자료 기본값인 **자동**은 설명에 도움이 될 때 도해 또는 이미지를 넣습니다. **없음**, **도해**, **이미지**를 직접 선택할 수 있습니다.
 
@@ -171,15 +173,15 @@ Hermes 설치기는 `notes-desk-rag-retry.timer`를 활성화합니다. 활성�
 
 ### Plaud 연결 방법
 
-Notes Desk의 PLAUD 처리 작업은 녹음을 정제한 **스크립트**, 자세한 **상세 노트**, 짧은 **요약**을 만듭니다. 타임라인이나 강의 등 다른 형식이 필요하면 **만들기 → 템플릿 탭 추가**에서 고르세요. **설정 → 검색·동기화**에서 **새 녹음에 추천 템플릿 추가**를 켜면 녹음 분류에 맞는 보조 탭을 하나 만듭니다. 기본값은 꺼짐입니다. `sync-index`로 가져온 녹음의 스크립트가 비어 있으면 해당 탭에서 정제를 실행하세요. 예전 PLAUD 요약 탭은 종료되었습니다.
+모아노트의 PLAUD 처리 작업은 녹음을 정제한 **스크립트**, 자세한 **상세 노트**, 짧은 **요약**을 만듭니다. 타임라인이나 강의 등 다른 형식이 필요하면 **만들기 → 다른 양식으로 만들기**에서 고르세요. **설정 → 검색·동기화**에서 **새 녹음에 추천 템플릿 추가**를 켜면 녹음 분류에 맞는 보조 탭을 하나 만듭니다. 기본값은 꺼짐입니다. `sync-index`로 가져온 녹음의 스크립트가 비어 있으면 해당 탭에서 정제를 실행하세요. 예전 PLAUD 요약 탭은 종료되었습니다.
 
-서버에서 공식 PLAUD 계정 인증을 마친 뒤 **설정 → 외부 연동 → PLAUD**에서 새 녹음을 바로 가져오거나 Notes Desk 자동 수집을 켤 수 있습니다. 새 설치에서는 꺼져 있습니다. 기존 수집기를 이전할 때는 같은 토큰과 처리 이력 디렉터리를 사용하고, 첫 정상 실행을 확인한 뒤 기존 예약을 일시 중지하세요. 서버 설치는 `notes-desk-plaud.timer`, 단독 실행은 앱 내부 예약을 사용합니다.
+서버에서 공식 PLAUD 계정 인증을 마친 뒤 **설정 → 외부 연동 → PLAUD**에서 새 녹음을 바로 가져오거나 모아노트 자동 수집을 켤 수 있습니다. 새 설치에서는 꺼져 있습니다. 기존 수집기를 이전할 때는 같은 토큰과 처리 이력 디렉터리를 사용하고, 첫 정상 실행을 확인한 뒤 기존 예약을 일시 중지하세요. 서버 설치는 `notes-desk-plaud.timer`, 단독 실행은 앱 내부 예약을 사용합니다.
 
-- **이미 Notes Desk 전사를 쓰는 Hermes.** 기존 cron이나 게이트웨이 작업이 Notes Desk의 `scripts/plaud_sync.py`를 호출한다면 그대로 사용하세요. 새 녹음을 노트 엔진에 바로 전달합니다. 기존 토큰 파일, `PLAUD_STATE_DIR`, 노트와 오디오 경로를 유지하세요.
+- **이미 모아노트 전사를 쓰는 Hermes.** 기존 cron이나 게이트웨이 작업이 모아노트의 `scripts/plaud_sync.py`를 호출한다면 그대로 사용하세요. 새 녹음을 노트 엔진에 바로 전달합니다. 기존 토큰 파일, `PLAUD_STATE_DIR`, 노트와 오디오 경로를 유지하세요.
 - **[Plaud-Groq-transcribe](https://github.com/Wendy-Nam/Plaud-Groq-transcribe).** Hermes에서 실행하고 `PLAUD_OUTPUT_DIR=/opt/data/vaults/work-wiki/02_work/plaud-inbox`, `PLAUD_AUDIO_DIR=/opt/data/vaults/work-wiki/04_assets/plaud-audio`로 설정하세요. 기존 OAuth·Groq 설정과 `PLAUD_STATE_DIR`를 유지합니다. 기존 마크다운은 아래 명령으로 가져오고, 새 전사는 기존 작업 성공 후 같은 인덱싱 명령을 이어서 실행합니다.
-- **Plaud-Groq-transcribe에서 Notes Desk 처리 사용.** Notes Desk가 설치된 Hermes 환경에서 기존 동기화 실행에 `--notes-desk`를 붙이세요. 먼저 `NOTES_DESK_APP_DIR=/opt/data/apps/notes-desk python3 plaud_sync.py --notes-desk --check`로 연결을 확인합니다. 계정당 동기화 작업은 하나만 사용하세요. [연동 안내](https://github.com/Wendy-Nam/Plaud-Groq-transcribe/blob/main/README.ko.md#3-notes-desk-연동)
+- **Plaud-Groq-transcribe에서 모아노트 처리 사용.** 모아노트가 설치된 Hermes 환경에서 기존 동기화 실행에 `--notes-desk`를 붙이세요. 먼저 `NOTES_DESK_APP_DIR=/opt/data/apps/notes-desk python3 plaud_sync.py --notes-desk --check`로 연결을 확인합니다. 계정당 동기화 작업은 하나만 사용하세요. [연동 안내](https://github.com/Wendy-Nam/Plaud-Groq-transcribe/blob/main/README.ko.md#3-notes-desk-연동)
 
-서버에 PLAUD 계정을 연결한 경우, 관리자는 **설정 → 회의 앱 → PLAUD**에서 **지금 동기화**를 실행할 수 있습니다. 한 번에 최대 4건의 새 녹음을 처리하며, 최근 수집 결과를 설정에서 확인할 수 있습니다. **Notes Desk에서 자동 수집**을 켜고 간격을 저장하면 기존 계정 연결과 수집 이력을 이어받습니다. Notes Desk가 일정을 맡으면 함께 제공된 Hermes 동기화 작업은 수집을 건너뜁니다. Notes Desk의 실행을 확인한 뒤 기존 일정을 일시 정지하세요. 자동 수집은 관리자 설정 전까지 꺼져 있습니다.
+서버에 PLAUD 계정을 연결한 경우, 관리자는 **설정 → 회의 앱 → PLAUD**에서 **지금 동기화**를 실행할 수 있습니다. 한 번에 최대 4건의 새 녹음을 처리하며, 최근 수집 결과를 설정에서 확인할 수 있습니다. **모아노트에서 자동 수집**을 켜고 간격을 저장하면 기존 계정 연결과 수집 이력을 이어받습니다. 모아노트가 일정을 맡으면 함께 제공된 Hermes 동기화 작업은 수집을 건너뜁니다. 모아노트의 실행을 확인한 뒤 기존 일정을 일시 정지하세요. 자동 수집은 관리자 설정 전까지 꺼져 있습니다.
 - **기존 마크다운 보관함.** 내보낸 녹음 노트를 같은 인박스에 넣고 아래 명령을 실행하세요. Plaud 메타데이터와 전사본을 읽어 인덱스에 추가합니다. 오디오를 사용하려면 공유 마운트에서 파일에 접근할 수 있어야 합니다.
 
 ```bash
@@ -227,7 +229,7 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 
 ### 회의 앱 연결과 즉시 동기화
 
-**설정 → 회의 앱**에서 Tiro API 키, Callabo 개인 액세스 토큰과 워크스페이스 슬러그, 또는 Readray 읽기 전용 계정을 연결하세요. 처음에는 세 앱 모두 꺼져 있습니다. 가져온 회의는 이 Notes Desk에 접근할 수 있는 사용자에게 보입니다. Readray는 기본적으로 녹음·회의 유형을 찾습니다. 전용 폴더를 지정하면 그 폴더의 자료를 대상으로 합니다.
+**설정 → 회의 앱**에서 Tiro API 키, Callabo 개인 액세스 토큰과 워크스페이스 슬러그, 또는 Readray 읽기 전용 계정을 연결하세요. 처음에는 세 앱 모두 꺼져 있습니다. 가져온 회의는 이 모아노트에 접근할 수 있는 사용자에게 보입니다. Readray는 기본적으로 녹음·회의 유형을 찾습니다. 전용 폴더를 지정하면 그 폴더의 자료를 대상으로 합니다.
 
 원하는 앱을 켜고 시간대, 시작·종료 시각, 실행 간격을 선택하세요. 기본 일정은 서울 시간 09:00~18:00에 30분 간격입니다. 자정을 넘기는 시간대도 지원합니다. **지금 동기화**는 예약 시간과 관계없이 새 회의를 확인합니다. 앱은 목록에서 같은 외부 ID를 만나면 상세 조회를 건너뜁니다. 이미 편집한 노트를 보존하며, 삭제한 노트를 되살리지 않습니다. 서로 다른 앱에서 녹음한 회의는 별도 출처로 관리합니다.
 
@@ -245,7 +247,7 @@ app="$profile/apps/notes-desk"
 python3 "$app/scripts/google_meet_sync.py" --check
 python3 "$app/scripts/google_meet_sync.py"
 install -m 755 "$app/scripts/hermes_job.py" "$profile/scripts/google_meet_sync.py"
-hermes cron create '*/30 * * * *' --name 'Notes Desk Google Meet' --script google_meet_sync.py --no-agent --deliver local
+hermes cron create '*/30 * * * *' --name '모아노트 Google Meet' --script google_meet_sync.py --no-agent --deliver local
 ```
 
 이전 버전에서 Meet 기록이 **자료**에 들어갔다면, 업데이트 후 앱 디렉터리에서 `python3 scripts/google_meet_sync.py --migrate-existing`을 실행하세요. 보관된 문서에서 회의록과 스크립트를 구분할 수 있는 기록을 기존 링크 그대로 **전사**로 옮깁니다. 결과에 `requires_remote`가 있으면 해당 회의 날짜를 포함하도록 `--days`를 지정해 다시 동기화하세요.

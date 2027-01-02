@@ -127,7 +127,7 @@ const Study = (() => {
     root().replaceChildren();
     $("#meetingAdd").hidden = $("#audioOnly").hidden = k !== "voice";
     $("#add").hidden = k === "voice";
-    $("#brandText").textContent = k === "voice" ? "회의·녹음" : "NotesDesk";
+    $("#brandText").textContent = k === "voice" ? "회의·녹음" : "모아노트";
     $("#brandMark").toggleAttribute("hidden", k === "voice");
     $("#search").placeholder = k === "voice" ? "제목이나 전사문 검색" : "제목이나 본문으로 검색";
     $("#filters").hidden = k === "voice";
@@ -152,7 +152,7 @@ const Study = (() => {
     const hints = {
       address: "https://로 시작하는 서버 주소만 입력하세요. 계정이나 비밀번호는 넣지 마세요.",
       offline: "서버에 닿지 않았어요. Tailscale과 인터넷 연결을 확인하세요.",
-      wrongServer: "브라우저 주소창에서 NotesDesk 기본 주소를 확인하세요.",
+      wrongServer: "브라우저 주소창에서 모아노트 기본 주소를 확인하세요.",
       notfound: "서버 경로를 찾지 못했어요. 주소 끝의 /notes를 확인하세요.",
       denied: "접근 권한이 없어요. 서버에서 허용한 계정으로 Tailscale에 로그인하세요.",
       storage: "연결을 저장하지 못했어요. 기기 저장 공간을 확인하세요.",
@@ -166,7 +166,7 @@ const Study = (() => {
       say("지금 작업을 마친 뒤 설정에서 서버를 변경하세요.");
       return;
     }
-    const content = `<form class="pairing" novalidate><p>${entry ? "웹에서 사용하던 자료와 대화를 그대로 이어 보세요." : "연결에 성공하면 새 서버의 자료가 열려요. 기존 서버의 자료는 옮기거나 지우지 않아요."}</p><label>NotesDesk 서버 주소<input aria-describedby="addressHint" class="input" id="address" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://서버이름.ts.net/notes" value="${e(candidate || original)}" maxlength="400"></label><div id="addressHint" class="hint"></div><button class="primary" id="connectButton" type="submit"></button><details><summary>서버 주소는 어디서 찾나요?</summary><p>브라우저에서 NotesDesk를 열고 주소창의 기본 주소를 복사하세요. 예: https://example.org/notes · ? 또는 # 뒤의 내용은 제외하세요.</p><p>Tailscale을 쓰고 있다면 웹과 같은 계정으로 연결하세요. 아직 서버가 없다면 관리자에게 주소를 요청하세요.</p></details></form>`;
+    const content = `<form class="pairing" novalidate><p>${entry ? "웹에서 사용하던 자료와 대화를 그대로 이어 보세요." : "연결에 성공하면 새 서버의 자료가 열려요. 기존 서버의 자료는 옮기거나 지우지 않아요."}</p><label>모아노트 서버 주소<input aria-describedby="addressHint" class="input" id="address" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://서버이름.ts.net/notes" value="${e(candidate || original)}" maxlength="400"></label><div id="addressHint" class="hint"></div><button class="primary" id="connectButton" type="submit"></button><details><summary>서버 주소는 어디서 찾나요?</summary><p>브라우저에서 모아노트를 열고 주소창의 기본 주소를 복사하세요. 예: https://example.org/notes · ? 또는 # 뒤의 내용은 제외하세요.</p><p>Tailscale을 쓰고 있다면 웹과 같은 계정으로 연결하세요. 아직 서버가 없다면 관리자에게 주소를 요청하세요.</p></details></form>`;
     if (entry) {
       $("#catalog").hidden = $("#dock").hidden = $("#subpage").hidden = true;
       const box = $("#setup");
@@ -174,7 +174,7 @@ const Study = (() => {
       box.innerHTML =
         '<div class="brand">' +
         $("#brandMark").outerHTML.replace('id="brandMark"', "") +
-        "NotesDesk</div><h1>내 서버에 연결하기</h1>" +
+        "모아노트</div><h1>내 서버에 연결하기</h1>" +
         content;
     } else Desk.modal("서버 연결", content);
     const input = $("#address"),
@@ -229,7 +229,7 @@ const Study = (() => {
       form.setAttribute("aria-busy", "true");
       input.readOnly = submit.disabled = true;
       issue();
-      hint.textContent = "입력한 주소에서 NotesDesk를 확인하고 있어요.";
+      hint.textContent = "입력한 주소에서 모아노트를 확인하고 있어요.";
       submit.textContent = "확인 중…";
       try {
         await api("connect", { server: value, confirmed: true });
