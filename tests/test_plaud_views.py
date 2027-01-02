@@ -578,13 +578,17 @@ class PlaudCoreViewsTest(unittest.TestCase):
                 engine.save_meta(item, {"kind": kind, "title": "중복 제거"})
                 engine.item_dir(item).joinpath("raw.txt").write_text(source, encoding="utf-8")
                 engine.index_item(item)
-                with patch.object(engine, "llm_chat", return_value=("## 주문번호 중복 제거\n\n10행이 남았다.", "fixture")) as chat:
+                with patch.object(engine, "llm_chat", return_value=("## 주문번호 중복 제거\n\n중복된 두 행을 뺐더니 10행이 남았어.", "fixture")) as chat:
                     engine.generate_view(item, "easy", visual="none")
                 system, user = chat.call_args.args[0]
                 self.assertIn(source, user["content"])
                 self.assertIn("원문에 나온 사례를 우선", system["content"])
-                self.assertIn("비유는 기본적으로 쓰지 않는다", system["content"])
-                for old_rule in ("비유로 시작", "그러니까 이게 뭐냐면", "<details>", "해요체로"):
+                self.assertIn("비유는 기본적으로 쓰지", system["content"])
+                self.assertIn("썰 풀듯이 편한 반말", system["content"])
+                self.assertIn("첫 문장에 핵심", system["content"])
+                self.assertIn("사실·수치·인용은 현재 원문에 있는 것만", system["content"])
+                for old_rule in ("비유로 시작", "그러니까 이게 뭐냐면", "<details>", "해요체로",
+                                 "ASD-STE100", "평서체", "명사형 개조식"):
                     self.assertNotIn(old_rule, system["content"])
 
     def test_tutoring_title_beats_lecture_keyword(self):
@@ -749,6 +753,8 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(llm.call_args.kwargs["tier"], "fast")
         self.assertEqual(llm.call_args.kwargs["max_tokens"], 1200)
         self.assertNotIn("[[VISUAL:", llm.call_args.args[0][0]["content"])
+        self.assertIn("ASD-STE100", llm.call_args.args[0][0]["content"])
+        self.assertIn("평서체", llm.call_args.args[0][0]["content"])
 
         clamped_note, clamped_tokens, clamped_scale = engine._length_guidance(
             "sales", "짧은 요약 400자 미만.", {"duration": "40:00"}
