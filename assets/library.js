@@ -69,7 +69,9 @@ window.noteLibrary = (() => {
     project()?.name ||
     '전체 노트';
   const current = () =>
-    state.currentId && state.detail && !state.deletedItemIds.has(state.currentId) ? state.currentId : null;
+    state.currentId && state.detail && !state.deletedItemIds.has(state.currentId)
+      ? state.currentId
+      : null;
   const noteTitle = (r) => (r ? listTitle(r) || '제목 없는 노트' : '제목 없는 노트');
   const source = (r) =>
     r.plaud_id || r.source_type === 'plaud'
@@ -101,7 +103,8 @@ window.noteLibrary = (() => {
         (!audio || r.has_audio),
     );
     if (sort === 'old') rows.reverse();
-    if (sort === 'abc') rows.sort((a, b) => noteTitle(a).localeCompare(noteTitle(b), 'ko', { numeric: true }));
+    if (sort === 'abc')
+      rows.sort((a, b) => noteTitle(a).localeCompare(noteTitle(b), 'ko', { numeric: true }));
     return rows;
   }
   function setOrganizer(data) {
@@ -235,6 +238,7 @@ window.noteLibrary = (() => {
     if (!box.isConnected) return;
     const link = (k, name, glyph) =>
       `<button type="button" data-lib="scope" data-scope="${esc(k)}" ${scope === k ? 'aria-current="page"' : ''}>${svg(glyph)}<span>${esc(name)}</span></button>`;
+    const previousTop = $('libNav').scrollTop;
     $('libNav').innerHTML =
       link('all', '전체 노트', 'stack') +
       link('star', '즐겨찾기', 'star') +
@@ -247,6 +251,7 @@ window.noteLibrary = (() => {
         : projects.map((p) => link(p.id, p.name, 'folder')).join('') ||
           btn('new', '첫 프로젝트 만들기', '', 'lb-empty-link')) +
       (recent.length ? `<div class="lb-recent">${link('recent', '최근 본 노트', 'clock')}</div>` : '');
+    $('libNav').scrollTop = previousTop;
   }
   function resetRows() {
     visible = 48;
@@ -259,7 +264,10 @@ window.noteLibrary = (() => {
       fav = favorites.has(r.id),
       title = noteTitle(r);
     const snip = matches?.get(r.id) || r;
-    const detail = (snip.view_snip || snip.raw_snip || r.series || category(r)).replace(/<\/?mark>/g, '');
+    const detail = (snip.view_snip || snip.raw_snip || r.series || category(r)).replace(
+      /<\/?mark>/g,
+      '',
+    );
     const date = (r.recorded_at || '').slice(0, 10).replace(/-/g, '.');
     return `<div class="lb-row ${selecting ? 'picking' : ''}" data-row="${id}" ${selecting ? '' : 'draggable="true"'}>
       ${selecting ? `<input type="checkbox" data-lib="pick" aria-label="${esc(title)} 선택" ${checked ? 'checked' : ''}>` : ''}
@@ -307,10 +315,17 @@ window.noteLibrary = (() => {
       : '';
     $('libTotal').textContent = syncing ? '검색 중…' : `노트 ${rows.length}`;
     $('libOrder').textContent =
-      sort === 'new' ? (scope === 'recent' ? '열람순' : '최신순 ↓') : sort === 'abc' ? '제목순' : '오래된순 ↑';
+      sort === 'new'
+        ? scope === 'recent'
+          ? '열람순'
+          : '최신순 ↓'
+        : sort === 'abc'
+          ? '제목순'
+          : '오래된순 ↑';
     $('libFeedback').innerHTML = loadError ? esc(loadError) + btn('reload', '다시 시도') : '';
     if (!connecting && !available && loaded && !loadError)
-      $('libFeedback').innerHTML = '프로젝트와 즐겨찾기를 불러오지 못했어요.' + btn('reload', '다시 시도');
+      $('libFeedback').innerHTML =
+        '프로젝트와 즐겨찾기를 불러오지 못했어요.' + btn('reload', '다시 시도');
     const empty =
       loading && !loaded
         ? '노트 불러오는 중…'
@@ -341,7 +356,10 @@ window.noteLibrary = (() => {
     if (selecting) {
       const n = selected.size;
       $('libBatch').innerHTML =
-        btn('selectAll', rows.length && rows.every((r) => selected.has(r.id)) ? '선택 해제' : '결과 전체') +
+        btn(
+          'selectAll',
+          rows.length && rows.every((r) => selected.has(r.id)) ? '선택 해제' : '결과 전체',
+        ) +
         `<b>${n}개 선택</b>` +
         (n
           ? btn('organize', '담기', 'folder') +
@@ -350,13 +368,52 @@ window.noteLibrary = (() => {
           : '');
     }
   }
+  // The library and the reader use the same navigation element and scroll position.
+  const dock = document.createElement('div');
+  dock.id = 'libraryDock';
+  const narrow = matchMedia('(max-width:760px)');
+  const railKey = 'notes-desk:rail:' + location.pathname.replace(/\/(?:index\.html)?$/, '');
+  let folded = false;
+  try {
+    folded = localStorage.getItem(railKey) === 'collapsed';
+  } catch {}
+  function placeRail(mobileOpen = false) {
+    const rail = $('libRail'),
+      reader = box.hidden;
+    const parent = reader && !narrow.matches ? dock : box;
+    const pos = $('libNav').scrollTop;
+    if (rail.parentElement !== parent) parent.prepend(rail);
+    const displayed = narrow.matches ? mobileOpen : !folded;
+    box.classList.toggle('drawer', narrow.matches && mobileOpen && !reader);
+    box.classList.toggle('compact', !narrow.matches && folded);
+    dock.hidden = !reader || narrow.matches || folded;
+    rail.inert = !displayed;
+    $('libStage').inert = narrow.matches && mobileOpen;
+    $('libExpand').hidden = narrow.matches || displayed;
+    document.documentElement.classList.toggle('lb-docked', !dock.hidden);
+    $('libNav').scrollTop = pos;
+    if (narrow.matches && mobileOpen) rail.querySelector('button').focus();
+  }
   function drawer(show) {
-    const narrow = matchMedia('(max-width:760px)').matches;
-    box.classList.toggle('drawer', narrow && show);
-    box.classList.toggle('compact', !narrow && !show);
-    $('libRail').inert = narrow ? !show : !show;
-    $('libStage').inert = narrow && show;
-    if (narrow && show) $('libRail').querySelector('button').focus();
+    if (!narrow.matches) {
+      folded = !show;
+      try {
+        localStorage.setItem(railKey, folded ? 'collapsed' : 'open');
+      } catch {}
+    }
+    placeRail(show && narrow.matches);
+    if (!narrow.matches) {
+      const next = show
+        ? $('libRail').querySelector('button')
+        : box.hidden
+          ? $('libExpand')
+          : box.querySelector('[data-lib=expand]');
+      next?.focus({ preventScroll: true });
+    }
+  }
+  function toggleRail() {
+    if (narrow.matches && box.hidden) openDesk();
+    drawer(narrow.matches ? !box.classList.contains('drawer') : folded);
   }
   function readerTools() {
     if (!$('libBack')) return;
@@ -370,14 +427,17 @@ window.noteLibrary = (() => {
         .filter((p) => p.ids.includes(id))
         .map((p) => p.name)
         .join(' · ') || '프로젝트에 담기';
-    if (id && id !== recent[0]) recent = [id, ...recent.filter((i) => i !== id)].slice(0, 20);
+    if (id && id !== recent[0]) {
+      recent = [id, ...recent.filter((i) => i !== id)].slice(0, 20);
+      renderNav();
+    }
   }
   function hide() {
     if (box.hidden) return;
     box.hidden = true;
     $('appRoot').inert = false;
-    drawer(false);
     document.documentElement.classList.remove('library-open');
+    placeRail();
   }
   function leaveToReader() {
     hide();
@@ -388,7 +448,8 @@ window.noteLibrary = (() => {
       });
     $('libBack').focus({ preventScroll: true });
   }
-  function openDesk() {
+  function openDesk(initialKind) {
+    if (typeof initialKind === 'string') kind = initialKind;
     if (!readingLayout.active() || !box.hidden) return;
     if (state.chatOpen) toggleChat(false);
     closeToolsMenu();
@@ -400,7 +461,7 @@ window.noteLibrary = (() => {
     box.hidden = false;
     $('appRoot').inert = true;
     document.documentElement.classList.add('library-open');
-    drawer(innerWidth > 760);
+    placeRail();
     renderNav();
     draw();
     if (!connecting) refreshProjects();
@@ -411,15 +472,10 @@ window.noteLibrary = (() => {
       el?.querySelector('button')?.focus({ preventScroll: true });
     }
   }
-  function switchLayout(on) {
-    if (!on) {
-      hide();
-      if (!state.detail && !state.openingItemId && !state.items.length)
-        switchNav('transcript', null, null, true);
-    } else if (box.isConnected) {
-      readerTools();
-      refreshProjects();
-    }
+  function start() {
+    placeRail();
+    readerTools();
+    refreshProjects();
   }
   async function read(id, view) {
     if (!id || state.deletedItemIds.has(id) || state.openingItemId) return;
@@ -569,7 +625,12 @@ window.noteLibrary = (() => {
       noteTitle(r),
       btn('connect', '프로젝트에 담기', 'folder', 'lb-action') +
         (project() ? btn('remove', '이 프로젝트에서 빼기', '', 'lb-action') : '') +
-        btn('favorite', favorites.has(r.id) ? '즐겨찾기 해제' : '즐겨찾기', 'star', 'lb-action mobile-star') +
+        btn(
+          'favorite',
+          favorites.has(r.id) ? '즐겨찾기 해제' : '즐겨찾기',
+          'star',
+          'lb-action mobile-star',
+        ) +
         btn('deleteOriginal', '원본 노트 삭제', '', 'lb-action lb-warn'),
     );
     dialog.querySelector('[data-lib=connect]').onclick = () => organize([r.id]);
@@ -586,7 +647,8 @@ window.noteLibrary = (() => {
       dialog.close();
       noteDeleteId = r.id;
       deleteStatus('');
-      $('noteDeleteMessage').textContent = `‘${noteTitle(r)}’ 원본을 삭제할까요? 다른 프로젝트에서도 사라져요.`;
+      $('noteDeleteMessage').textContent =
+        `‘${noteTitle(r)}’ 원본을 삭제할까요? 다른 프로젝트에서도 사라져요.`;
       noteDeleteDialog.returnValue = '';
       noteDeleteDialog.showModal();
       noteDeleteCancel.focus();
@@ -651,7 +713,9 @@ window.noteLibrary = (() => {
     const ids = selecting ? [...selected] : results().map((r) => r.id);
     if (!ids.length || syncing || loadError) return;
     const label =
-      (selecting ? '직접 고른 노트' : scopeName() + (ids.length !== scoped().length ? ' 검색 결과' : '')) +
+      (selecting
+        ? '직접 고른 노트'
+        : scopeName() + (ids.length !== scoped().length ? ' 검색 결과' : '')) +
       ' · ' +
       ids.length +
       '개';
@@ -737,6 +801,10 @@ window.noteLibrary = (() => {
         if (!busy) dialog.close();
         break;
       case 'scope':
+        if (box.hidden) {
+          openDesk();
+          if (scope === trigger.dataset.scope) break;
+        }
         visit(trigger.dataset.scope);
         break;
       case 'all':
@@ -828,30 +896,13 @@ window.noteLibrary = (() => {
         search();
         break;
       case 'ingest':
-        openIngestModal(liveRecorder?.isRecording() ? 'record' : kind === 'transcript' ? 'audio' : 'file');
+        openIngestModal(
+          liveRecorder?.isRecording() ? 'record' : kind === 'transcript' ? 'audio' : 'file',
+        );
         break;
       case 'settings':
         if (box.classList.contains('drawer')) drawer(false);
         openSettings();
-        break;
-      case 'options':
-        modal(
-          '보기 및 연결',
-          btn('classic', '기존 화면으로 전환', '', 'lb-action') +
-            (document.querySelector('.nd-remember').hidden
-              ? ''
-              : btn('remember', '집중 읽기를 기본으로 설정', '', 'lb-action')) +
-            btn('pair', '모바일 앱 연결', '', 'lb-action'),
-        );
-        break;
-      case 'classic':
-      case 'remember':
-        dialog.close();
-        document.querySelector(a === 'classic' ? '.nd-exit' : '.nd-remember').click();
-        break;
-      case 'pair':
-        dialog.close();
-        $('openAndroid').click();
         break;
       case 'readStar':
         favorite(current());
@@ -870,7 +921,7 @@ window.noteLibrary = (() => {
     box.innerHTML = `<aside id="libRail">
         <header><strong>${svg('book')}Notes Desk</strong>${btn('collapse', '', 'panel', 'lb-icon', '탐색 접기')}</header>
         <nav id="libNav" aria-label="노트 탐색"></nav>
-        <footer>${btn('settings', '설정', 'settings')}${btn('options', '', 'more', 'lb-icon', '보기 및 연결')}</footer>
+        <footer>${btn('settings', '설정', 'settings')}</footer>
       </aside><button type="button" class="lb-shade" data-lib="collapse" aria-label="탐색 닫기"></button>
       <main id="libStage">
         <header class="lb-top">${btn('expand', '', 'menu', 'lb-icon', '탐색 열기')}
@@ -883,9 +934,14 @@ window.noteLibrary = (() => {
         <section id="libScroll" aria-label="검색 결과"><div id="libRows"></div></section>
         <footer id="libBatch" hidden></footer>
       </main>`;
-    document.body.append(box, dialog);
+    dock.hidden = true;
+    document.body.append(box, dialog, dock);
     const strip = $('readingStrip');
     strip.insertAdjacentHTML('afterbegin', control('libBack', 'back', '', 'back', '', '목록으로'));
+    strip.insertAdjacentHTML(
+      'afterbegin',
+      control('libExpand', 'expand', '', 'panel', 'lb-icon', '탐색 열기'),
+    );
     $('libBack').insertAdjacentHTML('beforeend', '<span>전체 노트</span>');
     strip
       .querySelector('.nd-space')
@@ -895,7 +951,7 @@ window.noteLibrary = (() => {
           control('libReaderFolder', 'readerFolder', '', 'folder', 'lb-icon', '프로젝트에 담기'),
       );
     document.documentElement.classList.add('has-library');
-    for (const n of [box, dialog, strip]) n.addEventListener('click', onAction);
+    for (const n of [box, dialog, strip, dock]) n.addEventListener('click', onAction);
     dialog.oncancel = (e) => {
       if (busy) e.preventDefault();
     };
@@ -904,8 +960,7 @@ window.noteLibrary = (() => {
       if (!e.isComposing) search();
     };
     input.oncompositionend = search;
-    const narrow = matchMedia('(max-width:760px)');
-    narrow.addEventListener('change', () => drawer(!narrow.matches));
+    narrow.addEventListener('change', () => placeRail());
     let dragging = '';
     box.ondragstart = (e) => {
       const id = e.target.closest('[data-row]')?.dataset.row;
@@ -940,7 +995,8 @@ window.noteLibrary = (() => {
       box.ondragend();
     };
     document.addEventListener('keydown', (e) => {
-      if (box.hidden || document.querySelector('dialog[open],.modal-backdrop.show') || e.isComposing) return;
+      if (box.hidden || document.querySelector('dialog[open],.modal-backdrop.show') || e.isComposing)
+        return;
       if (e.key === 'Escape') {
         if (box.classList.contains('drawer')) drawer(false);
         else if (selecting) {
@@ -969,5 +1025,362 @@ window.noteLibrary = (() => {
     window.addEventListener('focus', revisit);
     document.addEventListener('visibilitychange', revisit);
   }
-  return { init, switchLayout, readerTools, openDesk, hide };
+  return { init, start, readerTools, openDesk, hide, toggleRail };
+})();
+
+// Settings search only indexes labels and actions. Credentials, draft fields and note text never enter it.
+window.noteSettings = (() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const mobile = matchMedia('(max-width: 760px)');
+  const menus = [
+    ['meetings', '회의·자료 연동', '녹음과 외부 자료 가져오기', 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'],
+    [
+      'general',
+      '노트 자동 생성',
+      '녹음 · 영상 · 문서 기본값',
+      'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6M9 16h4',
+    ],
+    ['templates', '템플릿', '양식 만들기와 복제', 'M3 4h18v16H3zM3 10h18M10 10v10'],
+    [
+      'glossary',
+      '사전·발음 교정',
+      '용어 · 인물 · 조직 · 맥락',
+      'M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+    ],
+    [
+      'sync',
+      '검색·동기화',
+      '검색 색인 · Obsidian · 사전 학습',
+      'M4 5v5h5M4 10a8 8 0 0 1 14-3M20 19v-5h-5m5 0a8 8 0 0 1-14 3',
+    ],
+    [
+      'connections',
+      'AI 튜터·모델',
+      '튜터 설정 · 전사 · API 관리',
+      'M10 3q1 8 8 8-7 0-8 9-1-9-8-9 7 0 8-8M18 2v6m-3-3h6M18 15v6m-3-3h6',
+    ],
+    [
+      'mcp',
+      'MCP 도구',
+      '외부 도구 연결과 관리',
+      'm9 15 6-6m-4-3 2-2a5 5 0 0 1 7 7l-2 2m-5 5-2 2a5 5 0 0 1-7-7l2-2',
+    ],
+    [
+      'pair',
+      '모바일 앱 연결',
+      'Android에서 이 서버 열기',
+      'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2',
+    ],
+  ];
+  // task, section, aliases, optional source selector, optional inner tab
+  const tasks = [
+    ['PLAUD 수집 간격·동기화', 'meetings', '플라우드 녹음 자동 수집 로그인 토큰', '#plaudCard'],
+    [
+      'Google Meet 수집 경로',
+      'meetings',
+      '구글 미트 드라이브 Drive Composio 회의 기간',
+      '[data-google-meet-card]',
+    ],
+    ['Notion 페이지 가져오기', 'meetings', '노션 토큰', '[data-notion-settings]'],
+    ['Tiro 자동 수집', 'meetings', '티로 동기화', '[data-meeting-provider=tiro]'],
+    ['Callabo 자동 수집', 'meetings', '콜라보', '[data-meeting-provider=callabo]'],
+    ['Readray 폴더·자동 수집', 'meetings', '리드레이', '[data-meeting-provider=readray]'],
+    ['녹음 추천·상세 노트', 'general', '녹취 추천 노트 자동 생성 요약', '#recommendRecordingTemplate'],
+    ['YouTube 기본 템플릿', 'general', '유튜브 영상 요약 자동 생성', '#sdYoutube'],
+    ['문서·웹 기본 템플릿', 'general', '자료 PDF 링크 요약 자동 생성', '#sdDocument'],
+    ['기본 양식 복제', 'templates', '템플릿 복사', '.template-builtin-group'],
+    ['맞춤 템플릿 만들기', 'templates', '추가 생성 프롬프트', '#settingsTemplateNew'],
+    ['발음 교정', 'glossary', '오타 이름 표기', '', 'corrections'],
+    ['인물 사전', 'glossary', '사람 이름', '', 'people'],
+    ['용어 사전', 'glossary', '전문 용어', '', 'terms'],
+    ['조직·제품 사전', 'glossary', '회사 이름', '', 'organizations'],
+    ['맥락 사전', 'glossary', '컨텍스트', '', 'active_contexts'],
+    ['Obsidian 폴더·볼트 동기화', 'sync', '옵시디언 저장 경로 볼트', '#obsidianVaultTask'],
+    ['검색 데이터 갱신', 'sync', '검색 색인 RAG 의미 검색', '#settingsSearchStatus'],
+    ['사전 자동 학습', 'sync', '누적 노트 용어 이름', '#sdLearn'],
+    ['내 튜터 역할과 말투', 'connections', '대화 답변 스타일 이름 역할 서비스', '', 'tutor'],
+    ['모델 API·Hermes 연결', 'connections', '인증 주소 키 헤르메스 여울', '', 'model'],
+    ['영상·이미지 모델', 'connections', 'Gemini 제미나이 포스터 그림', '', 'gemini'],
+    ['크롤링 서비스', 'connections', 'Apify Firecrawl Monid 웹 수집', '', 'youtube'],
+    [
+      '전사 언어·음성 모델',
+      'connections',
+      'Groq 한국어 인식 전사 모델 녹음',
+      '#connection-PLAUD_LANG',
+      'advanced',
+    ],
+    ['고급 모델 설정', 'connections', '임베딩 OCR 비전 JEV 심층 분석 상세', '', 'advanced'],
+  ];
+  const titleOf = (k) => menus.find(([id]) => id === k)?.[1];
+  const normalize = (t) => t.toLowerCase().replace(/[\s·/\-]/g, '');
+  const icon = (path) =>
+    `<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+  let modal,
+    nav,
+    content,
+    input,
+    results,
+    home,
+    last = '',
+    ticket = 0;
+  function search() {
+    const words = input.value.trim().toLowerCase().split(/\s+/).map(normalize).filter(Boolean);
+    const hits = tasks
+      .map(([name, key, syn], i) => ({ name, key, syn, i }))
+      .concat(menus.map(([key, name, syn]) => ({ key, name, syn })))
+      .filter((o) => words.every((w) => normalize(o.name + ' ' + o.syn).includes(w)));
+    results.hidden = !words.length;
+    home.hidden = !!words.length;
+    results.innerHTML = !words.length
+      ? ''
+      : hits.length
+        ? hits
+            .map(
+              (o) =>
+                `<button type="button" data-settings="${o.key}" ${o.i === undefined ? '' : `data-task="${o.i}"`}><span>${o.name}</span><small>${o.i === undefined ? '설정 열기' : titleOf(o.key)}</small></button>`,
+            )
+            .join('')
+        : '<p>일치하는 설정이 없어요.</p><button type="button" id="sdReset">모든 설정 보기</button>';
+    $('sdClear').hidden = !input.value;
+    $('sdCount').textContent = words.length ? `검색 결과 ${hits.length}개` : '';
+    $('sdLinks').scrollTop = 0;
+  }
+  function showIndex(show) {
+    modal.classList.toggle('sd-index', show);
+    $('sdBack').hidden = !mobile.matches || show;
+  }
+  function mark(key) {
+    last = key;
+    for (const b of home.querySelectorAll('button'))
+      b.setAttribute('aria-current', String(b.dataset.settings === key));
+    content.dataset.section = key;
+    showIndex(false);
+  }
+  function warnIfDirty() {
+    return (
+      !content.querySelector('[data-unsaved=true]') ||
+      window.confirm('자동 생성 기본값을 아직 저장하지 않았어요. 변경을 취소할까요?')
+    );
+  }
+  async function navigate(key, task, fromURL = false) {
+    if (key === 'pair') {
+      $('openAndroid').click();
+      return;
+    }
+    const target = resolveSettingsTarget(key);
+    const reuse =
+      target === last && content.children.length && !content.querySelector('#settingsRetry') && !fromURL;
+    if (!reuse && !fromURL && !warnIfDirty()) return;
+    const token = ++ticket;
+    const dest = task?.[3],
+      sub = task?.[4];
+    const fromSearch = !!input.value;
+    input.value = '';
+    search();
+    if (sub && !reuse) {
+      if (target === 'glossary') activeGlossarySection = sub;
+      if (target === 'connections') activeAiTab = sub;
+    }
+    if (!reuse) await showSettingsSection(key);
+    else mark(target);
+    if (token !== ticket || !modal.open || target !== last) return;
+    const find = (sel) => content.querySelector(sel);
+    const tab = sub && find(`[data-glossary-tab="${sub}"],[data-ai-tab="${sub}"]`);
+    if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
+    const node = dest ? find(dest) : null;
+    if (node?.matches('.meeting-app')) {
+      setIntegrationDetailOpen(node, true);
+      if (node.id === 'plaudCard' && node.dataset.connectionState === 'disconnected')
+        node.querySelector('details').open = true;
+    }
+    if (node?.matches('details')) node.open = true;
+    if (((dest && !node) || (sub && !tab)) && !find('#settingsRetry')) {
+      find('.sd-missing')?.remove();
+      const notice = document.createElement('p');
+      notice.className = 'sd-missing';
+      notice.setAttribute('role', 'status');
+      notice.textContent = '이 서버나 계정에서 해당 항목을 사용할 수 없어요.';
+      content.prepend(notice);
+    }
+    if (node) {
+      const focusNode = node.closest('.settings-task,.field,.settings-switch-row') || node;
+      focusNode.scrollIntoView({ block: 'nearest' });
+      if (node.matches('.meeting-app'))
+        node.querySelector('[data-integration-toggle]')?.focus({ preventScroll: true });
+      else {
+        if (!focusNode.matches('button,input,summary')) focusNode.tabIndex = -1;
+        focusNode.focus({ preventScroll: true });
+      }
+    } else if (mobile.matches || fromSearch) content.focus({ preventScroll: true });
+  }
+  function open(section) {
+    input.value = '';
+    search();
+    if (!section && mobile.matches) {
+      showIndex(true);
+      return;
+    }
+    return navigate(section || last || 'meetings', null, true);
+  }
+  function init() {
+    modal = $('settingsModal');
+    nav = $('settingsNavigation');
+    content = $('settingsContent');
+    content.tabIndex = -1;
+    const back = document.createElement('button');
+    back.id = 'sdBack';
+    back.type = 'button';
+    back.className = 'icon-btn';
+    back.innerHTML = icon('M20 12H4m7-7-7 7 7 7');
+    back.setAttribute('aria-label', '설정 목록');
+    back.hidden = true;
+    $('settingsTitle').before(back);
+    nav.innerHTML =
+      `<div class="sd-search">${icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6')}<input type="search" id="sdQuery" placeholder="설정 검색" aria-label="설정 검색" autocomplete="off" spellcheck="false"><button id="sdClear" aria-label="검색 지우기" hidden>${icon('m6 6 12 12M18 6 6 18')}</button></div><span class="sd-sr" aria-live="polite" id="sdCount"></span><div id="sdLinks"><div id="sdHome">` +
+      menus
+        .map(
+          ([key, title, desc, path], i) =>
+            (i === 0 ? '<h3>노트 관리</h3>' : i === 5 ? '<h3>연결과 도구</h3>' : '') +
+            `<button type="button" data-settings="${key}">${icon(path)}<span>${title}<small>${desc}</small></span>${icon(key === 'pair' ? 'M6 18 18 6M7 6h11v11' : 'm9 5 7 7-7 7')}</button>`,
+        )
+        .join('') +
+      `</div><div id="sdHits" hidden></div></div>`;
+    input = $('sdQuery');
+    results = $('sdHits');
+    home = $('sdHome');
+    input.oninput = (e) => {
+      if (!e.isComposing) search();
+    };
+    input.oncompositionend = search;
+    nav.onclick = (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      if (btn.id === 'sdClear' || btn.id === 'sdReset') {
+        input.value = '';
+        search();
+        input.focus();
+        return;
+      }
+      if (btn.dataset.settings) navigate(btn.dataset.settings, tasks[btn.dataset.task]);
+    };
+    input.onkeydown = (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter' && !results.hidden) {
+        e.preventDefault();
+        results.querySelector('button')?.click();
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        (home.hidden ? results : home).querySelector('button')?.focus();
+      }
+    };
+    const toIndex = () => {
+      showIndex(true);
+      (home.querySelector('[aria-current=true]') || input).focus({ preventScroll: true });
+    };
+    back.onclick = toIndex;
+    modal.addEventListener('cancel', (e) => {
+      if (input.value) {
+        e.preventDefault();
+        input.value = '';
+        search();
+        input.focus();
+      } else if (mobile.matches && !back.hidden) {
+        e.preventDefault();
+        toIndex();
+      } else if (!warnIfDirty()) e.preventDefault();
+    });
+    modal.querySelector('[aria-label="설정 닫기"]').onclick = () => {
+      if (warnIfDirty()) modal.close();
+    };
+    modal.addEventListener('close', () => {
+      if (modal.open) return;
+      ++ticket;
+      ++settingsLoad;
+      // Do not retain connection forms or unsaved tokens after dismissal.
+      content.replaceChildren();
+    });
+    mobile.addEventListener('change', () => {
+      if (!modal.open) return;
+      if (!mobile.matches && !content.children.length) navigate(last || 'meetings');
+      else showIndex(!content.children.length);
+    });
+  }
+  function integrations(panel) {
+    for (const toggle of panel.querySelectorAll('[data-integration-toggle]')) {
+      toggle.textContent = '관리';
+      toggle.setAttribute(
+        'aria-label',
+        toggle.closest('article')?.querySelector('h4')?.textContent + ' 관리',
+      );
+    }
+    const row = panel.querySelector('#plaudCard'),
+      group = row.querySelector('[data-plaud-token-section]');
+    const details = document.createElement('details');
+    const label = document.createElement('summary');
+    label.id = 'plaudTokenTitle';
+    label.dataset.plaudTokenTitle = '';
+    label.textContent = '계정 연결';
+    group.querySelector('h5').remove();
+    group.prepend(details);
+    details.append(label, group.querySelector('p'), group.querySelector('form'));
+    const sync = row.querySelector('[data-plaud-sync]');
+    sync.hidden = true;
+    row
+      .querySelector('.meeting-app-badges')
+      .insertBefore(sync, row.querySelector('[data-integration-toggle]'));
+    row.append(row.querySelector('[data-plaud-feedback]'));
+  }
+  function plaud(row, state, refreshFailed) {
+    row.querySelector('[data-plaud-sync]').hidden = !state.configured || refreshFailed;
+    const settings = row.querySelector('form');
+    settings.hidden = !state.configured;
+    const cred = row.querySelector('details');
+    if (!state.configured || refreshFailed) cred.open = true;
+    else if (!cred.dataset.ready) cred.open = false;
+    cred.dataset.ready = '1';
+  }
+  function defaults(card) {
+    const save = card.querySelector('#saveWorkspaceDefaultsBtn');
+    const options = [...card.querySelectorAll('.template-defaults-grid>div')];
+    const capture = () =>
+      Array.from(card.querySelectorAll('input[type=checkbox]'), (n) => (n.checked ? '1' : '0')).join('');
+    save.dataset.baseline = capture();
+    const update = () => {
+      for (const group of options) {
+        const items = Array.from(group.querySelectorAll('input:checked'));
+        group.querySelector('summary small').textContent = items.length
+          ? `${items.map((n) => n.parentNode.textContent.trim()).join(' · ')}  (${items.length}/4)`
+          : '선택 안 함';
+        for (const n of group.querySelectorAll('input')) n.disabled = items.length >= 4 && !n.checked;
+      }
+      save.dataset.unsaved = String(save.dataset.baseline !== capture());
+      save.disabled = save.dataset.unsaved === 'false';
+      if (!save.disabled) $('workspacePreferenceStatus').textContent = '저장 전';
+    };
+    options.forEach((group, i) => {
+      const head = group.querySelector('strong'),
+        check = group.querySelector('.template-defaults-checks');
+      const detail = document.createElement('details');
+      detail.id = i ? 'sdDocument' : 'sdYoutube';
+      const summary = document.createElement('summary');
+      summary.append(head, document.createElement('small'));
+      detail.append(summary, check);
+      group.append(detail);
+    });
+    save._recordSaved = () => {
+      save.dataset.baseline = capture();
+      update();
+    };
+    save.closest('section').addEventListener('change', () => {
+      $('workspacePreferenceStatus').textContent = '';
+      update();
+    });
+    update();
+  }
+  function saved(btn) {
+    btn._recordSaved?.();
+  }
+  return { init, open, mark, defaults, saved, integrations, plaud };
 })();

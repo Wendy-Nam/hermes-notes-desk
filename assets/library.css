@@ -1,5 +1,5 @@
 /* Shared browsing surface; the existing editor, player and dialogs stay mounted. */
-#libraryDesk,
+:is(#libraryDesk, #libraryDock),
 #libraryDialog {
   --lb-ink: #232421;
   --lb-secondary: #686b65;
@@ -28,7 +28,7 @@
 .library-open #chatPane {
   visibility: hidden;
 }
-#libraryDesk button,
+:is(#libraryDesk, #libraryDock) button,
 #libraryDialog button {
   font: inherit;
   font-weight: 550;
@@ -56,7 +56,7 @@
 #libraryDialog .n-more {
   stroke-width: 3;
 }
-#libraryDesk button:hover,
+:is(#libraryDesk, #libraryDock) button:hover,
 #libraryDialog button:hover {
   background: var(--lb-faint);
 }
@@ -64,14 +64,14 @@
   opacity: 0.45;
   cursor: default;
 }
-#libraryDesk .lb-icon,
+:is(#libraryDesk, #libraryDock) .lb-icon,
 #libraryDialog .lb-icon,
 .nd-strip .lb-icon {
   min-width: 38px;
   padding: 0;
   color: var(--lb-secondary);
 }
-#libraryDesk :is(button, input, select):focus-visible,
+:is(#libraryDesk, #libraryDock) :is(button, input, select):focus-visible,
 #libraryDialog :is(button, input, select):focus-visible {
   outline: 2px solid #aa4826;
   outline-offset: -2px;
@@ -720,9 +720,6 @@
     min-width: 44px;
     max-width: 25vw;
   }
-  .nd-strip .nd-exit {
-    display: none;
-  }
 }
 @media (max-width: 560px) {
   #libBack span,
@@ -755,42 +752,6 @@
   }
 }
 
-/* One meeting list inside the existing settings dialog. Keep native form controls. */
-.nd-focus #integrationBody [data-meeting-settings] > .settings-pane-heading,
-.nd-focus #integrationBody [data-meeting-settings] > .settings-note {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-.nd-focus .meeting-app-mark {
-  filter: grayscale(1);
-}
-.nd-focus .meeting-apps {
-  gap: 0;
-}
-.nd-focus .meeting-app {
-  border-radius: 0;
-  border: none;
-  border-bottom: 1px solid var(--rule);
-  box-shadow: none;
-  background: transparent;
-  padding: 18px 3px;
-}
-.nd-focus .meeting-app-sub {
-  margin-bottom: 0;
-}
-.nd-focus .meeting-app:focus-within {
-  box-shadow: none;
-}
-.nd-focus .meeting-app .integration-toggle:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-.nd-focus .settings-subtabs {
-  margin-bottom: 6px;
-}
 #libStage:has(#libTags button) #libResume {
   display: none;
 }
@@ -813,5 +774,757 @@
   .nd-strip #libReaderFolder,
   .nd-strip #libReaderStar {
     min-width: 34px;
+  }
+}
+
+/* A single rail is docked beside the reader. Narrow windows only overlay it on the list. */
+.nd-focus {
+  --nd-rail: clamp(216px, 18vw, 268px);
+}
+#libraryDock:not([hidden]) {
+  display: flex;
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 45;
+  width: var(--nd-rail);
+}
+#libraryDock #libRail {
+  width: 100%;
+}
+#libraryDock [hidden],
+#libExpand[hidden],
+.lb-docked .nd-strip .nd-settings {
+  display: none !important;
+}
+.lb-docked #appRoot {
+  margin-inline-start: var(--nd-rail);
+}
+.lb-docked #readProgress {
+  left: var(--nd-rail);
+  max-width: calc(100vw - var(--nd-rail));
+}
+#libRail footer button {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 14px;
+  min-height: 44px;
+}
+#libRail header button {
+  min-width: 40px;
+  min-height: 40px;
+}
+#libExpand {
+  min-width: 40px;
+  min-height: 40px;
+}
+#libBack {
+  min-width: 44px;
+  max-width: min(27vw, 285px);
+}
+.lb-docked .nd-strip {
+  padding-inline: 14px;
+}
+@media (min-width: 761px) and (max-width: 1260px) {
+  .lb-docked .nd-strip #chatToggleBtn::after {
+    display: none;
+  }
+  .lb-docked .reader-wrap {
+    padding-inline: 18px;
+  }
+  .lb-docked body:has(#chatPane:not([hidden])) .app {
+    margin-inline-end: 0;
+  }
+  .lb-docked .chat-pane {
+    box-shadow: -12px 0 36px #2029220c;
+  }
+}
+@media (max-width: 920px) {
+  #libBack {
+    max-width: 150px;
+  }
+}
+@media (max-width: 560px) {
+  #libBack {
+    max-width: 44px;
+  }
+}
+
+/* A searchable settings workspace. The data forms, validation and submit handlers are shared. */
+#settingsModal {
+  --sd-mute: #656860;
+  --sd-rule: #e9eae6;
+  --sd-tint: #eeefeb;
+  --accent: #2b2d29;
+  --accent-tint: #eeefeb;
+  --accent-hover: #3d3e39;
+  --link: #42483f;
+  --ink-strong: #21231e;
+  --rule: var(--sd-rule);
+  --canvas: #f7f8f6;
+  width: min(1012px, calc(100vw - 52px));
+  height: min(760px, calc(100dvh - 64px));
+  border: none;
+  border-radius: 18px;
+  box-shadow: 0 20px 68px #14171221;
+  background: #fff;
+  letter-spacing: -0.018em;
+  color: var(--ink-strong);
+  line-height: 1.5;
+}
+#settingsModal::backdrop {
+  background: #20231f4d;
+  backdrop-filter: none;
+}
+#settingsModal [hidden] {
+  display: none !important;
+}
+#settingsModal :is(input, button, select, textarea) {
+  letter-spacing: inherit;
+  min-width: 0;
+}
+#settingsModal :is(button, input, summary, select, textarea):focus-visible {
+  outline: 2px solid #a04a24;
+  outline-offset: 1px;
+}
+#settingsModal .settings-head {
+  padding: 10px 20px 10px 26px;
+  border-bottom: 1px solid var(--sd-rule);
+  height: 64px;
+  gap: 8px;
+}
+#settingsModal .settings-head h2 {
+  flex: 1;
+  font-size: 19px;
+  font-weight: 720;
+  letter-spacing: -0.04em;
+}
+#settingsModal .settings-head button {
+  width: 42px;
+  height: 42px;
+}
+#settingsModal .settings-layout {
+  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+#settingsNavigation {
+  padding: 18px 14px;
+  gap: 8px;
+  overflow: hidden;
+  border-right: 1px solid var(--sd-rule);
+  background: #f8f9f7;
+  min-height: 0;
+  min-width: 0;
+}
+#settingsNavigation button {
+  padding: 0 12px;
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  gap: 11px;
+  align-items: center;
+  line-height: 1.45;
+  color: #3b3d37;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  white-space: normal;
+  flex-shrink: 0;
+}
+#settingsNavigation button:hover {
+  background: #f0f1ed;
+}
+#settingsNavigation button[aria-current='true'] {
+  background: #e8eae5;
+  color: var(--ink-strong);
+  font-weight: 680;
+}
+#settingsNavigation .ico {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.7;
+  color: var(--sd-mute);
+  flex: none;
+}
+#settingsNavigation h3 {
+  font-size: 12px;
+  line-height: 16px;
+  color: #676962;
+  font-weight: 570;
+  padding: 0 12px;
+  margin: 20px 0 6px;
+}
+#settingsNavigation #sdLinks {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 2px 10px;
+}
+#settingsNavigation #sdHome button .ico:last-child,
+#settingsNavigation #sdHome small {
+  display: none;
+}
+#settingsNavigation #sdHome [data-settings='pair'] .ico:last-child {
+  display: block;
+  margin-left: auto;
+  width: 15px;
+}
+#settingsNavigation .sd-search {
+  display: flex;
+  align-items: center;
+  padding-left: 11px;
+  gap: 9px;
+  min-height: 44px;
+  background: #fff;
+  border: 1px solid #e3e5df;
+  border-radius: 10px;
+}
+#settingsNavigation .sd-search:focus-within {
+  border-color: #85887f;
+}
+#settingsNavigation #sdQuery {
+  flex: 1;
+  font: inherit;
+  font-size: 14px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  height: 40px;
+  color: #242621;
+  box-shadow: none;
+  width: 100%;
+}
+#sdQuery::-webkit-search-cancel-button {
+  display: none;
+}
+#settingsNavigation #sdClear {
+  width: 36px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+}
+.sd-sr {
+  position: absolute;
+  clip-path: inset(100%);
+  height: 1px;
+  width: 1px;
+  overflow: hidden;
+}
+#sdHits p,
+.sd-missing {
+  font-size: 14px;
+  color: var(--sd-mute);
+  padding: 12px;
+}
+#settingsNavigation #sdHits button {
+  padding: 10px 9px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-weight: 600;
+}
+#sdHits small {
+  color: var(--sd-mute);
+  font-weight: 440;
+  font-size: 12px;
+}
+#settingsContent {
+  --settings-gutter: clamp(22px, 3.5vw, 38px);
+  padding: 30px var(--settings-gutter) 34px;
+  overscroll-behavior: contain;
+  scroll-padding-block: 22px;
+  outline: none;
+  scrollbar-width: thin;
+}
+#settingsContent .settings-pane-heading {
+  margin: 0 0 20px;
+  min-height: 38px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#settingsContent h3 {
+  font-size: 22px;
+  line-height: 1.4;
+  font-weight: 720;
+  letter-spacing: -0.04em;
+}
+#settingsContent h4,
+#settingsContent h5 {
+  color: #24251f;
+  letter-spacing: -0.022em;
+  line-height: 1.45;
+}
+#settingsContent h4 {
+  font-size: 16px;
+  font-weight: 660;
+}
+#settingsContent .btn {
+  border-radius: 9px;
+  padding: 7px 13px;
+  min-height: 38px;
+  font-size: 14px;
+  font-weight: 580;
+  line-height: 1.4;
+  box-shadow: none;
+}
+#settingsContent .btn-primary:not(.settings-danger) {
+  background: #242621;
+  color: white;
+  border-color: transparent;
+}
+#settingsContent .btn-primary:hover:not(:disabled) {
+  background: #41443d;
+}
+#settingsContent .btn:not(.btn-primary):hover:not(:disabled) {
+  background: #f2f3f0;
+}
+#settingsContent .settings-group-card,
+#settingsContent .settings-list,
+#settingsContent .settings-task,
+#settingsContent .settings-subcard,
+#settingsContent .meeting-app,
+#settingsContent .ai-subpanel {
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+#settingsContent .settings-list-row {
+  border-bottom: 1px solid var(--sd-rule);
+  border-radius: 0;
+  min-height: 54px;
+}
+#settingsContent .settings-list-row:hover {
+  background: #fafbf9;
+}
+#settingsContent .meeting-apps {
+  gap: 0;
+}
+#settingsContent .meeting-app {
+  padding: 18px 0;
+  border-top: 1px solid var(--sd-rule);
+  scroll-margin-top: 12px;
+  min-width: 0;
+  display: block;
+}
+#settingsContent .meeting-app-mark {
+  filter: grayscale(1);
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+  border-radius: 7px;
+  background-color: white;
+}
+#settingsContent .meeting-app-brand {
+  gap: 12px;
+  flex-shrink: 0;
+}
+#settingsContent .meeting-app-status,
+#settingsContent .meeting-app-sub {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--sd-mute);
+  min-height: 0;
+  margin: 2px 0 0 40px;
+}
+#settingsContent .meeting-app-sub:empty,
+#settingsContent .meeting-app-status:empty {
+  display: none;
+}
+#settingsContent .meeting-app-header {
+  min-height: 38px;
+}
+#settingsContent .meeting-app-badge {
+  white-space: nowrap;
+  font-size: 12px;
+  border: 0;
+  background: none;
+  color: #72756e;
+  padding: 3px;
+  font-weight: 520;
+}
+#settingsContent .meeting-app-badge.is-auto {
+  background: #eff1ec;
+  color: #393d34;
+  border-radius: 6px;
+  padding-inline: 7px;
+}
+#settingsContent .meeting-app-badges {
+  gap: 9px;
+  flex: 1 1 auto;
+}
+#settingsContent .integration-detail {
+  margin: 16px 0 0 40px;
+  padding: 16px 0 0;
+  gap: 15px;
+}
+#settingsContent .integration-detail .meeting-app-sub {
+  margin: 4px 0 8px;
+}
+#settingsContent .connection-test-status[role='alert'],
+#settingsContent .is-error {
+  color: #ac4027;
+}
+#settingsContent .integration-detail :is(.template-defaults-grid, .connection-actions):empty {
+  display: none;
+}
+#settingsContent [data-plaud-collect-title] {
+  margin: 0;
+  font-size: 15px;
+}
+#settingsContent .plaud-token-section {
+  padding: 0;
+  background: none;
+  border: none;
+}
+#settingsContent summary {
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 14px;
+  min-height: 42px;
+  padding-block: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#settingsContent .settings-subtabs {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  border-bottom: 1px solid var(--sd-rule);
+  padding: 0;
+  margin: 0 0 20px;
+  overflow: visible;
+}
+#settingsContent .settings-subtabs button {
+  padding: 0 1px;
+  min-height: 42px;
+  font-size: 14px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--sd-mute);
+  font-weight: 530;
+  border-radius: 0;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+#settingsContent .settings-subtabs button[aria-selected='true'] {
+  color: var(--ink-strong);
+  font-weight: 700;
+  box-shadow: inset 0 -2px #22231e;
+}
+#settingsContent .settings-browse-header {
+  box-shadow: none;
+  border: 0;
+  padding-bottom: 12px;
+  margin-bottom: 0;
+}
+#settingsContent .settings-task-list {
+  gap: 0;
+}
+#settingsContent .settings-task {
+  border-top: 1px solid var(--sd-rule);
+  padding: 22px 0;
+  gap: 14px;
+  align-items: center;
+}
+#settingsContent .settings-note,
+#settingsContent .form-note {
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+#settingsContent
+  :is(
+    .settings-task,
+    .connection-actions,
+    .settings-editor-grid,
+    .field,
+    .ai-subpanel,
+    .settings-card-head,
+    .settings-task-expand,
+    .settings-task-actions,
+    .connection-fields,
+    .connection-advanced-sub,
+    .settings-subcard,
+    .settings-list,
+    .glossary-quick-form
+  )
+  > * {
+  min-width: 0;
+  max-width: 100%;
+}
+#settingsContent :is(.settings-task-actions, .connection-actions) {
+  flex-wrap: wrap;
+}
+#settingsContent :is(.settings-task, .settings-row-open, .connection-fields, .settings-card-head) {
+  min-width: 0;
+}
+#settingsContent .settings-group-card > .settings-card-head:has(#genDefaultsHeading, #genSyncHeading) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(100%);
+}
+#settingsContent .settings-defaults-box {
+  padding: 0;
+  background: none;
+  display: grid;
+  gap: 0;
+}
+#settingsContent .settings-switch-row {
+  min-height: 62px;
+  padding: 12px 0;
+  border-radius: 0;
+  font-size: 15px;
+  border: 0;
+  border-top: 1px solid var(--sd-rule);
+}
+#settingsContent .template-defaults-grid {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  gap: 0;
+}
+#settingsContent .template-defaults-grid details {
+  border-top: 1px solid var(--sd-rule);
+}
+#settingsContent .template-defaults-grid summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 18px 0;
+  gap: 6px 12px;
+}
+#settingsContent .template-defaults-grid summary strong {
+  font-size: 15px !important;
+}
+#settingsContent .template-defaults-grid summary:after {
+  content: '⌄';
+  grid-row: 1;
+  grid-column: 2;
+  font-size: 18px;
+}
+#settingsContent .template-defaults-grid details[open] summary:after {
+  transform: rotate(180deg);
+}
+#settingsContent .template-defaults-grid summary small {
+  grid-column: 1;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--sd-mute);
+}
+#settingsContent .template-defaults-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-height: none;
+  gap: 2px 14px;
+  padding: 0 0 16px;
+}
+#settingsContent .template-defaults-checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+#settingsContent input[type='checkbox'] {
+  accent-color: #252723;
+}
+#settingsContent .settings-defaults-box > .connection-actions {
+  position: sticky;
+  bottom: -1px;
+  margin: 0;
+  border-top: 1px solid var(--sd-rule);
+  padding: 14px 0;
+  background: white;
+  flex-direction: row-reverse;
+  z-index: 1;
+}
+#settingsContent .settings-defaults-box > .connection-actions .settings-status {
+  margin: 0;
+}
+#settingsContent [data-unsaved='false'] {
+  opacity: 0.48;
+}
+#settingsContent .settings-danger {
+  color: #a83920;
+}
+#settingsContent .connection-advanced-sub {
+  padding: 12px 0;
+}
+#settingsContent .settings-fields-inset {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#settingsContent
+  :is(.settings-search-field, .settings-editor-grid input:not([type='checkbox']), select, textarea) {
+  border-radius: 9px;
+}
+@media (max-width: 920px) {
+  #settingsModal {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 32px);
+    margin: auto;
+    inset: 0;
+  }
+  #settingsModal .settings-layout {
+    grid-template-columns: 215px minmax(0, 1fr);
+  }
+  #settingsContent .meeting-app-header {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 760px) {
+  #settingsModal {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+  #settingsModal .settings-head {
+    padding: calc(env(safe-area-inset-top) + 5px) 10px 5px;
+    height: auto;
+    gap: 4px;
+  }
+  #settingsModal .settings-head h2 {
+    font-size: 18px;
+  }
+  #settingsModal.sd-index .settings-head {
+    padding-left: 18px;
+  }
+  #settingsModal .settings-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #settingsModal.sd-index #settingsContent,
+  #settingsModal:not(.sd-index) #settingsNavigation {
+    display: none;
+  }
+  #settingsNavigation {
+    border: 0;
+    min-height: 0;
+    background: #fff;
+    padding: 12px 12px env(safe-area-inset-bottom);
+    flex-direction: column;
+    overflow: hidden;
+    gap: 0;
+  }
+  #settingsNavigation .sd-search {
+    min-height: 46px;
+    background: #f5f6f3;
+    border: 0;
+    margin-inline: 4px;
+  }
+  #settingsNavigation #sdQuery {
+    font-size: 16px;
+  }
+  #settingsNavigation #sdHome button,
+  #settingsNavigation #sdHits button {
+    min-height: 62px;
+    border-bottom: 1px solid #f0f1ed;
+    gap: 12px;
+    font-weight: 610;
+    font-size: 16px;
+    padding: 10px 6px;
+    color: #242621;
+    border-radius: 0;
+  }
+  #settingsNavigation #sdHits button {
+    gap: 2px;
+  }
+  #settingsNavigation #sdHome button .ico:last-child {
+    display: block;
+    margin-left: auto;
+    width: 16px;
+  }
+  #settingsNavigation #sdHome button small {
+    display: block;
+    color: var(--sd-mute);
+    font-weight: 430;
+    font-size: 13px;
+    margin-top: 2px;
+  }
+  #settingsNavigation h3 {
+    padding: 0 4px;
+    margin: 22px 0 4px;
+  }
+  #settingsNavigation button[aria-current='true'] {
+    background: none;
+  }
+  #settingsContent {
+    --settings-gutter: 16px;
+    padding: 18px 16px calc(32px + env(safe-area-inset-bottom));
+  }
+  #settingsContent h3 {
+    font-size: 20px;
+  }
+  #settingsContent .settings-pane-heading {
+    margin-bottom: 12px;
+  }
+  #settingsContent .meeting-app {
+    padding-block: 15px;
+  }
+  #settingsContent .meeting-app-header {
+    align-items: center;
+    gap: 6px;
+  }
+  #settingsContent .meeting-app-brand {
+    gap: 8px;
+  }
+  #settingsContent .meeting-app-mark {
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+  }
+  #settingsContent .meeting-app-badges {
+    gap: 5px;
+  }
+  #settingsContent .meeting-app-status,
+  #settingsContent .meeting-app-sub {
+    margin-left: 0;
+    margin-top: 5px;
+  }
+  #settingsContent .integration-detail {
+    margin: 12px 0 0;
+    padding-top: 14px;
+  }
+  #settingsContent .meeting-app-badges .btn {
+    padding-inline: 10px;
+  }
+  #settingsContent .settings-subtabs {
+    gap: 0 13px;
+  }
+  #settingsContent .settings-task {
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    padding: 18px 0;
+  }
+  #settingsContent .settings-task-actions {
+    justify-content: flex-start;
+  }
+  #settingsContent .btn,
+  #settingsContent .settings-subtabs button,
+  #settingsContent .template-defaults-checks label {
+    min-height: 44px;
+  }
+  #settingsContent .template-defaults-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #settingsContent .settings-browse-header {
+    position: static;
+  }
+  #settingsContent :is(input:not([type='checkbox']), select, textarea) {
+    font-size: 16px;
+    max-width: 100%;
+  }
+  #settingsContent .settings-row-open {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #settingsContent .settings-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

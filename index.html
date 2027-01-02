@@ -1551,9 +1551,8 @@
     .settings-pane input,.settings-pane textarea,.ingest-form input{max-width:100%;font-size:16px;}
   }
 
-  /* The opt-in library and the original sidebar share one reader. */
-  .sidebar-footer .nd-start { width: 100%; }
-  .nd-strip[hidden], .nd-focus .nd-start, .nd-strip [hidden] { display: none; }
+  /* Shared library and reader. */
+  .nd-strip[hidden], .nd-strip [hidden] { display: none; }
   .nd-focus {
     --canvas: #fff; --surface: #fff; --stone: #f8f8f7;
     --ink: #313330; --ink-strong: #1c1e1c; --soft: #686c68; --muted: #595c58;
@@ -1580,7 +1579,6 @@
   .nd-strip .chat-fab .ico { height: 17px; width: 17px; }
   .nd-strip .chat-fab[aria-expanded=true] .chat-open-icon { display: none; }
   .nd-strip .chat-fab[aria-expanded=true] .chat-close-icon { display: inline; }
-  .nd-strip .nd-exit { font-size: 13px; margin-left: 5px; }
   .nd-strip button:hover,.nd-strip button[aria-expanded=true],.nd-listen:hover { background: #f2f3f0; color: var(--ink-strong); }
   #readingChapters { position: absolute; top: calc(100% + 3px); inset-inline-start: 20px; padding: 8px; border-radius: 12px;
     box-shadow: 0 8px 25px #1e221a10; border: 1px solid var(--rule); background: var(--surface);
@@ -1679,14 +1677,12 @@
     .nd-strip button { min-height: 44px; padding: 0 7px; font-size: 13px; gap: 5px; }
     .nd-strip .nd-settings { width: 44px; }
     .nd-strip .nd-settings span { display: none; }
-    .nd-strip .nd-exit { margin: 0; }
     .nd-focus .settings-head { padding-inline: 12px; gap: 2px; }
     .nd-focus .settings-head h2 { font-size: 17px; }
   }
   @media (max-width: 360px) {
     .nd-strip { padding-inline: 5px; }
     .nd-strip .sidebar-toggle::after { display: none; }
-    .nd-strip .nd-exit { padding-inline: 4px; }
   }
 
   .nd-focus .meeting-app-logo { filter: grayscale(1); }
@@ -1750,10 +1746,6 @@
     </div>
     <div class="item-list" id="itemList" role="region" aria-label="노트 목록" tabindex="0"></div>
     <footer class="sidebar-footer">
-      <button type="button" class="sidebar-settings nd-start" data-reading-mode="focus" title="집중 읽기로 전환">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 10h8m-8 4h6"/></svg>
-        집중 읽기
-      </button>
       <button type="button" class="sidebar-settings" onclick="openSettings()" aria-haspopup="dialog">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4"/></svg>
         설정
@@ -1775,7 +1767,6 @@
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m10 2-1 2.5-2 .9-2.6-.3-2 3.7L4 11v2l-1.6 2.2 2 3.7 2.6-.3 2 .9 1 2.5h4l1-2.5 2-.9 2.6.3 2-3.7L20 13v-2l1.6-2.2-2-3.7-2.6.3-2-.9L14 2Z"/></svg>
         <span>설정</span>
       </button>
-      <button type="button" class="nd-exit" data-reading-mode="classic">기존 화면</button>
       <nav id="readingChapters" aria-label="본문 목차" hidden></nav>
     </div>
     <!-- Frosted Single-Line Topbar -->
@@ -1804,8 +1795,6 @@
             <svg class="ico dropdown-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg>
           </button>
           <div class="tools-menu" id="toolsMenu" onclick="event.stopPropagation()">
-            <button type="button" class="tm-row nd-start" data-reading-mode="focus">집중 읽기</button>
-            <button type="button" class="tm-row nd-remember" data-reading-mode="focus" hidden>집중 읽기를 기본으로 설정</button>
             <button class="tm-row" id="editNoteBtn" onclick="closeToolsMenu();toggleEditMode();">
               <span class="tm-row-left">
                 <svg class="ico" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
@@ -2356,15 +2345,13 @@ const readingLayout = (() => {
   const app = el('appRoot'), strip = el('readingStrip'), bar = el('viewBar');
   const sidebar = el('sidebarToggle'), tutor = el('chatToggleBtn');
   const contents = el('readingContents'), chapters = el('readingChapters');
-  const pref = 'notes-desk.reading-layout:' + location.pathname.replace(/\/(?:index\.html)?$/, '');
   const active = () => root.classList.contains('nd-focus');
-  let previous, saved;
   function park(node) {
     const anchor = document.createComment('original position');
     node.before(anchor);
     return () => anchor.after(node);
   }
-  const restoreBar = park(bar), restoreSidebar = park(sidebar), restoreTutor = park(tutor);
+  const restoreBar = park(bar);
 
   function closeChapters() {
     chapters.hidden = true;
@@ -2404,61 +2391,17 @@ const readingLayout = (() => {
     }
     updateContents();
   }
-  function show(focus) {
-    if (active() === focus) return;
-    closeToolsMenu();
-    const wrap = el('readerWrap');
-    const blocks = [...wrap.querySelectorAll('.doc-content > *, .md-body > *, .plain-source > *')];
-    const top = wrap.getBoundingClientRect().top;
-    const anchor = wrap.scrollTop > 80 && blocks.find(n => n.getBoundingClientRect().top > top + 80);
-    const offset = anchor && anchor.getBoundingClientRect().top - top;
-    root.classList.toggle('nd-focus', focus);
-    strip.hidden = !focus;
-    if (focus) {
-      previous = ['sidebar-collapsed','zen'].filter(c => app.classList.contains(c));
-      app.classList.remove('zen');
-      app.classList.add('sidebar-collapsed');
-      closeMobileSidebar();
-      strip.prepend(sidebar);
-      strip.querySelector('.nd-settings').before(tutor);
-      mount();
-    } else {
-      restoreBar(); restoreSidebar(); restoreTutor();
-      el('readerCard').querySelectorAll('.nd-listen,.nd-plaud').forEach(n => n.remove());
-      app.classList.remove('sidebar-collapsed', 'zen');
-      app.classList.add(...previous);
-      updateContents();
-    }
-    updateSidebarToggle();
-    window.noteLibrary?.switchLayout(focus);
-    if (anchor) wrap.scrollBy({top:anchor.getBoundingClientRect().top - wrap.getBoundingClientRect().top - offset, behavior:'instant'});
-    onReaderScroll();
-  }
   function start() {
-    try { saved = localStorage.getItem(pref); } catch {}
-    const override = new URL(location.href).searchParams.get('layout');
-    show((['classic','focus'].includes(override) ? override : saved) === 'focus');
-    document.querySelector('.nd-remember').hidden = !active() || saved === 'focus';
-    for (const btn of document.querySelectorAll('[data-reading-mode]')) {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.readingMode;
-        const url = new URL(location.href);
-        if (url.searchParams.has('layout')) {
-          url.searchParams.delete('layout');
-          history.replaceState(history.state, '', url);
-        }
-        closeToolsMenu();
-        const keeping = active() && mode === 'focus';
-        show(mode === 'focus');
-        if (active() && window.noteLibrary && btn.closest('.sidebar')) window.noteLibrary.openDesk();
-        else (active() && el('libBack') || sidebar).focus({preventScroll:true});
-        try {
-          localStorage.setItem(pref, mode);
-          document.querySelector('.nd-remember').hidden = true;
-          if (keeping) toast('이 브라우저에서 집중 읽기로 열어요.');
-        } catch { toast('브라우저 설정 때문에 이번 화면에만 적용했어요.'); }
-      });
-    }
+    if (!window.noteLibrary) return;
+    root.classList.add('nd-focus');
+    strip.hidden = false;
+    app.classList.add('sidebar-collapsed'); // Only the pre-library note list, never the shared rail.
+    closeMobileSidebar();
+    strip.prepend(sidebar);
+    strip.querySelector('.nd-settings').before(tutor);
+    window.noteLibrary.start();
+    mount();
+    updateSidebarToggle();
     new MutationObserver(updateContents).observe(el('tocRail'), {attributes:true, attributeFilter:['class']});
     contents.onclick = () => {
       if (!chapters.hidden) return closeChapters();
@@ -4566,6 +4509,7 @@ function closeMobileSidebar() {
 }
 
 function toggleSidebar() {
+  if (readingLayout.active()) return window.noteLibrary.toggleRail();
   const open = !isSidebarOpen();
   if (mobileLayout.matches) {
     if (open) {
@@ -4585,6 +4529,7 @@ function toggleSidebar() {
 }
 
 function toggleZen() {
+  if (readingLayout.active()) return window.noteLibrary.toggleRail();
   if (document.getElementById("appRoot").classList.toggle("zen")) {
     closeMobileSidebar();
     if (state.chatOpen) toggleChat(false);
@@ -7183,7 +7128,7 @@ const glossaryQuickFields = {
   organizations: [["name", "새 조직·제품명", true], ["category", "유형 (선택)", false]],
   active_contexts: [["topic", "새 맥락 주제", true], ["summary", "한 줄 요약 (선택)", false]],
 };
-let activeSettings = "general";
+let activeSettings = "meetings";
 let activeGlossarySection = "terms";
 let activeIntegrationTab = "meetings";
 let activeAiTab = "tutor";
@@ -7193,18 +7138,13 @@ let settingsLoad = 0;
 function resolveSettingsTarget(section) {
   if (Object.hasOwn(glossarySubSections, section)) {
     activeGlossarySection = section;
-    return "glossary";
+    return 'glossary';
   }
-  if (section === "tutor") {
-    activeAiTab = "tutor";
-    return "connections";
-  }
-  if (section === "search") return "general";
-  if (section === "meetings" || section === "mcp") {
-    activeIntegrationTab = section;
-    return "integrations";
-  }
-  return Object.hasOwn(settingsSections, section) ? section : activeSettings;
+  if (section === 'tutor') { activeAiTab = 'tutor'; return 'connections'; }
+  if (section === 'search' || section === 'obsidian') return 'sync';
+  if (section === 'integrations') return 'meetings';
+  if (section === 'meetings' || section === 'mcp' || section === 'sync') return section;
+  return Object.hasOwn(settingsSections, section) ? section : 'meetings';
 }
 
 async function settingsJson(url, opts = {}) {
@@ -7238,12 +7178,10 @@ async function settingsJson(url, opts = {}) {
   }
 }
 
-function openSettings(section = activeSettings) {
-  const targetSection = resolveSettingsTarget(section);
-  selectedGlossaryKeys.clear();
-  const modal = document.getElementById("settingsModal");
+function openSettings(section) {
+  const modal = document.getElementById('settingsModal');
   if (!modal.open) modal.showModal();
-  return showSettingsSection(targetSection);
+  return window.noteSettings.open(section);
 }
 
 function settingsMessage(message, error = false, status = document.getElementById("settingsStatus")) {
@@ -7283,13 +7221,26 @@ async function showSettingsSection(section) {
   const targetSection = resolveSettingsTarget(section);
   const request = ++settingsLoad;
   activeSettings = targetSection;
-  document.getElementById("settingsNavigation").innerHTML = Object.entries(settingsSections).map(([key, def]) => `
-    <button type="button" data-settings="${key}" ${key === targetSection ? 'aria-current="true"' : ""}>${def.label}</button>`).join("");
+  window.noteSettings.mark(targetSection);
   const card = document.getElementById("settingsContent");
   resetConnectionRequests(card);
   card.scrollTop = 0;
   card.innerHTML = '<p role="status">설정을 불러오는 중…</p>';
   try {
+    if (targetSection === "sync") {
+      renderGeneralSettings(card, {}, true);
+      refreshSearchStatus();
+      const vault = card.querySelector('#obsidianVaultFolders');
+      settingsJson('/api/settings/obsidian').then(data => {
+        if (vault.isConnected) renderVaultFolders(vault, data);
+      }).catch(error => {
+        if (vault.isConnected) {
+          vault.hidden = false;
+          settingsMessage(error.message, true, vault);
+        }
+      });
+      return;
+    }
     if (targetSection === "general") {
       const [prefs, tplData] = await Promise.allSettled([
         settingsJson("/api/settings/preferences"),
@@ -7303,16 +7254,6 @@ async function showSettingsSection(section) {
         retrySettingsBlock(card.querySelector('[aria-labelledby="genDefaultsHeading"]'),
           "자동 생성 기본값을 불러오지 못했어요. " + failed.reason.message, "general");
       }
-      refreshSearchStatus();
-      const vault = card.querySelector("#obsidianVaultFolders");
-      settingsJson("/api/settings/obsidian").then(data => {
-        if (vault.isConnected) renderVaultFolders(vault, data);
-      }).catch(error => {
-        if (vault.isConnected) {
-          vault.hidden = false;
-          settingsMessage(error.message, true, vault);
-        }
-      });
       return;
     }
     if (targetSection === "connections") {
@@ -7325,7 +7266,8 @@ async function showSettingsSection(section) {
       renderAiConnectionSettings(card, profile, admin);
       return;
     }
-    if (targetSection === "integrations") {
+    if (targetSection === 'meetings' || targetSection === 'mcp') {
+      activeIntegrationTab = targetSection;
       await renderIntegrationsSettings(card, request);
       return;
     }
@@ -7342,23 +7284,11 @@ async function showSettingsSection(section) {
     }
   } catch (error) {
     if (request !== settingsLoad) return;
-    const body = targetSection === "integrations" && card.querySelector("#integrationBody");
+    const body = card.querySelector("#integrationBody");
     retrySettingsBlock(body || card, error.message, targetSection);
     (body || card).querySelector("button").id = "settingsRetry";
   }
 }
-
-document.getElementById("settingsNavigation").addEventListener("click", event => {
-  const button = event.target.closest("[data-settings]");
-  if (!button || button.dataset.settings === activeSettings) return;
-  selectedGlossaryKey = null;
-  selectedGlossaryKeys.clear();
-  glossaryQuery = "";
-  glossaryScroll = 0;
-  showDeletedGlossary = false;
-  showSettingsSection(button.dataset.settings);
-  document.querySelector(`[data-settings="${activeSettings}"]`).focus();
-});
 
 const mcpSettingsPath = "/api/settings/mcp";
 
@@ -7595,7 +7525,7 @@ function setIntegrationDetailOpen(row, open) {
   const detail = row.querySelector("[data-integration-detail]");
   const toggle = row.querySelector("[data-integration-toggle]");
   if (detail) detail.hidden = !open;
-  if (toggle) toggle.setAttribute("aria-expanded", String(open));
+  if (toggle) { toggle.setAttribute("aria-expanded", String(open)); toggle.textContent = open ? "접기" : "관리"; }
 }
 
 function toggleIntegrationDetail(row) {
@@ -7802,6 +7732,7 @@ async function bindPlaudSettings(panel, sortCards) {
     for (const control of form?.elements || []) control.disabled = busy || !state.configured;
     sync.disabled = busy || !state.configured || last?.status === "running";
     if (sync.dataset.idleLabel === undefined) sync.textContent = last?.status === "running" ? "동기화 중…" : "지금 동기화";
+    window.noteSettings.plaud(row, state, refreshFailed);
     sortCards();
     if (refreshFailed && !hadRefreshFailure) setIntegrationDetailOpen(row, true);
     hadRefreshFailure = refreshFailed;
@@ -7909,8 +7840,8 @@ async function bindPlaudSettings(panel, sortCards) {
 function renderMeetingSettings(card, data, connData = null) {
   const timezones = [...new Set(["Asia/Seoul", "Asia/Tokyo", "UTC", ...(Intl.supportedValuesOf?.("timeZone") || [])])];
   card.innerHTML = `<section data-meeting-settings aria-labelledby="meetingHeading">
-    <div class="settings-pane-heading"><h3 id="meetingHeading">회의 앱</h3></div>
-    <p class="settings-note">새 회의만 가져옵니다.</p>
+    <div class="settings-pane-heading"><h3 id="meetingHeading">회의·자료 연동</h3></div>
+
     <datalist id="meetingTimezones">${timezones.map(zone => `<option value="${escapeHtml(zone)}">`).join("")}</datalist>
     <div class="meeting-apps">
       ${Object.entries(meetingProviders).map(([provider, info]) => meetingAppMarkup(provider, info)).join("")}
@@ -7925,6 +7856,7 @@ function renderMeetingSettings(card, data, connData = null) {
     if (toggle) toggleIntegrationDetail(toggle.closest(".meeting-app"));
   });
   const grid = panel.querySelector(".meeting-apps");
+  window.noteSettings.integrations(panel);
   const connected = row => ["connected", "enabled"].includes(row.dataset.connectionState);
   const cardPriority = row => row.hasAttribute("data-google-meet-card") ? 0
     : row.hasAttribute("data-notion-settings") ? 1
@@ -7933,6 +7865,7 @@ function renderMeetingSettings(card, data, connData = null) {
     : row.dataset.meetingProvider === "callabo" ? 4
     : row.dataset.meetingProvider === "readray" ? 5 : 6;
   function sortCards() {
+    if (grid.querySelector('[data-integration-toggle][aria-expanded="true"]')) return;
     const active = document.activeElement;
     const selection = typeof active?.selectionStart === "number"
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
@@ -8234,20 +8167,8 @@ function renderMeetingSettings(card, data, connData = null) {
 }
 
 async function renderIntegrationsSettings(card, request) {
-  card.innerHTML = `<div class="settings-pane-heading"><h3>외부 연동</h3></div>
-    <div class="settings-subtabs" role="tablist" aria-label="외부 연동 항목">
-      <button type="button" role="tab" data-integration-tab="meetings" aria-selected="${activeIntegrationTab === "meetings" ? "true" : "false"}">회의 앱</button>
-      <button type="button" role="tab" data-integration-tab="mcp" aria-selected="${activeIntegrationTab === "mcp" ? "true" : "false"}">MCP 도구</button>
-    </div>
-    <div id="integrationBody"><p role="status">설정을 불러오는 중…</p></div>`;
-  const body = card.querySelector("#integrationBody");
-  for (const btn of card.querySelectorAll("[data-integration-tab]")) {
-    btn.onclick = () => {
-      if (btn.dataset.integrationTab === activeIntegrationTab) return;
-      activeIntegrationTab = btn.dataset.integrationTab;
-      showSettingsSection("integrations");
-    };
-  }
+  card.innerHTML = `<div id="integrationBody"><p role="status">설정을 불러오는 중…</p></div>`;
+  const body = card.querySelector('#integrationBody');
   if (activeIntegrationTab === "mcp") {
     const {connections} = await settingsJson("/api/settings/mcp");
     if (request === settingsLoad) renderMcpSettings(body, connections);
@@ -8670,7 +8591,7 @@ function renderAiConnectionSettings(card, profile, {connections, error}) {
   ).join("")}</div>` : "";
   card.innerHTML = `
     <div class="settings-pane-heading">
-      <h3>AI 연결</h3>
+      <h3>AI 튜터·모델</h3>
       <span class="settings-pill is-active" id="tutorCurrentProvider"></span>
     </div>
     ${subtabs}
@@ -9812,7 +9733,7 @@ function renderTemplateSettings(editKey = null, forkDraft = null) {
       </div>`).join("");
     card.innerHTML = `
       <div class="settings-pane-heading">
-        <h3>맞춤 템플릿</h3>
+        <h3>템플릿</h3>
         <button type="button" class="btn btn-primary btn-sm" id="settingsTemplateNew">+ 템플릿 추가</button>
       </div>
       ${settingsStatusMarkup}
@@ -9826,7 +9747,7 @@ function renderTemplateSettings(editKey = null, forkDraft = null) {
               aria-label="${escapeHtml(entry.name)} 삭제">삭제</button>
           </div>`).join("") : '<p class="settings-empty">아직 등록된 맞춤 템플릿이 없습니다.</p>'}
       </div>
-      <details class="template-builtin-group">
+      <details class="template-builtin-group" ${templates.length ? "" : "open"}>
         <summary>기본 템플릿 보기·복제 (${Object.keys(state.templates.transcript || {}).length + Object.keys(state.templates.study || {}).length}종)</summary>
         <div class="settings-list" style="margin-top:10px;" aria-label="기본 템플릿 목록">
           ${builtinList("transcript", "전사")}
@@ -9846,7 +9767,7 @@ function renderTemplateSettings(editKey = null, forkDraft = null) {
     return;
   }
 
-  const template = state.templates.custom[editKey];
+  const template = state.templates.custom?.[editKey];
   const directPrompt = Boolean(template || forkDraft);
   const initialKey = forkDraft ? forkDraft.key : editKey;
   const initialName = template?.name || forkDraft?.name || "";
@@ -10010,9 +9931,9 @@ function renderVaultFolders(container, data) {
   };
 }
 
-function renderGeneralSettings(card, prefs) {
+function renderGeneralSettings(card, prefs, syncOnly = false) {
   card.innerHTML = `
-    <div class="settings-pane-heading"><h3>일반</h3></div>
+    <div class="settings-pane-heading"><h3>${syncOnly ? "검색·동기화" : "노트 자동 생성"}</h3></div>
 
     <section class="settings-group-card" aria-labelledby="genDefaultsHeading">
       <div class="settings-card-head"><h4 id="genDefaultsHeading">자동 생성 기본값</h4></div>
@@ -10072,7 +9993,7 @@ function renderGeneralSettings(card, prefs) {
         </div>
         <div class="settings-task">
           <div>
-            <h4>사전 학습</h4>
+            <h4 id="sdLearn">사전 학습</h4>
             <p class="settings-note">서로 다른 노트 3건에서 원문 근거가 확인된 주요 용어와 이름만 등록합니다.</p>
             <p class="settings-status" role="status" aria-live="polite"></p>
           </div>
@@ -10083,6 +10004,12 @@ function renderGeneralSettings(card, prefs) {
       </div>
     </section>`;
 
+  if (syncOnly) {
+    card.querySelector('[aria-labelledby="genDefaultsHeading"]').remove();
+    return;
+  }
+  card.querySelector('[aria-labelledby="genSyncHeading"]').remove();
+  window.noteSettings.defaults(card);
   const defaultsBtn = card.querySelector("#saveWorkspaceDefaultsBtn");
   const defaultsStatus = card.querySelector("#workspacePreferenceStatus");
   defaultsBtn.onclick = async () => {
@@ -10108,11 +10035,12 @@ function renderGeneralSettings(card, prefs) {
         }),
       });
       settingsMessage("저장했습니다.", false, defaultsStatus);
+      window.noteSettings.saved(defaultsBtn);
     } catch (error) {
       settingsMessage(error.message, true, defaultsStatus);
     } finally {
       restoreBusy();
-      defaultsBtn.disabled = false;
+      defaultsBtn.disabled = defaultsBtn.dataset.unsaved === "false";
     }
   };
 
@@ -10841,6 +10769,7 @@ function escapeHtml(s) {
   try {
     document.getElementById("appRoot").classList.toggle("sidebar-collapsed", localStorage.getItem(sidebarPreferenceKey) === "true");
   } catch (e) {}
+  window.noteSettings?.init();
   window.noteLibrary?.init();
   readingLayout.start();
   updateSidebarToggle();
@@ -10865,11 +10794,11 @@ function escapeHtml(s) {
   const nav = requestedNav === "actions" ? null : requestedNav;
   const id = params.get("id");
   const selectedNav = ["study", "materials"].includes(nav) ? "study" : "transcript";
-  const useLibrary = window.noteLibrary && readingLayout.active() && !id && !nav;
-  if (!useLibrary && !id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
-  const workspace = useLibrary ? window.noteLibrary.openDesk() : switchNav(selectedNav, id, params.get("view"), !id && (!nav || selectedNav === "study"));
+  const useLibrary = readingLayout.active() && !id && (!nav || ['settings','transcript','materials','study'].includes(nav));
+  if (!readingLayout.active() && !id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
+  const workspace = useLibrary ? window.noteLibrary.openDesk(selectedNav === 'study' ? 'study' : nav === 'transcript' ? 'transcript' : '') : switchNav(selectedNav, id, params.get("view"), !id && (!nav || selectedNav === "study"));
   if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
-  if (nav === "settings") openSettings(params.get("section") || activeSettings);
+  if (nav === "settings") openSettings(params.get("section") || undefined);
   try {
     const { templates } = await settingsJson("/api/templates");
     state.templates = templates;
