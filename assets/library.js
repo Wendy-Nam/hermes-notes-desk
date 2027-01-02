@@ -63,10 +63,92 @@ window.noteLibrary = (() => {
     lastAnswer,
     syncing = false,
     warming = false;
+  // This opt-in lives in the private HTML only. An unconfigured library has no cross-app requests.
+  const lessonsOn = !!document.querySelector('meta[name="moa-lessons"][content="same-origin"]');
+  const requestedProject = lessonsOn ? new URLSearchParams(location.search).get('wsa') : null;
+  let lessonTree = null, smartFolders = [], courseRequest = 0, pendingScope = requestedProject;
+  if (pendingScope && /^(?:lessons|materials|(?:student|group)-[0-9-]+)$/.test(pendingScope)) scope=pendingScope;
+  let directAsk=!!requestedProject && new URLSearchParams(location.search).get('ask')==='1';
+  const opened = new Set(['lessons']);
+  const smart = () => smartFolders.find(f => f.id === scope);
+  const courseFor = id => id && lessonTree?.sessions.find(s => s.note === id);
+  const wsaURL = (sid) => '/wsa/?session=' + encodeURIComponent(sid);
+  async function fromDesk(path, data) {
+    const response = await fetch('/wsa/api/lessons/'+path, {
+      ...(data && {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),
+      cache:'no-store',redirect:'error',mode:'same-origin',credentials:'same-origin',
+    });
+    const result = await response.json();
+    if(!response.ok || !result.ok)throw Error(result.error || 'WSA에 연결하지 못했어요.');
+    return result;
+  }
+  async function refreshLessons() {
+    if (!lessonsOn) return;
+    const n=++courseRequest;
+    try {
+      const data=await fromDesk('map');
+      if(n!==courseRequest)return;
+      lessonTree=data;
+      smartFolders=[{id:'lessons',name:'과외 수업',ids:data.sessions.map(s=>s.note).filter(Boolean)},
+        ...data.students,...data.groups,{id:'materials',name:'강의 자료',ids:data.resources}];
+      if(pendingScope && smartFolders.some(f=>f.id===pendingScope)){
+        scope=pendingScope;
+        if(scope.includes('-'))opened.add(scope.split('-')[0]);
+        pendingScope=null;
+        clearFilters();
+      }
+    } catch {
+      if(n!==courseRequest)return;
+      lessonTree=null;smartFolders=[];
+    }
+    renderNav();draw();readerTools();
+  }
+  function lessonNav(link) {
+    if (!lessonsOn) return '';
+    if (!lessonTree) return pendingScope || isSchoolScope() ? btn('refreshLessons','수업 다시 연결','folder','lb-action') : '';
+    const section=(k,title,children)=>`<details class="moa-fold" data-fold="${k}" ${opened.has(k)?'open':''}><summary>${esc(title)}</summary>${children}</details>`;
+    const list=(k,l,values)=>values.length?section(k,`${l} ${values.length}`,values.map(p=>link(p.id,p.name,'folder')).join('')):'';
+    return section('lessons','과외',link('lessons','전체 수업','stack') + list('group','그룹',lessonTree.groups) + list('student','수강생',lessonTree.students) + link('materials','강의 자료','folder') + (lessonTree.sessions.some(s=>s.review) ? btn('reviewLessons',`연결 확인 ${lessonTree.sessions.filter(s=>s.review).length}`,'','lb-action') : ''));
+  }
+  function isSchoolScope(){return /^(?:lessons|materials|(?:student|group)-[0-9-]+)$/.test(scope)}
+  function lessonMenu(id) {
+    if(!lessonTree || !id)return;
+    const s=courseFor(id);
+    const targets=lessonTree.sessions;
+    const title=noteTitle(records.find(n=>n.id===id) || (current()===id && state.detail.meta));
+    modal('WSA에 연결',`<p class="moa-name">${esc(title)}</p>
+      ${s ? `<a class="moa-jump" href="${wsaURL(s.id)}" target="_blank" rel="noopener noreferrer">${esc(s.at.slice(0,10))} · 수업 기록 보기 ↗</a>` : ''}
+      <label class="lb-input">용도<select name="purpose">${s?'':'<option value="record">이 수업의 정리 노트</option>'}<option value="session">수업에 쓸 자료</option><option value="student">수강생 전용 자료</option><option value="all">공통 강의 자료</option></select></label>
+      <label class="lb-input" id="moaFilter">연결 대상<input name="find" placeholder="수업·이름·날짜 검색" autocomplete="off"></label>
+      <select id="moaDest" name="dest" aria-label="연결 대상" required></select><p class="moa-hint">원본을 옮기거나 수강생에게 보내지 않아요.</p>`, '연결', async fd=>{
+        const purpose=fd.get('purpose'), dest=Number(fd.get('dest'));
+        const submit=dialog.querySelector('[type=submit]');if(submit.disabled)return;
+        submit.disabled=true;
+        try {
+          if(purpose==='record'){
+            const result=await fromDesk(dest);
+            if(result.card.note)throw Error('이미 정리 노트가 있어요. 수업 상세에서 변경하세요.');
+            await fromDesk(dest,{revision:result.card.revision,link:id});
+          }else await fromDesk('material',{note:id,...(purpose==='all'?{}:{[purpose]:dest})});
+          if(submit.isConnected)dialog.close();
+          toast('WSA에 연결했어요.');refreshLessons();
+        }catch(e){if(submit.isConnected)$('libError').textContent=e.message;}
+        finally{submit.disabled=false;}
+      });
+    const form=dialog.querySelector('form'), select=$('moaDest');
+    function populate(){
+      const k=form.elements.purpose.value,q=form.elements.find.value.trim().toLowerCase();
+      const teaching=(k==='student'?lessonTree.roster:targets.filter(x=>k!=='record'||!x.note)).map(x=>[x.id,x.name || x.at.slice(0,16).replace('T',' ')+' · '+x.title]).filter(([,name])=>name.toLowerCase().includes(q));
+      select.hidden=select.disabled=$('moaFilter').hidden=k==='all';
+      select.replaceChildren(new Option(teaching.length?'선택하세요':'검색 결과 없음',''),...teaching.map(([id,t])=>new Option(t,id)));
+    }
+    form.elements.purpose.onchange=()=>{form.elements.find.value='';populate()};form.elements.find.oninput=populate;populate();
+  }
+
   const project = () => projects.find((p) => p.id === scope);
   const scopeName = () =>
     ({ all: '전체 노트', star: '즐겨찾기', loose: '미분류', recent: '최근 본 노트' })[scope] ||
-    project()?.name ||
+    smart()?.name || (isSchoolScope() ? '수업 기록' : '') || project()?.name ||
     '전체 노트';
   const current = () =>
     state.currentId && state.detail && !state.deletedItemIds.has(state.currentId)
@@ -90,7 +172,7 @@ window.noteLibrary = (() => {
     if (scope === 'all') return all;
     if (scope === 'star') return all.filter((r) => favorites.has(r.id));
     if (scope === 'recent') return recent.map((id) => all.find((r) => r.id === id)).filter(Boolean);
-    const keys = new Set(scope === 'loose' ? projects.flatMap((p) => p.ids) : project()?.ids || []);
+    const keys = new Set(scope === 'loose' ? [...projects,...smartFolders].flatMap(p=>p.ids) : smart()?.ids || project()?.ids || []);
     return all.filter((r) => keys.has(r.id) !== (scope === 'loose'));
   }
   function results() {
@@ -111,7 +193,7 @@ window.noteLibrary = (() => {
     projects = data.projects;
     favorites = new Set(data.favorites);
     available = true;
-    if (!project() && !['all', 'loose', 'recent', 'star'].includes(scope)) {
+    if (!project() && !isSchoolScope() && !['all', 'loose', 'recent', 'star'].includes(scope)) {
       scope = 'all';
       endSelect();
     }
@@ -226,6 +308,7 @@ window.noteLibrary = (() => {
     if (loaded) loadError = '';
   }
   function visit(key) {
+    pendingScope=null;directAsk=false;
     endSelect();
     clearFilters();
     scope = key;
@@ -242,7 +325,7 @@ window.noteLibrary = (() => {
     $('libNav').innerHTML =
       link('all', '전체 노트', 'stack') +
       link('star', '즐겨찾기', 'star') +
-      link('loose', '미분류', 'inbox') +
+      link('loose', '미분류', 'inbox') + lessonNav(link) +
       `<div class="lb-section">프로젝트${available && projects.length ? btn('new', '', 'plus', 'lb-icon', '새 프로젝트') : ''}</div>` +
       (!available
         ? connecting
@@ -251,6 +334,9 @@ window.noteLibrary = (() => {
         : projects.map((p) => link(p.id, p.name, 'folder')).join('') ||
           btn('new', '첫 프로젝트 만들기', '', 'lb-empty-link')) +
       (recent.length ? `<div class="lb-recent">${link('recent', '최근 본 노트', 'clock')}</div>` : '');
+    $('libNav').querySelectorAll('details[data-fold]').forEach(f=>f.ontoggle=()=>{
+      if(f.isConnected){ if(f.open)opened.add(f.dataset.fold);else opened.delete(f.dataset.fold); }
+    });
     $('libNav').scrollTop = previousTop;
   }
   function resetRows() {
@@ -284,7 +370,11 @@ window.noteLibrary = (() => {
     $('libTitle').textContent = scopeName();
     $('libProjectMenu').hidden = !project();
     $('libAsk').hidden = !total || selecting || syncing || !rows.length || !!loadError;
-    const askTitle = project() && total === rows.length ? '프로젝트에 질문' : '질문';
+    if(directAsk && scope===requestedProject && smart() && !loading && loaded && !$('libAsk').hidden && !dialog.open){
+      directAsk=false;
+      queueMicrotask(()=>{ if(!box.hidden && !dialog.open && scope===requestedProject && smart())ask() });
+    }
+    const askTitle = smart() ? '수업에 질문' : project() && total === rows.length ? '프로젝트에 질문' : '질문';
     $('libAsk').innerHTML = svg('spark') + '<span>' + askTitle + '</span>';
     $('libAsk').setAttribute('aria-label', askTitle + ' · ' + rows.length + '개 노트');
     $('libAsk').title = askTitle;
@@ -323,6 +413,7 @@ window.noteLibrary = (() => {
           ? '제목순'
           : '오래된순 ↑';
     $('libFeedback').innerHTML = loadError ? esc(loadError) + btn('reload', '다시 시도') : '';
+    if (pendingScope && lessonTree && !smart()) $('libFeedback').textContent='연결된 수업 노트가 아직 없어요.';
     if (!connecting && !available && loaded && !loadError)
       $('libFeedback').innerHTML =
         '프로젝트와 즐겨찾기를 불러오지 못했어요.' + btn('reload', '다시 시도');
@@ -420,6 +511,9 @@ window.noteLibrary = (() => {
     const id = current();
     $('libBack').querySelector('span').textContent = scopeName();
     $('libBack').title = '목록으로 · ' + scopeName();
+    if(lessonsOn && !$('moaSession'))$('rdProperties')?.insertAdjacentHTML('afterbegin','<a id="moaSession" class="moa-jump" hidden target="_blank" rel="noopener noreferrer">WSA 수업 기록 ↗</a>');
+    const jump=$('moaSession');
+    if(jump){const s=courseFor(id);jump.hidden=!s;if(s)jump.href=wsaURL(s.id);else jump.removeAttribute('href');}
     $('libReaderStar').hidden = $('libReaderFolder').hidden = !id || !available;
     $('libReaderStar').setAttribute('aria-pressed', String(favorites.has(id)));
     $('libReaderFolder').title =
@@ -465,6 +559,7 @@ window.noteLibrary = (() => {
     renderNav();
     draw();
     if (!connecting) refreshProjects();
+    refreshLessons();
     refresh();
     $('libTitle').focus({ preventScroll: true });
     if (lastRead) {
@@ -475,7 +570,7 @@ window.noteLibrary = (() => {
   function start() {
     placeRail();
     readerTools();
-    refreshProjects();
+    refreshProjects();refreshLessons();
   }
   async function read(id, view) {
     if (!id || state.deletedItemIds.has(id) || state.openingItemId) return;
@@ -541,6 +636,10 @@ window.noteLibrary = (() => {
     dialog.querySelectorAll('input[name=project]').forEach((c, i) => {
       c.indeterminate = !!rows[i].n && rows[i].n !== ids.length;
     });
+    if(lessonTree && ids.length===1){
+      const action=document.createElement('button');action.type='button';action.className='lb-action';action.textContent='WSA 수업·자료 연결';
+      action.onclick=()=>lessonMenu(ids[0]);dialog.querySelector('.lb-body').append(action);
+    }
     dialog.querySelector('[data-lib=newWithNotes]').onclick = () => editProject(null, ids);
   }
   function editProject(p = null, ids = []) {
@@ -624,6 +723,7 @@ window.noteLibrary = (() => {
     modal(
       noteTitle(r),
       btn('connect', '프로젝트에 담기', 'folder', 'lb-action') +
+        (lessonTree ? btn('connectLesson',courseFor(r.id)?'WSA 수업·자료':'WSA에 연결','book','lb-action') : '') +
         (project() ? btn('remove', '이 프로젝트에서 빼기', '', 'lb-action') : '') +
         btn(
           'favorite',
@@ -633,6 +733,7 @@ window.noteLibrary = (() => {
         ) +
         btn('deleteOriginal', '원본 노트 삭제', '', 'lb-action lb-warn'),
     );
+    if(lessonTree)dialog.querySelector('[data-lib=connectLesson]').onclick=()=>lessonMenu(r.id);
     dialog.querySelector('[data-lib=connect]').onclick = () => organize([r.id]);
     dialog.querySelector('[data-lib=favorite]').onclick = () => {
       dialog.close();
@@ -720,6 +821,7 @@ window.noteLibrary = (() => {
       ids.length +
       '개';
     const key = JSON.stringify([...ids].sort());
+    const lessonScope = smart()?.id;
     modal(
       'AI 튜터',
       `<details class="ask-scope"><summary>${esc(label)}</summary>${records
@@ -727,7 +829,7 @@ window.noteLibrary = (() => {
         .map((r) => `<p>${esc(noteTitle(r))}</p>`)
         .join('')}</details>
       <section id="libReply" aria-live="polite"></section>
-      <div id="scopePrompts" class="nd-prompts"><h3>추천 질문</h3>${(ids.length === 1
+      <div id="scopePrompts" class="nd-prompts"><h3>추천 질문</h3>${(smart() ? ['지금까지 어디까지 배웠어?', '확인된 과제와 다음 시간에 다룰 내용은?', '반복해서 막힌 부분을 근거와 함께 알려줘'] : ids.length === 1
         ? ['핵심 내용 세 가지만 알려 줘', '다음에 할 일은 뭐야?']
         : ['공통된 핵심 주제는 뭐야?', '노트마다 달라진 결정은 뭐야?', '남은 일과 담당자를 알려 줘'])
         .map(q=>`<button type="button" data-scope-prompt>${esc(q)}</button>`).join('')}</div>
@@ -743,6 +845,11 @@ window.noteLibrary = (() => {
         pane.parentNode.querySelector('#scopePrompts').hidden = true;
         pane.textContent = '선택한 노트에서 근거를 찾고 있어요…';
         try {
+          if(lessonScope){
+            const data=await fromDesk('map');
+            const live=lessonScope==='lessons'?data.sessions.map(s=>s.note).filter(Boolean):lessonScope==='materials'?data.resources:[...data.students,...data.groups].find(f=>f.id===lessonScope)?.ids||[];
+            if(!ids.every(id=>live.includes(id)))throw Error('수업 연결이 바뀌었어요. 새로고침 후 다시 시도하세요.');
+          }
           const answer = await postJson('/api/rag/ask', { item_ids: ids, question: text });
           if (!pane.isConnected || !dialog.open) return;
           lastAnswer = { key, text, answer };
@@ -820,6 +927,12 @@ window.noteLibrary = (() => {
       case 'close':
         if (!busy) dialog.close();
         break;
+      case 'reviewLessons': {
+        if (!lessonTree) break;
+        modal('노트 연결 확인',`<p class="moa-hint">수업을 열어 맞는 노트를 선택하거나 연결을 해제하세요.</p>` + lessonTree.sessions.filter(s=>s.review).map(s=>`<a class="moa-jump" href="${wsaURL(s.id)}" target="_blank" rel="noopener noreferrer">${esc(s.at.slice(0,16).replace('T',' '))} · ${esc(s.title)} ↗</a>`).join(''));
+        break;
+      }
+      case 'refreshLessons': refreshLessons();break;
       case 'scope':
         if (box.hidden) {
           openDesk();
@@ -1038,12 +1151,12 @@ window.noteLibrary = (() => {
     let timer;
     const revisit = () => {
       clearTimeout(timer);
-      if (!document.hidden && readingLayout.active()) timer = setTimeout(refreshProjects, 120);
+      if (!document.hidden && readingLayout.active()) timer = setTimeout(()=>{refreshProjects();refreshLessons()}, 120);
     };
     window.addEventListener('focus', revisit);
     document.addEventListener('visibilitychange', revisit);
   }
-  return { init, start, readerTools, openDesk, hide, toggleRail };
+  return { init, start, readerTools, openDesk, hide, toggleRail, refresh };
 })();
 
 // Settings search only indexes labels and actions. Credentials, draft fields and note text never enter it.

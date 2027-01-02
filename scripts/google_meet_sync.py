@@ -499,6 +499,17 @@ def file_digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
 
 
+_MEET_TITLE_SUFFIX = re.compile(
+    r'\s+[-–—]\s*\[?(?:\d{4}[./-]\d{1,2}[./-]\d{1,2}\s+)?\d{1,2}:\d{2}(?::\d{2})?'
+    r'(?:\s*(?:KST|UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?)?\]?\s*(?:[-–—]\s*)?'
+    r'Gemini가\s*작성한\s*(?:회의록|노트)\s*$', re.I)
+
+
+def display_title(source: str) -> str:
+    """Do not normalize the raw Drive title used for timestamps and sync identity."""
+    return _MEET_TITLE_SUFFIX.sub('', source).strip() or source
+
+
 def save_material(ne, material, *, first_import_only=False, source_document=""):
     doc = material.candidate.document
     fill_missing_only = bool(source_document)
@@ -600,7 +611,10 @@ def save_material(ne, material, *, first_import_only=False, source_document=""):
                              (material.candidate.version, doc))
             return "unchanged"
         recorded_at = recorded_at or meta.get("recorded_at") or datetime.now(ne.KST).strftime("%Y-%m-%d %H:%M KST")
-        note_title = meta.get("title") if previous and meta.get("title") and meta.get("title") != meta.get("orig_title") else title
+        prior_title = meta.get("title")
+        renamed = previous and prior_title and prior_title not in (
+            meta.get("orig_title"), display_title(meta.get("orig_title") or ""))
+        note_title = prior_title if renamed else display_title(title)
         category = meta.get("category") if meta.get("kind") == "transcript" else ""
         interview = ne._interview_recording(note_title, script)
         if interview and not (meta.get("category_locked") or meta.get("category_source") == "manual"):

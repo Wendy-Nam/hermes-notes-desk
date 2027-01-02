@@ -2261,9 +2261,18 @@ if (location.hash.startsWith('#nd-share=')) {
       <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
         <span id="ingestFileName">파일 선택 또는 끌어놓기</span>
-        <small><span class="nd-drag-copy">여기로 끌어놓거나 </span>기기에서 선택하세요</small>
+        <small><span class="nd-drag-copy">여기로 끌어놓거나 </span>기기에서 선택하세요 · PDF 여러 개 가능</small>
       </button>
       <div id="ndPicked" hidden></div>
+      <div id="ndDocumentBatch" hidden>
+        <label for="ndBatchMode">노트 만들기</label>
+        <select id="ndBatchMode" onchange="updateBatchHint()">
+          <option value="both">개별 노트 + 통합 노트</option>
+          <option value="single">개별 노트만</option>
+          <option value="combined">원문 저장 + 통합 노트</option>
+        </select>
+        <small id="ndBatchHint" role="status"></small>
+      </div>
       <details id="intakeTypes"><summary>지원 형식과 용량</summary>
         <dl><dt>문서 · 28MB</dt><dd>PDF, PPTX, DOCX, MD, TXT</dd><dt>영상 · 256MB</dt><dd>MP4, MOV, WebM, AVI, M4V, MPEG, MPG, WMV, 3GP</dd><dt>음성 · 256MB, 4시간</dt><dd>MP3, M4A, AAC, WAV, FLAC, OGG, Opus</dd></dl>
       </details>
@@ -2796,9 +2805,15 @@ function listDateGroup(recordedAt) {
 }
 
 // The meta line already shows the date; a leading "2026-12-07 " in the title only repeats it.
+function visibleNoteTitle(it) {
+  const raw = String(it?.title || '');
+  if (!it || (it.source_type !== 'google_meet' && it.source_category !== 'google_meet' && !/^meet_[0-9a-f]{32}$/.test(it.id || ''))) return raw;
+  if (it.orig_title && raw !== it.orig_title) return raw;
+  return raw.replace(/\s+[-–—]\s*\[?(?:\d{4}[./-]\d{1,2}[./-]\d{1,2}\s+)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:KST|UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?)?\]?\s*(?:[-–—]\s*)?Gemini가\s*작성한\s*(?:회의록|노트)\s*$/i, '').trim() || raw;
+}
 function listTitle(it) {
   const day = String(it.recorded_at || "").slice(0, 10);
-  const title = String(it.title || "");
+  const title = visibleNoteTitle(it);
   return day && title.startsWith(day) ? title.slice(day.length).replace(/^[\s_·-]+/, "") || title : title;
 }
 
@@ -3341,8 +3356,8 @@ function viewLabel(key) {
   if (state.detail?.meta?.kind === "study") {
     if (key === "raw") return state.detail.meta.source_method === "gemini_video" ? "시청 노트" : "원본";
     if (key === "video_summary") return "영상 요약";
-    if (key === "executive") return "의사결정 브리프";
-    if (key === "study_guide" || base === "study_guide") return `자습 교재 (${VIEW_LEVELS[level || "standard"]})`;
+    if (key === "executive") return templateDefinition(key)?.name || "핵심 요약과 할 일";
+    if (key === "study_guide" || base === "study_guide") return `${templateDefinition("study_guide")?.name || "개념 설명과 연습 문제"} (${VIEW_LEVELS[level || "standard"]})`;
   }
   if (Object.hasOwn(PROTECTED_VIEWS, key)) return PROTECTED_VIEWS[key];
   if (templateDefinition(key)) return templateDefinition(key).name || key;
@@ -4099,7 +4114,7 @@ function renderDocHeaderHtml(meta) {
     : "";
   return `
     <header class="doc-header${meetSource ? " with-source" : ""}">
-      <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta('title',this)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(meta.title || state.currentId || "")}</textarea>
+      <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta('title',this)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(visibleNoteTitle(meta) || state.currentId || "")}</textarea>
       <div class="doc-byline">
         <div class="rd-info">
           <button type="button" id="rdInfo" aria-controls="rdProperties" aria-expanded="false" title="노트 정보 · 날짜, 분류, 시리즈 편집">
@@ -5441,7 +5456,7 @@ function openGenerationPicker(dialogId) {
     return null;
   }
   dialog.dataset.itemId = state.currentId;
-  dialog.querySelector(".generation-note").textContent = state.detail.meta.title || "현재 노트";
+  dialog.querySelector(".generation-note").textContent = visibleNoteTitle(state.detail.meta) || "현재 노트";
   const status = form.querySelector(".generation-status");
   status.setAttribute("role", "status");
   status.textContent = "";
@@ -10519,7 +10534,7 @@ function updateIngestControls() {
     submit.textContent = ({done: "전사 보기", paused: "상태 확인", running: "전사 중", uploading: "업로드 중"})[recording.status] || "전사 시작";
     submit.disabled = processing || !(recording.file || recording.itemId || recording.jobId);
   } else {
-    submit.textContent = isUrl ? (youtube ? (gemini ? "Gemini로 요약" : "자막 가져오기") : "링크 가져오기") : ingestFiles.length > 1 ? `${ingestFiles.length}개로 통합 노트 만들기` : "파일 가져오기";
+    submit.textContent = isUrl ? (youtube ? (gemini ? "Gemini로 요약" : "자막 가져오기") : "링크 가져오기") : ingestFiles.length > 1 ? `${ingestFiles.length}개 가져오기` : "파일 가져오기";
     submit.disabled = isUrl ? !linkValid : !ingestFile || badFile;
   }
   const close = document.getElementById('ingestClose');
@@ -10548,7 +10563,15 @@ function importProblem(file, many) {
   const limit=media ? 256 : 28;
   return file.size>limit*1024*1024 ? `${limit}MB 이하만 올릴 수 있어요.` : '';
 }
+function updateBatchHint() {
+  const mode = document.getElementById('ndBatchMode').value;
+  const count = ingestFiles.length;
+  document.getElementById('ndBatchHint').textContent = (mode === 'combined' ? `원문 ${count}개` : `개별 학습 노트 ${count}개`) +
+    (mode === 'single' ? '' : ' · 통합 노트 1개') + ' · AI 사용';
+}
 function showPickedFiles(visible) {
+  document.getElementById('ndDocumentBatch').hidden = !visible || ingestFiles.length < 2 || ingestFiles.some(f => AUDIO_FILE_RE.test(f.name) || VIDEO_FILE_RE.test(f.name));
+  updateBatchHint();
   const el=document.getElementById('ndPicked'), zone=document.getElementById('dropZone');
   zone.classList.toggle('has-files', !!ingestFiles.length);
   document.getElementById('ingestFileName').textContent=ingestFiles.length?'파일 더 추가':'파일 업로드';
@@ -10562,6 +10585,7 @@ function showPickedFiles(visible) {
   return issues.some(Boolean);
 }
 function setImportFiles(list) {
+  if (ingestFiles.length < 2) document.getElementById('ndBatchMode').value = list.some(f=>/\.pdf$/i.test(f.name)) ? 'both' : 'combined';
   const seen=new Set();
   ingestFiles=list.filter(f=>{const id=[f.name,f.lastModified,f.size].join(':');if(seen.has(id))return false;seen.add(id);return true});
   ingestFile=ingestFiles[0]||null;
@@ -10674,8 +10698,9 @@ document.getElementById('ingestForm').addEventListener('submit',e=>{
   if(ingestSource==='audio'){submitRecording();return;}
   if(ingestSource==='home'){submitUrlIngest();return;}
   if(!ingestFiles.length||ingestFiles.some(f=>importProblem(f,ingestFiles.length>1)))return;
-  const batch=ingestFiles;setImportFiles([]);
-  if(batch.length>1)uploadFilesAsRollup(batch);else uploadFile(batch[0]);
+  const batch=ingestFiles,mode=document.getElementById('ndBatchMode').value;
+  setImportFiles([]);
+  if(batch.length>1)uploadFilesAsRollup(batch,mode).catch(()=>toast('문서 처리 결과를 목록에서 확인해 주세요.',7000));else uploadFile(batch[0]);
 });
 function bindIngestDrop(zone,takeFiles){
   zone.addEventListener('dragover',e=>{e.preventDefault();if(!zone.disabled)zone.classList.add('drag')});
@@ -10863,7 +10888,8 @@ const postJson = (url, body) => reqJson(url, {method: "POST", headers: {"Content
 async function createRollup(ids, title) {
   const r = await postJson("/api/series/rollup", {title, item_ids: ids});
   const res = await pollJob(r.job_id, "통합 노트 만들기", reqJson, null, null, 11 * 60 * 1000);
-  if (res?.item_id) await switchNav("study", res.item_id);
+  if (!res?.item_id) throw Error("통합 노트가 아직 없어요.");
+  await switchNav("study", res.item_id);
 }
 
 async function createRollupFromSelection() {
@@ -11077,35 +11103,52 @@ function waitForFileImport(jobId, label, filename, options) {
   return pollJob(jobId, label, reqJson, null, showImportStage, minutes * 60 * 1000, options);
 }
 
-async function uploadFilesAsRollup(files) {
-  const docs = files.filter(file => !VIDEO_FILE_RE.test(file.name) && file.size <= 28 * 1024 * 1024);
-  if (docs.length < files.length) toast("영상과 28MB를 넘는 파일은 묶음에서 빠집니다. 하나씩 올려 주세요.", 6000);
-  if (!docs.length) return;
-  const title = `자료 ${docs.length}개 통합`;
+async function uploadFilesAsRollup(files, mode = 'both') {
+  if (!files.length || files.some(f=>importProblem(f,true))) return;
   closeIngestModal();
-  const ids = [];
-  for (const [i, file] of docs.entries()) {
-    const label = `파일 가져오기 (${i + 1}/${docs.length})`;
+  const ids = [], pending = [], failed = [];
+  let integrated = false, integrationError = '';
+  for (const [i, file] of files.entries()) {
+    const label = `문서 저장 ${i+1}/${files.length}`;
     const progress = jobProgress.start(label);
-    progress.update('업로드 중');
+    let id;
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let bin = "";
-      for (let j = 0; j < bytes.byteLength; j += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(j, j + 8192));
-      const r = await reqJson("/api/ingest/upload", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({filename: file.name, content_b64: btoa(bin), difficulty: "standard",
-          generate_notes: false})});
-      progress.update('원문 처리 중');
-      const res = await waitForFileImport(r.job_id, label, file.name, {progress, intermediate: true});
-      if (res?.item_id) ids.push(res.item_id);
-      if (res?.warning) toast(`${file.name} · ${res.warning}`, 7000);
-    } catch (e) {
-      toast(`${file.name} 가져오기 실패. ${e.message}`, 6000);
-    } finally {
-      progress.stop();
+      progress.update(file.name);
+      const data = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for(let j=0;j<data.length;j+=8192) bin += String.fromCharCode(...data.subarray(j,j+8192));
+      const upload = await postJson('/api/ingest/upload', { filename:file.name,content_b64:btoa(bin),difficulty:'standard',generate_notes:false });
+      bin = '';
+      const result = await waitForFileImport(upload.job_id,label,file.name,{progress,intermediate:true});
+      if (!result?.item_id) throw Error('저장 결과 없음');
+      id = result.item_id;
+      if (ids.includes(id)) continue;
+      ids.push(id);
+    } catch(err) {
+      failed.push(`${file.name}${err.stillRunning ? ' (처리 중)' : ''}`);
+      continue;
+    } finally { progress.stop(); }
+    if (mode !== 'combined') {
+      try {
+        const job = await postJson(`/api/items/${encodeURIComponent(id)}/generate`,{template_key:'study_guide',difficulty:'standard',visual:'none'});
+        const result = await pollJob(job.job_id,`개별 노트 ${i+1}/${files.length}`,reqJson,null,showImportStage,30*60*1000,{intermediate:true});
+        if (!result?.ok || result.skipped) pending.push(file.name);
+      } catch { pending.push(file.name); }
     }
   }
-  if (ids.length) await createRollup(ids, title);
+  if (mode !== 'single' && ids.length > 1) {
+    const label = files.every(f=>/\.pdf$/i.test(f.name)) ? 'PDF' : '자료';
+    try {
+      await createRollup(ids,`${label} ${ids.length}개`);
+      integrated = true;
+    } catch(err) { integrationError = err.stillRunning ? '통합 노트 처리 중' : '통합 실패 · 목록에서 다시 선택해 만들 수 있어요.'; }
+  }
+  if (!integrated && ids.length) await window.noteLibrary?.refresh?.();
+  const notice = [`원문 ${ids.length}개 저장`, mode !== 'combined' && `개별 노트 ${ids.length-pending.length}개`,
+    integrated && '통합 노트 1개', integrationError,
+    mode !== 'single' && ids.length < 2 && '통합에는 문서 2개 이상이 필요해요.',
+    failed.length && `저장 미확인: ${failed.join(', ')}`,pending.length && `개별 정리 미완료: ${pending.join(', ')}`];
+  toast(notice.filter(Boolean).join(' · '),failed.length || pending.length || integrationError ? 12000 : 5500);
 }
 
 async function uploadFile(file) {

@@ -7,8 +7,19 @@
       .replace(/\[("[^"\[\]\r\n]*")[ \t]+(-->|---)/g, '[$1] $2');
   }
 
+  function inferFlowchart(source) {
+    // Older generated mermaid fences may contain only node/edge statements.
+    // Never guess for directives, prose, sequence arrows or other declared diagrams.
+    const lines = source.split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+    if (!lines.length || !lines.some(line => /(?:-->|==>|-\.->)(?!>)/.test(line))) return source;
+    if (!lines.every(line => /^[A-Za-z_][\w-]*(?:\s*(?:\[|\(|\{|-->(?!>)|==>|-\.->))/.test(line)
+        && !/^(?:click|style|classDef|linkStyle|subgraph|end|sequenceDiagram)\b/i.test(line)
+        && !/-->>|%%|<script/i.test(line))) return source;
+    return 'flowchart TD\n' + source;
+  }
+
   async function render(id, source, mount) {
-    let candidate = source.trim();
+    let candidate = inferFlowchart(source.trim());
     try {
       await window.mermaid.parse(candidate);
     } catch (error) {

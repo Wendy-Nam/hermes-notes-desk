@@ -3695,3 +3695,33 @@ body:has(dialog[open]) #readProgress {
 @media(hover:hover){#templateChoices .template-choice:hover,#templateDialog .tpl-close:hover{background:#f5f6f4}}
 @media(max-width:600px){#templateDialog{--pad:18px;width:100vw;height:100dvh;border-radius:0}#templateDialog .generation-head{padding-top:max(8px,env(safe-area-inset-top))}#templateDialog .generation-footer{gap:5px}#templateDialog .generation-footer:has(#templateExisting:not([hidden])) #templateSelected{display:none}#templateDialog .btn-primary{padding:0 15px}#templateDialog #templateExisting{margin-right:auto}}
 @media(max-height:515px){#templateDialog{height:100dvh}#templateDialog .generation-note{display:none}#templateDialog .generation-head{min-height:44px;padding-top:0}#templateDialog .generation-footer{padding-block:6px}#templateDialog .tpl-options[open]{max-height:none}#templateDialog form:has(.tpl-options[open]) #templateChoices,#templateDialog form:has(.tpl-options[open]) .tpl-search {display:none}}
+
+#ndDocumentBatch:not([hidden]) {display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;padding:14px 0 4px;font-size:14px}
+#ndDocumentBatch select {font:inherit;max-width:100%;min-width:0;min-height:44px;border:1px solid #dedfdb;border-radius:10px;padding-inline:11px 26px;color:inherit;background-color:white}
+#ndDocumentBatch small {grid-column:1/-1;color:#666963;font-size:13px;line-height:1.6}
+@media(max-width:700px){
+  :root {--phone-side:clamp(18px,5.9vw,26px);--phone-floor:calc(24px + env(safe-area-inset-bottom,0px))}
+  #libStage,.nd-focus #readerWrap.reader-wrap {padding-inline:var(--phone-side)}
+  #libScroll {padding-bottom:calc(40px + var(--phone-floor));scroll-padding-bottom:var(--phone-floor)}
+  .nd-focus #readerWrap.reader-wrap {padding-bottom:calc(120px + var(--phone-floor))}
+  #libRail footer,#libRail .lb-foot {padding-bottom:var(--phone-floor)}
+  #settingsModal, #settingsModal.sd-index, #templateDialog, :is(#ingestModal,#nbDiscover) {--pad:var(--phone-side)}
+  #settingsModal #sdLinks,#settingsContent .settings-pane {padding-bottom:calc(20px + var(--phone-floor))}
+  #chatPane {--room:var(--phone-side)}
+  #chatPane .chat-composer {margin-bottom:var(--phone-floor)}
+  #libraryDialog form,#libraryDialog:has(#scopePrompts) form {padding-inline:var(--phone-side);padding-bottom:var(--phone-floor)}
+  #ingestForm .ingest-footer,#nbDiscover footer,#templateDialog .generation-footer {padding-bottom:var(--phone-floor)}
+  .nd-focus .nd-strip {padding-inline:clamp(9px,3.6vw,18px)}
+}
+#libNav .moa-fold {margin:14px 0 8px;min-width:0}
+#libNav .moa-fold summary {cursor:pointer;padding:10px;color:#585d56;font-size:14px;font-weight:600;line-height:1.6;min-height:42px}
+#libNav .moa-fold .moa-fold {margin:0 0 0 12px}
+#libNav .moa-fold .moa-fold summary {font-weight:500}
+#libNav .moa-fold button {width:100%;justify-content:flex-start;gap:9px;padding-left:21px;min-height:42px;min-width:0;color:#4e514b}
+#libNav .moa-fold button span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#libNav .moa-fold button .ico {width:16px;height:16px;flex-shrink:0}
+#libraryDialog .moa-name{font-size:15px;color:#505550;line-height:1.55;overflow-wrap:anywhere}
+#libraryDialog .moa-hint{font-size:13px;color:#656962;padding-top:13px}
+.moa-jump {display:block;text-decoration:underline;text-underline-offset:4px;color:#353b34;padding-block:10px;font-size:14px;grid-column:1/-1}
+.moa-jump[hidden],#libraryDialog #moaFilter[hidden],#moaDest[hidden]{display:none}
+#libraryDialog #moaDest {width:100%;min-height:46px;padding:8px 28px 8px 12px;box-sizing:border-box;min-width:0;border:1px solid #dedfdb;border-radius:10px;background-color:white;color:#232622;font:inherit}

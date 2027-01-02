@@ -253,6 +253,16 @@ def get_client(timeout):
                 row, = ne.search_items("DriveChronology", kind="transcript")
                 self.assertEqual(row["recorded_at"], "2026-12-06 19:45 KST")
 
+                self.assertEqual(row['title'], '회의')
+                self.assertEqual(ne.load_meta(row['id'])['orig_title'], material.title)
+
+    def test_display_title_only_strips_generated_suffix(self):
+        for suffix in (' - [12:45] Gemini가 작성한 노트', ' - 2027/03/19 10:22 KST - Gemini가 작성한 회의록'):
+            self.assertEqual(sync.display_title('기획 1차 - 운영' + suffix), '기획 1차 - 운영')
+            self.assertEqual(sync.display_title('기획'+suffix+' (수정)'), '기획'+suffix+' (수정)')
+        for title in ('Gemini가 작성한 회의록', '2025년 - 10:00 KST', '비교 - Gemini가 작성한 노트'):
+            self.assertEqual(sync.display_title(title), title)
+
     def test_offline_migration_keeps_legacy_id_and_preserves_edited_views(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

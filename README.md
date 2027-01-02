@@ -245,3 +245,7 @@ Under **Settings → General → Obsidian vault**, check the transcript and stud
 ### Optional JEV ranking
 
 Under **Settings → AI connections → JEV**, enter, rotate or clear the API key. Test it before saving with a synthetic example. Enable JEV and allow private note use for recommendations and tutor search. Regular search can send excerpts. Strict personal-experience searches check speaker attribution and concrete adverse consequences before sending anonymous evidence features for scoring. An empty candidate set returns no citations. Scripts keep their chronological order. An existing Hermes client's private-data veto takes precedence.
+
+### Optional lesson projects
+
+The default build has no dependency on a lesson service. A single-owner deployment may opt into same-origin lesson projects, selected-note tutoring, and material links. See the [Korean setup notes](README.ko.md). Existing projects and note IDs remain independent.
