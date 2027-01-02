@@ -208,7 +208,7 @@ sudo docker exec -u hermes "$container" python3 /opt/data/apps/notes-desk/notes_
 
 ### 4. 통합 문서·영상·레포 인제스트 (`doc_ingest.py`)
 - **PDF** (텍스트 추출, 스캔 페이지 로컬 OCR, Vision 모델 도표·슬라이드 해설), **PPTX**, **DOCX**, **Markdown**
-- **YouTube URL**. **+ 추가 → 링크**에서 공개 영상 주소를 붙여 넣습니다. 자막만 가져오려면 Hermes 컨테이너의 Python 환경에 `yt-dlp`를 설치하세요. Compose 이미지에는 포함되어 있습니다. **AI 요약 교재도 생성**을 선택하면 자막을 구할 수 없을 때 설정한 Gemini API 키로 영상을 직접 읽어 시청 노트를 만듭니다. 시청 노트에는 출처와 시점이 표시됩니다. 컨테이너에 설정된 `GEMINI_API_KEY` 또는 Notes Desk의 Gemini 키를 사용하며, 별도 Hermes 스킬 설치는 선택 사항입니다.
+- **YouTube URL**. **+ 추가 → 링크**에 공개 영상 주소를 넣으면 **Gemini로 영상 요약**이 기본으로 선택됩니다. 제출할 때 Google에 영상 주소를 보냅니다. 저장된 Gemini API 키 또는 `GEMINI_API_KEY`의 요금제·한도가 적용됩니다. **자막만 가져오기**는 영상 분석을 요청하지 않으며, 공개 자막에는 `yt-dlp`가 필요합니다(Compose 이미지에 포함). Apify 자막 수집은 기본적으로 꺼져 있습니다. 비용이 발생할 수 있으므로 필요한 경우에만 노트 생성 환경에서 `NOTES_DESK_YOUTUBE_APIFY=1`과 Apify 토큰을 함께 설정하세요.
 - **GitHub 레포 URL** (README, 디렉토리 구조, `.ipynb` 노트북, 핵심 코드 파싱)
 - **웹 아티클 URL**
 

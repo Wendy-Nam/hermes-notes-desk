@@ -207,7 +207,7 @@ To remove a note, open its list menu (or right-click it), select **삭제**, and
 
 ### Import a YouTube video
 
-Paste a public video URL into **+ 추가 → 링크**. Caption-only imports require `yt-dlp` in the Hermes container’s Python environment. The Compose image includes it. Enable **AI 요약 교재도 생성** to let Gemini read the public video when captions are unavailable. The generated viewing notes identify their source and timestamps. Notes Desk uses its saved Gemini API key or `GEMINI_API_KEY` from the runtime. The separate Hermes YouTube skill is optional.
+Paste a public YouTube link into **+ 추가 → 링크**. The web form defaults to **Gemini로 영상 요약**. Submitting it sends the URL to Google; the saved Gemini key or `GEMINI_API_KEY` determines quota and charges. Choose **자막만 가져오기** to skip video analysis. Public caption extraction requires `yt-dlp` (included in the Compose image). Apify caption requests are off by default. To opt into potentially billable fallback, set `NOTES_DESK_YOUTUBE_APIFY=1` in the ingestion worker environment and configure an Apify token.
 
 ### Connect a meeting app
 

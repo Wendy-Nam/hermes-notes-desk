@@ -45,7 +45,7 @@ class YouTubeIngestTest(unittest.TestCase):
             patch.object(ingest, "_finalize_study_item", side_effect=lambda **kw: {"ok": True}),
         ):
             ingest.ingest_url(self.video, templates=("video_summary",), _on_preview=stages.append)
-        self.assertEqual(stages, ["Apify로 자막 받는 중", "Gemini가 영상을 보는 중 (보통 1~3분)"])
+        self.assertEqual(stages, ["Gemini가 영상을 보는 중 (보통 1~3분)"])
 
     def test_local_video_goes_through_gemini_file_and_is_deleted(self):
         stages = []
@@ -121,7 +121,7 @@ class YouTubeIngestTest(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "yt-dlp|공개 자막"):
                     ingest.extract_youtube(self.video, transcribe_audio=False)
-                apify.assert_called_once_with(self.canonical, "apify-fixture")
+                apify.assert_not_called()
                 gemini.assert_not_called()
                 audio.assert_not_called()
 

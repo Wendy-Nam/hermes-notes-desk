@@ -1150,12 +1150,20 @@ def _youtube_command() -> list[str]:
     return [installed] if os.path.isfile(installed) else []
 
 
+def _youtube_apify_captions(watch_url: str, config: dict[str, Any]) -> str:
+    """A token for social imports is not consent to run a paid YouTube actor."""
+    token = str(config.get("APIFY_API_TOKEN") or "").strip()
+    if not token or os.environ.get("NOTES_DESK_YOUTUBE_APIFY", "0") != "1":
+        return ""
+    _step("Apify로 자막 받는 중 (유료 사용량 발생 가능)")
+    return _apify_transcript(watch_url, token)
+
+
 def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, str, dict[str, Any]]:
     watch_url = _youtube_watch(url)
     command = _youtube_command()
     if not command:
-        _step("Apify로 자막 받는 중")
-        captions = _apify_transcript(watch_url, ne.runtime_config().get("APIFY_API_TOKEN", "").strip())
+        captions = _youtube_apify_captions(watch_url, ne.runtime_config())
         if captions:
             return _youtube_oembed_title(watch_url) or "YouTube 영상", captions, {"source_type": "youtube", "method": "apify_subtitles"}
         if not transcribe_audio:
@@ -1204,8 +1212,7 @@ def extract_youtube(url: str, *, transcribe_audio: bool = True) -> tuple[str, st
             pass
 
         config = ne.runtime_config()
-        _step("Apify로 자막 받는 중")
-        captions = _apify_transcript(watch_url, config.get("APIFY_API_TOKEN", "").strip())
+        captions = _youtube_apify_captions(watch_url, config)
         if captions:
             return (title or _youtube_oembed_title(watch_url) or "YouTube 영상"), captions, {
                 "source_type": "youtube", "duration": dur_str, "method": "apify_subtitles"}

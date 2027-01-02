@@ -83,7 +83,7 @@ window.noteLibrary = (() => {
             ? MATERIAL_TYPES[r.source_category] || '자료'
             : '녹음');
   const category = (r) =>
-    r.kind === 'study' ? MATERIAL_TYPES[r.source_category] || '자료' : CAT_NAMES[r.category] || '기타';
+    noteClassLabel(r);
   const selectable = () => records.filter((r) => !state.deletedItemIds.has(r.id));
   function scoped() {
     const all = selectable();
@@ -273,7 +273,7 @@ window.noteLibrary = (() => {
       ${selecting ? `<input type="checkbox" data-lib="pick" aria-label="${esc(title)} 선택" ${checked ? 'checked' : ''}>` : ''}
       <button type="button" class="lb-open" data-lib="open" title="${esc(title)}">
         <span class="lb-name"><strong>${esc(title)}</strong>${preview || matches ? `<small>${esc(detail)}</small>` : ''}</span>
-        <span class="lb-source">${esc(source(r))}</span><time>${esc(date)}</time></button>
+        <span class="lb-source" title="출처: ${esc(source(r))}">${esc(category(r))}</span><time>${esc(date)}</time></button>
       ${selecting ? '' : `<button type="button" data-lib="star" class="lb-icon lb-star" aria-label="${esc(title)} 즐겨찾기" aria-pressed="${fav}" ${available ? '' : 'disabled'}>${svg('star')}</button>${btn('noteMenu', '', 'more', 'lb-icon', '노트 더보기')}`}
     </div>`;
   }
@@ -599,7 +599,7 @@ window.noteLibrary = (() => {
             items
               .map(
                 (r) =>
-                  `<label class="lb-option"><input type="checkbox" value="${esc(r.id)}" name="pick"><span>${esc(noteTitle(r))}</span><small>${esc(source(r))}</small></label>`,
+                  `<label class="lb-option"><input type="checkbox" value="${esc(r.id)}" name="pick"><span>${esc(noteTitle(r))}</span><small>${esc(category(r))}</small></label>`,
               )
               .join('')
         : '추가할 노트가 없어요.',
@@ -672,11 +672,7 @@ window.noteLibrary = (() => {
     const types = kind ? [kind] : ['transcript', 'study'];
     modal(
       '필터 및 보기',
-      `<label class="lb-input">출처<select name="provider"><option value="">전체</option>${opts(
-        names.map((n) => [n, n]),
-        provider,
-      )}</select></label>
-      <label class="lb-input">분류<select name="type"><option value="">전체</option>${types
+      `<label class="lb-input">분류<select name="type"><option value="">전체</option>${types
         .map(
           (k) =>
             `<optgroup label="${k === 'study' ? '자료' : '회의·녹음'}">${opts(
@@ -685,6 +681,10 @@ window.noteLibrary = (() => {
             )}</optgroup>`,
         )
         .join('')}</select></label>
+      <label class="lb-input">출처<select name="provider"><option value="">전체</option>${opts(
+        names.map((n) => [n, n]),
+        provider,
+      )}</select></label>
       <label class="lb-input">정렬<select name="sort">${opts(
         [
           ['new', '최신순'],
@@ -1499,7 +1499,7 @@ window.noteReading = (() => {
     $('rdWhen').textContent = $('docTiming').textContent;
     $('rdInfo').setAttribute(
       'aria-label',
-      `노트 정보 · ${$('rdWhen').textContent} · 날짜, 분류, 시리즈 편집`,
+      `노트 정보 · ${$('rdClass').textContent} · ${$('rdWhen').textContent} · 날짜, 분류, 시리즈 편집`,
     );
   }
   function update() {
