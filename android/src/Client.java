@@ -61,11 +61,12 @@ final class Client {
           u.getUserInfo() != null ||
           (u.getPort() != -1 && u.getPort() != 443)
         ) return NotesApi.problem("invalid");
-        return send.send(
-          "POST",
-          "ingest/url",
-          new JSONObject().put("url", s).put("generate_notes", false).put("analyze_video", false)
-        );
+        boolean youtube = Set.of("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+          "youtube-nocookie.com", "www.youtube-nocookie.com", "youtu.be").contains(h);
+        // Never infer a paid analysis from a URL received via Android Share.
+        boolean analyze = youtube && Boolean.TRUE.equals(d.opt("analyze_video"));
+        return send.send("POST", "ingest/url", new JSONObject().put("url", s)
+          .put("generate_notes", false).put("analyze_video", analyze));
       }
       default:
         throw new SecurityException();

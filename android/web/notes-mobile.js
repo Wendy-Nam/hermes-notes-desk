@@ -202,6 +202,33 @@ const NotesMobile = (() => {
         bind("checkJob", () => render());
       }
     }
+    function glance(text) {
+      if (text.length < 340) return "";
+      const source = text
+        .replace(/```[\s\S]*?```/g, "")
+        .split("\n")
+        .map((x) => x.trim())
+        .filter((x) => x && !/^(?:#|\||!\[|<!--|<|---)/.test(x))
+        .map((x) =>
+          x
+            .replace(/^(?:[-*+>] |\d+[.)] )/, "")
+            .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+            .replace(/\*\*|`/g, "")
+            .trim(),
+        )
+        .filter((x) => x.length > 22)
+        .join(" ");
+      if (source.length < 245) return "";
+      const sentences = source.match(/[^.!?。]+[.!?。]+(?=\s|$)/g) || [];
+      let result = "";
+      for (const sentence of sentences.slice(0, 3)) {
+        if (result.length + sentence.length > 220) break;
+        result += sentence;
+        if (result.length > 100) break;
+      }
+      if (result.length < 35) return "";
+      return `<aside class="readGlance"><strong>한 문단 요약</strong>${e(result.trim())}</aside>`;
+    }
     function summary() {
       const keys = views();
       if (!keys.includes(chosen)) chosen = keys[0] || "";
@@ -231,7 +258,8 @@ const NotesMobile = (() => {
         (pending ? `<div id="ndPending" role="status">${e(title(jobs.get(id).view))} 작성 중…</div>` : "") +
         (undo.has(view) ? btn("undoAi", "AI 수정 되돌리기", "ndLink") : "") +
         (view
-          ? `<div id="ndCopy" class="devText">${prose(text)}</div>` +
+          ? glance(text) +
+            `<div id="ndCopy" class="devText">${prose(text)}</div>` +
             tools(
               btn("quoteMemo", "구절에 메모", "ndLink"),
               !pending && !immutable(view) && m.deletable_views?.includes(view)
@@ -701,6 +729,7 @@ const NotesMobile = (() => {
     function ask() {
       body.innerHTML =
         btn("askLong", "이 자료로 튜터 대화 시작 ›", "link") +
+        '<div id="askStarters"></div>' +
         field("ndQuestion", "이 자료에 대해 물어보세요", 4000, question) +
         btn("devAsk", "질문하기", "primary") +
         `<div id="ndAnswer"></div>` +
@@ -712,9 +741,12 @@ const NotesMobile = (() => {
               `<details class="ndQA"><summary>${e(q.question)}</summary><div class="devText">${prose(q.answer)}</div></details>`,
           )
           .join("");
-      bind("askLong", () => Study.noteChat({ id, view: chosen, title: m.meta.title }));
+      bind("askLong", () =>
+        Study.noteChat({ id, view: chosen, title: m.meta.title, meta: m.meta, draft: question }),
+      );
       const input = get("#ndQuestion");
       input.oninput = () => (question = input.value);
+      Study.suggest(get("#askStarters"), input, m.meta);
       const show = () => {
         if (!result) return;
         const saved = result;

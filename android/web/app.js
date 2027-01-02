@@ -118,7 +118,7 @@ const Desk = (() => {
       return;
     }
     if (id === -1) {
-      if (sheet.open || processing) {
+      if (sheet.open || processing || job) {
         queued = r;
         say("공유한 자료가 대기 중이에요.");
         return;
@@ -131,7 +131,7 @@ const Desk = (() => {
   }
   function back() {
     if (sheet.open) {
-      if (sheet.querySelector(".pairing[aria-busy=true],.devBody[aria-busy=true]")) {
+      if (sheet.querySelector(".pairing[aria-busy=true],.devBody[aria-busy=true],#intake[aria-busy=true]")) {
         say("저장이나 요청이 끝날 때까지 잠시 기다려 주세요.");
         return true;
       }
@@ -149,7 +149,7 @@ const Desk = (() => {
       document.body.append($("#toast"));
       sheet.close();
       sheet.replaceChildren();
-      if (queued && !processing) {
+      if (queued && !processing && !job) {
         const r = queued;
         queued = null;
         if ("target" in r) {
@@ -310,7 +310,8 @@ const Desk = (() => {
       badge = cat === "pdf" ? "pdf" : type;
     const hasAudio = type === "voice" && m.has_audio === true;
     const meta = [
-      sourceName(m) || groups[m.kind]?.[cat] || tabs[type],
+      groups[m.kind]?.[cat] || sourceName(m) || tabs[type],
+      groups[m.kind]?.[cat] ? sourceName(m) : "",
       String(m.recorded_at || "")
         .slice(0, 10)
         .replaceAll("-", ". "),
@@ -404,7 +405,9 @@ const Desk = (() => {
           if (queued && !sheet.open) {
             const r = queued;
             queued = null;
-            add(r);
+            if ("target" in r) {
+              if (r.target) open(r.target);
+            } else add(r);
           }
           box.replaceChildren();
           $("#search").value = "";
@@ -414,7 +417,7 @@ const Desk = (() => {
           say("자료가 추가됐어요.");
           return;
         }
-        if (r.status !== "running") {
+        if (!["running", "queued", "pending"].includes(r.status)) {
           job = null;
           box.textContent = "처리를 마치지 못했어요. 원본을 확인하세요.";
           return;
@@ -431,6 +434,34 @@ const Desk = (() => {
     box.innerHTML = btn("check", "추가 상태 다시 확인");
     box.querySelector("button").onclick = progress;
   }
+  function parseSource(value) {
+    try {
+      const u = new URL(value);
+      if (
+        !/^https:\/\//i.test(value) ||
+        /\s/.test(value) ||
+        u.username ||
+        u.password ||
+        u.port ||
+        !/^[a-z0-9.-]+\.[a-z]{2,24}$/.test(u.hostname) ||
+        /\.(local|internal|lan|localhost|ts\.net)$/.test(u.hostname)
+      )
+        return null;
+      return {
+        youtube: [
+          "youtube.com",
+          "www.youtube.com",
+          "m.youtube.com",
+          "music.youtube.com",
+          "youtube-nocookie.com",
+          "www.youtube-nocookie.com",
+          "youtu.be",
+        ].includes(u.hostname),
+      };
+    } catch {
+      return null;
+    }
+  }
   function add(data = {}) {
     if (job || processing) {
       if (data.text || data.token) queued = data;
@@ -443,68 +474,108 @@ const Desk = (() => {
     }
     const url = (data.text || "").match(/https:\/\/[^\s<>"']+/i)?.[0] || "";
     const picked = !!data.token;
+    const route = (id, ico, label, detail = "") =>
+      btn(
+        id,
+        icon(ico) +
+          `<span>${label}${detail ? `<small>${detail}</small>` : ""}</span><span aria-hidden="true">›</span>`,
+        "intakePath",
+      );
     modal(
       "자료 추가",
-      btn("pick", icon("pdf") + e(data.name || "PDF 선택 · 최대 8MB"), "fileChoice") +
-        (picked
-          ? btn("reset", "파일 선택 취소", "link")
-          : `<label class="label">또는 웹 · YouTube 링크<input type="url" class="input" id="url" value="${e(url)}" maxlength="2048" placeholder="https://" autocomplete="off" spellcheck="false"></label>`) +
-        (picked
-          ? ""
-          : btn("otherFile", "다른 파일 · 영상 · 대용량 PDF", "route") +
-            btn("discover", "웹에서 자료 찾기", "route")) +
-        minor("아래 버튼을 누르면 선택한 PDF나 링크를 보냅니다.") +
-        '<div role="alert" id="issue"></div>' +
-        btn("submit", "NotesDesk에 추가", "primary"),
+      `<section id="intake">
+      ${
+        picked
+          ? `<div class="pickedSource">${icon("pdf")}<strong>${e(data.name || "PDF")}</strong>${btn("reset", icon("close"), "", 'aria-label="파일 선택 취소"')}</div>`
+          : `<label for="url">링크로 가져오기</label><div class="addressField">${icon("web")}<input type="url" id="url" maxlength="2048" placeholder="웹 · YouTube · Notion" value="${e(url)}" autocomplete="off" spellcheck="false">${btn("clearUrl", icon("close"), "", 'aria-label="링크 지우기"')}</div>
+         <fieldset id="videoChoice" hidden><legend>YouTube 가져오기 방식</legend>
+           <label><input name="videoMode" type="radio" value="gemini" checked>Gemini로 영상 요약</label>
+           <label><input name="videoMode" type="radio" value="captions">자막만 가져오기</label>
+           <small id="videoTerms"></small></fieldset>
+         <div id="intakePaths">${route("pick", "pdf", "PDF 선택", "8MB 이하")}${route("otherFile", "doc", "여러 파일 · 문서 · 영상", "대용량 PDF와 음성 파일 포함")}${route("recordNow", "voice", "직접 녹음")}${route("discover", "web", "웹에서 자료 찾기")}</div>`
+      }
+      <div id="issue" role="alert"></div>${btn("submit", picked ? "PDF 가져오기" : "링크 가져오기", "primary")}
+    </section>`,
     );
     const at = (k) => sheet.querySelector(`[data-act="${k}"]`),
       go = at("submit"),
-      issue = $("#issue");
-    if (!picked) {
-      at("otherFile").onclick = () => {
-        back();
-        Study.workspace("file");
-      };
-      at("discover").onclick = () => {
-        back();
-        Study.workspace("discover");
-      };
+      issue = $("#issue"),
+      input = $("#url");
+    const wantsVideo = () =>
+      !picked &&
+      parseSource(input.value.trim())?.youtube === true &&
+      sheet.querySelector("[name=videoMode]:checked").value === "gemini";
+    function paintIntake() {
+      if (picked) return;
+      const value = input.value.trim(),
+        source = parseSource(value);
+      $("#videoChoice").hidden = !source?.youtube;
+      $("#videoTerms").textContent = wantsVideo()
+        ? "영상 주소를 Google에 보내요. 연결된 키의 요금제와 한도가 적용돼요."
+        : "공개 자막을 가져와요. 영상 분석은 요청하지 않아요.";
+      at("clearUrl").hidden = !input.value;
+      $("#intakePaths").hidden = !!source;
+      go.hidden = go.disabled = !source;
+      go.textContent = source?.youtube ? (wantsVideo() ? "Gemini로 요약" : "자막 가져오기") : "링크 가져오기";
+      issue.textContent = value && !source ? "공개된 https:// 주소를 확인해 주세요." : "";
+      input.setAttribute("aria-invalid", String(!!issue.textContent));
     }
-    at("pick").onclick = async () => {
-      try {
-        const file = await request("pick");
-        if (go.isConnected) add(file);
-      } catch (x) {
-        if (x.message !== "cancel") issue.textContent = err(x);
-      }
-    };
     if (picked) at("reset").onclick = () => add();
+    else {
+      input.oninput = paintIntake;
+      $("#videoChoice").onchange = paintIntake;
+      at("clearUrl").onclick = () => {
+        input.value = "";
+        paintIntake();
+        input.focus();
+      };
+      for (const [key, tool] of [
+        ["otherFile", "file"],
+        ["recordNow", "record"],
+        ["discover", "discover"],
+      ])
+        at(key).onclick = () => {
+          back();
+          Study.workspace(tool);
+        };
+      at("pick").onclick = async () => {
+        try {
+          const file = await request("pick");
+          if (go.isConnected) add(file);
+        } catch (x) {
+          if (x.message !== "cancel") issue.textContent = err(x);
+        }
+      };
+      paintIntake();
+    }
     go.onclick = async () => {
-      if (processing || job) return;
-      const link = $("#url")?.value.trim();
-      if (!picked && !/^https:\/\//i.test(link)) {
-        issue.textContent = "https://로 시작하는 주소를 입력하세요.";
-        return;
-      }
-      processing = go.disabled = true;
-      at("pick").disabled = true;
-      if (picked) at("reset").disabled = true;
+      if (processing || job || go.disabled || go.hidden) return;
+      const link = input?.value.trim();
+      if (!picked && !parseSource(link)) return paintIntake();
+      const payload = picked ? { token: data.token } : { url: link, analyze_video: wantsVideo() };
+      const panel = $("#intake"),
+        controls = panel.querySelectorAll("button,input");
+      const label = go.textContent;
+      processing = true;
+      panel.setAttribute("aria-busy", "true");
+      controls.forEach((el) => (el.disabled = true));
       go.textContent = "보내는 중…";
       issue.textContent = "";
       try {
-        const r = await request(picked ? "upload" : "link", picked ? { token: data.token } : { url: link });
+        const r = await request(picked ? "upload" : "link", payload);
         if (!r.job_id) throw Error("unknown");
         job = r.job_id;
+        panel.removeAttribute("aria-busy");
         if (go.isConnected) back();
         progress();
       } catch (x) {
         if (go.isConnected) issue.textContent = err(x);
         else say(err(x));
       } finally {
-        processing = go.disabled = false;
-        at("pick")?.removeAttribute("disabled");
-        at("reset")?.removeAttribute("disabled");
-        go.textContent = "NotesDesk에 추가";
+        processing = false;
+        panel.removeAttribute("aria-busy");
+        controls.forEach((el) => (el.disabled = false));
+        go.textContent = label;
       }
     };
   }

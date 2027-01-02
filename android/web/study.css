@@ -608,3 +608,354 @@ h1 {
     font-size: 0.89rem;
   }
 }
+
+/* Intake shares a single, keyboard-safe sheet with the Android share receiver. */
+#sheet:has(#intake) {
+  max-height: 94dvh;
+  scroll-padding-top: 64px;
+}
+#intake {
+  padding-top: 8px;
+  line-height: 1.5;
+}
+#intake > label,
+#videoChoice legend {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 660;
+  padding: 0 0 8px;
+}
+.addressField,
+.pickedSource {
+  display: flex;
+  align-items: center;
+  background: var(--tint);
+  border-radius: 14px;
+  padding: 3px 6px 3px 14px;
+  gap: 9px;
+  min-height: 54px;
+}
+.addressField:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+}
+.addressField > svg,
+.pickedSource > svg,
+.intakePath > svg {
+  width: 21px;
+  height: 21px;
+  flex: none;
+  color: var(--sub);
+}
+.addressField input {
+  flex: 1;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  border: 0;
+  min-width: 0;
+  outline: none;
+  padding: 10px 0;
+}
+.addressField button,
+.pickedSource button {
+  width: 44px;
+  flex: none;
+}
+.pickedSource strong {
+  overflow-wrap: anywhere;
+  flex: 1;
+  font-size: 0.98rem;
+}
+#intakePaths {
+  margin-top: 18px;
+}
+.intakePath {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  gap: 13px;
+  padding: 13px 0;
+  min-height: 57px;
+  border-bottom: 1px solid var(--line);
+}
+.intakePath:last-child {
+  border: none;
+}
+.intakePath span:first-of-type {
+  flex: 1;
+  font-weight: 585;
+  font-size: 1rem;
+}
+.intakePath small,
+#videoTerms {
+  display: block;
+  margin-top: 3px;
+  color: var(--sub);
+  line-height: 1.55;
+  font-size: 0.865rem;
+  font-weight: 435;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.intakePath span:last-child {
+  font-size: 1.25rem;
+  color: var(--sub);
+}
+#videoChoice {
+  min-width: 0;
+  border: 0;
+  margin-top: 24px;
+  padding: 0;
+}
+#videoChoice label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  font-size: 1rem;
+}
+#videoChoice input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--blue);
+}
+#issue:empty {
+  display: none;
+}
+#intake .primary {
+  margin-top: 20px;
+}
+#historyFilter {
+  margin: 5px 0 10px;
+}
+/* Keep chat controls stationary while the answer scrolls, including on adjustResize. */
+#subpage:has(#tutorRoom) {
+  padding-bottom: 0;
+  padding-top: 0;
+  margin-block: 0;
+  overflow-anchor: none;
+}
+#tutorRoom {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 70px);
+  height: calc(100dvh - 70px);
+  min-height: 210px;
+  overflow-wrap: anywhere;
+}
+.chatTop,
+.chatTabs,
+.chatEntry > div {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.chatTop h1 {
+  flex: 1;
+  min-height: 63px;
+  margin: 0;
+  padding: 0;
+  font-size: 1.48rem;
+}
+.chatTop button,
+.chatTabs button {
+  min-width: 44px;
+  min-height: 46px;
+  font-size: 0.94rem;
+}
+.chatTop button:last-child,
+.chatTabs button:last-child {
+  margin-right: -9px;
+}
+.chatTabs {
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.chatTabs button {
+  font-weight: 520;
+  color: var(--sub);
+}
+.chatTabs button[aria-pressed="true"] {
+  color: var(--ink);
+  box-shadow: inset 0 -2px var(--ink);
+  font-weight: 700;
+}
+.chatTabs button:last-child {
+  margin-left: auto;
+  letter-spacing: 1px;
+}
+.targetLabel {
+  margin: 12px 0 0;
+  color: var(--sub);
+  line-height: 1.55;
+  font-weight: 520;
+  font-size: 0.87rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  flex: none;
+}
+#turns {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  padding: 6px 0 12px;
+}
+.starterQuestions {
+  margin: 19px 0 12px;
+}
+.starterQuestions h3 {
+  color: var(--sub);
+  font-size: 0.86rem;
+  font-weight: 545;
+  margin-bottom: 6px;
+}
+.starterQuestions button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  min-height: 52px;
+  width: 100%;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 11px 0;
+  line-height: 1.52;
+  font-size: 0.98rem;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.starterQuestions button span {
+  color: var(--sub);
+  margin: 0 3px;
+}
+.copyResult {
+  font-size: 0.88rem;
+  color: var(--sub);
+  min-height: 44px;
+  align-self: flex-start;
+}
+#turns .turn p {
+  user-select: text;
+  word-break: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#tutorRoom #replyBox {
+  position: static;
+  flex: none;
+  border: none;
+  margin: 0;
+  padding: 8px 0 12px;
+}
+.chatEntry {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--tint);
+  padding: 6px 9px 7px 12px;
+  display: block;
+}
+.chatEntry:focus-within {
+  border-color: var(--blue);
+}
+#tutorRoom .chatEntry textarea.input {
+  display: block;
+  min-height: 42px;
+  max-height: min(100px, 22dvh);
+  padding: 8px 2px;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 1rem;
+  line-height: 1.48;
+  box-shadow: none;
+  margin: 0;
+  overflow: auto;
+  field-sizing: content;
+}
+.chatEntry > div {
+  justify-content: space-between;
+  gap: 12px;
+}
+#replyBox .chatEntry select {
+  font-size: 0.89rem;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  width: auto;
+  max-width: 55%;
+}
+.sendTurn {
+  font-size: 0.94rem;
+  font-weight: 660;
+  min-height: 44px;
+  padding: 0 20px;
+  background: var(--blue);
+  color: white;
+  border-radius: 12px;
+}
+.sendTurn:disabled {
+  color: #64716f;
+  background: #e0e6e5;
+  opacity: 1;
+}
+#tutorHint:not(:empty) {
+  padding: 5px 1px 10px;
+}
+@media (max-height: 560px) {
+  #tutorRoom {
+    height: calc(100dvh - 56px);
+  }
+  .chatTop h1 {
+    min-height: 46px;
+    font-size: 1.22rem;
+  }
+  .chatTabs button {
+    min-height: 44px;
+  }
+  .targetLabel {
+    margin-top: 4px;
+  }
+  #tutorRoom #replyBox {
+    padding: 3px 0 5px;
+  }
+  .starterQuestions {
+    margin-top: 6px;
+  }
+  .chatEntry {
+    padding: 1px 7px;
+  }
+  .starterQuestions h3 {
+    margin: 0;
+  }
+}
+@media (max-height: 372px) {
+  body:has(#tutorRoom) #dock {
+    display: none;
+  }
+  #tutorRoom {
+    height: 100dvh;
+  }
+}
+/* Summary preview is derived from the current saved summary, never the transcript. */
+.readGlance {
+  margin: 12px 0 20px;
+  line-height: 1.65;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.97rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.readGlance strong {
+  display: block;
+  font-size: 0.86rem;
+  font-weight: 590;
+  color: var(--sub);
+  margin-bottom: 6px;
+}
