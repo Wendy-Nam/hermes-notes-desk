@@ -6,6 +6,8 @@ A self-hosted workspace for reading, searching, and organizing documents and tra
 
 [Android client: build and connect](android/README.md) · For Android 11+, enter the base HTTPS URL of your existing NotesDesk server in the app.
 
+The [Android web-shell preview](android/README.md) opens the mobile web app and accepts shared YouTube links and documents. Supported Android Chrome installations can also register the web app as a link share target. Review each draft before importing; regular tabs support pasting a YouTube title and URL.
+
 ### Optional reading layout
 
 Choose **집중 읽기** in the sidebar or in the note’s **도구** menu. **기존 화면** returns to the regular layout without reloading the note. The choice is per browser, not per account. To preview without changing the default, append `?layout=focus` (or `&layout=focus` on a note URL). Use `layout=classic` to force the original view. **도구 → 집중 읽기를 기본으로 설정** saves the preview.

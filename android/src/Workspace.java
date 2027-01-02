@@ -15,7 +15,7 @@ import java.util.*;
 import org.json.*;
 
 /** Isolated WebView for the canonical NotesDesk tools. No native JS interface or caller-supplied URLs. */
-public final class Workspace extends Activity {
+public class Workspace extends Activity {
 
   private String HOME, HOST;
   static final Set<String> SECTIONS = Set.of(
@@ -67,7 +67,7 @@ public final class Workspace extends Activity {
     return local(HOME, url);
   }
 
-  private boolean page(String url) {
+  protected boolean page(String url) {
     return local(url) && (URI.create(HOME).getRawPath() + "/").equals(URI.create(url).getRawPath());
   }
 
@@ -85,7 +85,12 @@ public final class Workspace extends Activity {
     );
   }
 
-  private WebView web;
+  // The web-first build reuses this WebView's origin, microphone, picker and PDF rules.
+  protected boolean standalone() { return false; }
+  protected void noServer() { finish(); }
+  protected void deskReady() {}
+  protected WebResourceResponse sharedResource(WebResourceRequest request) { return null; }
+  protected WebView web;
   private String start, tool;
   private boolean injected, leaving;
   private ProgressBar progress;
@@ -111,7 +116,7 @@ public final class Workspace extends Activity {
     return b;
   }
 
-  private void say(String s) {
+  protected void say(String s) {
     Toast.makeText(this, s, Toast.LENGTH_LONG).show();
   }
 
@@ -123,7 +128,7 @@ public final class Workspace extends Activity {
     }
   }
 
-  private void back() {
+  protected void back() {
     if (leaving) return;
     leaving = true;
     if (!page(web.getUrl())) {
@@ -270,14 +275,16 @@ public final class Workspace extends Activity {
     if (isFinishing() || isDestroyed()) return;
     progress.setVisibility(View.GONE);
     new AlertDialog.Builder(this)
-      .setTitle("도구를 열지 못했어요")
+      .setTitle(standalone() ? "NotesDesk에 연결하지 못했어요" : "도구를 열지 못했어요")
       .setMessage("Tailscale 연결을 확인한 뒤 다시 시도해 주세요.")
       .setNegativeButton("닫기", (d, n) -> finish())
       .setPositiveButton("다시 시도", (d, n) -> {
         injected = false;
         web.loadUrl(start);
       })
-      .setNeutralButton("웹에서 열기", (d, n) -> external(start))
+      .setNeutralButton(standalone() ? "서버 주소" : "웹에서 열기", (d, n) -> {
+        if (standalone()) noServer(); else external(start);
+      })
       .show();
   }
 
@@ -314,12 +321,12 @@ public final class Workspace extends Activity {
     super.onCreate(saved);
     HOME = Endpoint.selected(this);
     if (HOME.isEmpty()) {
-      finish();
+      noServer();
       return;
     }
     HOST = URI.create(HOME).getHost();
-    start = getIntent().getStringExtra("url");
-    tool = getIntent().getStringExtra("tool");
+    start = standalone() ? HOME + "/" : getIntent().getStringExtra("url");
+    tool = standalone() ? "desk" : getIntent().getStringExtra("tool");
     if (!page(start) || tool == null) {
       finish();
       return;
@@ -339,13 +346,14 @@ public final class Workspace extends Activity {
     bar.addView(action("‹  돌아가기", this::back), new LinearLayout.LayoutParams(-2, -1));
     bar.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1));
     bar.addView(action("웹에서 열기 ↗", () -> external(start)), new LinearLayout.LayoutParams(-2, -1));
-    root.addView(bar, -1, px(48));
+    if (!standalone()) root.addView(bar, -1, px(48));
     progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-    root.addView(progress, -1, px(3));
+    if (!standalone()) root.addView(progress, -1, px(3));
     web = new WebView(this);
     root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
     setContentView(root);
     WebSettings s = web.getSettings();
+    if (standalone()) s.setUserAgentString(s.getUserAgentString() + " NotesDeskShell/1");
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
     s.setAllowFileAccess(false);
@@ -361,6 +369,11 @@ public final class Workspace extends Activity {
     });
     web.setWebViewClient(
       new WebViewClient() {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+          return sharedResource(request);
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
           String url = r.getUrl().toString();
@@ -383,7 +396,9 @@ public final class Workspace extends Activity {
 
         @Override
         public void onPageFinished(WebView v, String url) {
-          enter(v, url);
+          if (standalone()) {
+            if (page(url)) deskReady();
+          } else enter(v, url);
         }
       }
     );

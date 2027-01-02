@@ -11,16 +11,27 @@ mkdir -p build
 W=$(mktemp -d "$PWD/build/tmp.XXXXXXXX")
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/classes" "$W/dex"
+manifest=AndroidManifest.xml
+assets=web
+sources=(src/*.java)
+artifact=NotesDesk
+if [[ ${1:-} == --web-shell ]]; then
+  shift
+  manifest=shell/AndroidManifest.xml
+  assets=shell/assets
+  sources=(src/Workspace.java src/Endpoint.java src/NotesApi.java src/Study.java shell/*.java)
+  artifact=NotesDesk-Web
+fi
 "$BT/aapt2" compile --dir res -o "$W/res.zip"
-"$BT/aapt2" link -o "$W/base.apk" -I "$PLAT" --manifest AndroidManifest.xml -A web "$W/res.zip"
-javac --release 17 -encoding UTF-8 -cp "$PLAT" -d "$W/classes" src/*.java
+"$BT/aapt2" link -o "$W/base.apk" -I "$PLAT" --manifest "$manifest" -A "$assets" "$W/res.zip"
+javac --release 17 -encoding UTF-8 -cp "$PLAT" -d "$W/classes" "${sources[@]}"
 jar cf "$W/app.jar" -C "$W/classes" .
 "$BT/d8" --release --lib "$PLAT" --min-api 30 --output "$W/dex" "$W/app.jar"
 (cd "$W/dex"; zip -q -X "$W/base.apk" classes*.dex)
 "$BT/zipalign" -P 16 4 "$W/base.apk" "$W/aligned.apk"
 if [[ ${1:-} == --unsigned ]]; then
-  mv "$W/aligned.apk" build/NotesDesk-unsigned.apk
-  echo 'Unsigned: build/NotesDesk-unsigned.apk'
+  mv "$W/aligned.apk" build/$artifact-unsigned.apk
+  echo "Unsigned: build/$artifact-unsigned.apk"
   exit 0
 fi
 # Generate a local development signing identity once, outside the repository.
@@ -35,5 +46,5 @@ fi
   --v4-signing-enabled false --out "$W/signed.apk" "$W/aligned.apk"
 "$BT/apksigner" verify --verbose "$W/signed.apk"
 "$BT/zipalign" -c -P 16 4 "$W/signed.apk"
-mv "$W/signed.apk" build/NotesDesk.apk
-echo 'Local build: build/NotesDesk.apk'
+mv "$W/signed.apk" build/$artifact.apk
+echo "Local build: build/$artifact.apk"

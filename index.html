@@ -4,6 +4,17 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Notes Desk</title>
+<link rel="manifest" href="__NOTES_BASE_PATH__/manifest.webmanifest"/>
+<link rel="apple-touch-icon" href="__NOTES_BASE_PATH__/assets/icon-192.png"/>
+<meta name="theme-color" content="#ffffff"/>
+<script>
+// Consume an incoming, local-only share before initializing the router or loading third-party scripts.
+let incomingDeskLink = '';
+if (location.hash.startsWith('#nd-share=')) {
+  incomingDeskLink = new URLSearchParams(location.hash.slice(1)).get('nd-share') || '';
+  history.replaceState(null, '', location.pathname + location.search);
+}
+</script>
 <link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzA5MDkwOSIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTYgOFExMSA2IDE2IDlRMjEgNiAyNiA4VjI1UTIxIDIzIDE2IDI1UTExIDIzIDYgMjVaTTE2IDlWMjUiLz48L3N2Zz4=">
 <link rel="stylesheet" href="__NOTES_BASE_PATH__/assets/annotations.css"/>
 <link rel="stylesheet" href="__NOTES_BASE_PATH__/assets/recording.css"/>
@@ -10605,18 +10616,42 @@ document.getElementById('clearIngestUrl').onclick = () => {
   updateIngestControls();
   input.focus();
 };
-// Only handle a deliberate paste on the library background. Never read the clipboard on open.
-document.addEventListener('paste', event => {
-  if (event.defaultPrevented || !document.documentElement.classList.contains('library-open') ||
-      document.querySelector('dialog[open]') || event.target.isContentEditable ||
-      event.target.closest('input,textarea,select,[role=textbox]')) return;
-  const value = event.clipboardData?.getData('text/plain')?.trim();
-  if (!value || /\s/.test(value) || !validImportLink(value)) return;
+// A single video may be shared as “title + URL” by Android, Chrome or YouTube.
+function sharedDeskLink(value) {
+  const text = String(value || '').trim();
+  if (!text || text.length > 8192) return '';
+  const links = text.match(/https?:\/\/[^\s<>"\u200b]+/ig) || [];
+  if (links.length !== 1) return '';
+  const link = links[0].replace(/[)\]}>.,!。]+$/, '');
+  if (!validImportLink(link)) return '';
+  if (text !== links[0] && !isYoutubeIngestUrl(link)) return '';
+  return link;
+}
+
+function stageSharedLink(value) {
+  const link = sharedDeskLink(value);
   const input = document.getElementById('ingestUrl');
-  if (input.value && input.value !== value) return;
-  event.preventDefault();
-  input.value = value;
+  if (!link || (input.value && input.value !== link)) return false;
+  input.value = link;
   openIngestModal('url');
+  return true;
+}
+
+// Never read the clipboard automatically, or interfere with typing in other fields.
+document.addEventListener('paste', event => {
+  if (event.defaultPrevented) return;
+  const value = event.clipboardData?.getData('text/plain');
+  if (event.target.id === 'ingestUrl') {
+    const link = sharedDeskLink(value);
+    if (!link || (event.target.value && !isYoutubeIngestUrl(link))) return;
+    event.preventDefault();
+    event.target.value = link;
+    updateIngestControls();
+    return;
+  }
+  if (!document.documentElement.classList.contains('library-open') || document.querySelector('dialog[open]') ||
+      event.target.isContentEditable || event.target.closest('input,textarea,select,[role=textbox]')) return;
+  if (stageSharedLink(value)) event.preventDefault();
 });
 
 document.getElementById('ndPicked').onclick=event=>{
@@ -11152,6 +11187,14 @@ function escapeHtml(s) {
   const useLibrary = readingLayout.active() && !id && (!nav || ['settings','transcript','materials','study'].includes(nav));
   if (!readingLayout.active() && !id && (!nav || nav === "study" || nav === "materials") && mobileLayout.matches && !isSidebarOpen()) toggleSidebar();
   const workspace = useLibrary ? window.noteLibrary.openDesk(selectedNav === 'study' ? 'study' : nav === 'transcript' ? 'transcript' : '') : switchNav(selectedNav, id, params.get("view"), !id && (!nav || selectedNav === "study"));
+  if (incomingDeskLink) {
+    if (!stageSharedLink(incomingDeskLink)) toast('공유 주소를 확인할 수 없어요. 추가에서 영상 링크를 붙여넣어 주세요.');
+    incomingDeskLink = '';
+  }
+  if ('serviceWorker' in navigator && window.isSecureContext && !/\bNotesDeskShell\//.test(navigator.userAgent)) {
+    navigator.serviceWorker.register('__NOTES_BASE_PATH__/share-worker.js', {scope:'__NOTES_BASE_PATH__/'})
+      .catch(() => {}); // Browser-only installations may not allow workers.
+  }
   if (nav === "rag" || nav === "search") openChatSearch(params.get("q") || "");
   if (nav === "settings") openSettings(params.get("section") || undefined);
   try {

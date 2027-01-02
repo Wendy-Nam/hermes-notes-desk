@@ -1013,6 +1013,17 @@ class NotesHandler(BaseHTTPRequestHandler):
             raw = raw.replace("__NOTES_BASE_PATH__", prefix)
             return self.send_bytes(200, raw.encode("utf-8"), "text/html; charset=utf-8")
 
+        # Fixed, authenticated PWA resources; the worker never caches note responses.
+        pwa = {
+            "/manifest.webmanifest": ("desk.webmanifest", "application/manifest+json"),
+            "/share-worker.js": ("share-worker.js", "application/javascript"),
+            "/assets/icon-192.png": ("icon-192.png", "image/png"),
+            "/assets/icon-512.png": ("icon-512.png", "image/png"),
+        }.get(path)
+        if pwa:
+            name, mime = pwa
+            return self.send_bytes(200, (HERE / "assets" / name).read_bytes(), mime, cache="no-cache")
+
         if path == "/assets/meeting-apps.png":
             return self.send_bytes(200, (HERE / "assets" / "meeting-apps.png").read_bytes(), "image/png", cache="no-cache")
 

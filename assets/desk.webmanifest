@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "NotesDesk",
+  "short_name": "NotesDesk",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "lang": "ko",
+  "icons": [
+    {"src":"./assets/icon-192.png", "sizes":"192x192", "type":"image/png"},
+    {"src":"./assets/icon-512.png", "sizes":"512x512", "type":"image/png"}
+  ],
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {"title":"title", "text":"text", "url":"url"}
+  }
+}
