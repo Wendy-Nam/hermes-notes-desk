@@ -370,33 +370,35 @@ if (location.hash.startsWith('#nd-share=')) {
     padding: 6px 24px; display: none; align-items: center; gap: 12px; flex-shrink: 0;
   }
   .audio-bar.show { display: flex; }
-  /* Lives inside .reader-wrap so it lines up with the note card; sticks to the top while open. */
-  .video-bar { box-sizing: border-box; width: min(100%, 840px); margin: 0 auto 14px; }
-  .video-bar[hidden] { display: none; }
-  .video-bar.open { position: sticky; top: -28px; z-index: 5; background: var(--canvas); padding-block: 8px 12px; }
-  .video-bar-head { display: flex; align-items: center; gap: 10px; }
-  /* ponytail: same width as the note card; only very short screens shrink it, keeping 16:9 (no letterbox) */
-  .video-frame { display: none; width: min(100%, calc(32vh * 16 / 9)); aspect-ratio: 16 / 9; margin: 8px auto 0; }
-  /* ponytail: wide screens float the player bottom-right so the note keeps full height */
-  .video-float-bar { display: none; }
-  /* ponytail: wide screens float a mini player; drag the bar, it snaps to the nearest corner (saved). */
-  @media (min-width: 1100px) {
-    .video-frame { position: fixed; z-index: 30; width: 420px; margin: 0; aspect-ratio: auto; display: none; flex-direction: column;
-      border-radius: 12px; overflow: hidden; background: #111; box-shadow: 0 12px 36px rgba(0,0,0,.28); }
-    #videoBar.open .video-frame { display: flex; }
-    .video-frame[data-corner$="r"] { right: 24px; } .video-frame[data-corner$="l"] { left: 24px; }
-    .video-frame[data-corner^="b"] { bottom: 24px; } .video-frame[data-corner^="t"] { top: 84px; }
-    .video-frame.dragging { transition: none; user-select: none; }
-    .video-frame.dragging iframe { pointer-events: none; }
-    .video-frame iframe { height: auto; aspect-ratio: 16 / 9; border-radius: 0; box-shadow: none; }
-    .video-float-bar { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; color: #ddd; font-size: 12px; cursor: grab; touch-action: none; }
-    .video-float-bar .video-float-title { flex: 1; }
-    .video-float-bar .icon-btn { color: #ddd; }
-    .video-float-bar .icon-btn:hover { background: rgba(255,255,255,.12); color: #fff; }
-    .video-bar.open { position: static; background: none; padding: 0; }
+  /* The iframe stays mounted. Reserve space outside the note's own scrollport. */
+  .reading-stage {
+    flex: 1; min-width: 0; min-height: 0; container: stage / size;
+    display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto minmax(0,1fr);
   }
-  .video-bar.open .video-frame { display: block; }
-  .video-frame iframe { width: 100%; height: 100%; border: 0; border-radius: 10px; background: #000; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+  .reading-stage > .reader-wrap { grid-area: 2 / 1; min-height: 0; }
+  .video-bar { display: none; }
+  .video-bar.open:not([hidden]) { display: block; grid-area: 1 / 1; padding: 0 12px 12px; border-bottom: 1px solid var(--rule); }
+  .video-frame { width: min(100%, 56cqh, 680px); margin-inline: auto; }
+  .video-frame iframe { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; border-radius: 10px; background: #111; }
+  .video-controls { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 13px; }
+  .video-controls button { display: inline-flex; gap: 5px; align-items: center; min-height: 38px; color: inherit; }
+  .video-controls button svg { width: 16px; height: 16px; }
+  .video-controls button:hover { color: var(--ink-strong); }
+  @container stage (min-width: 920px) {
+    .video-bar.open:not([hidden]) {
+      grid-area: 2 / 2; align-self: start; width: clamp(314px, 35cqw, 584px);
+      padding: clamp(0px, 4cqh, 36px) 24px 0 0; border-bottom: 0;
+    }
+    .video-frame { width: min(100%, 138cqh); }
+    .video-bar.open + .reader-wrap .doc-headline { font-size: clamp(24px, 4.5cqw, 32px); }
+  }
+  @container stage (max-height: 420px) and (min-width: 610px) {
+    .video-bar.open:not([hidden]) { grid-area: 2 / 2; width: min(38cqw, 132cqh); padding: 0 12px 0 0; border: 0; }
+    .video-frame { width: 100%; }
+  }
+  @container stage (max-width: 919px) {
+    .video-bar.open + .reader-wrap .reader-grid { padding-top: 18px; }
+  }
   .audio-bar audio { flex: 1 0 160px; height: 30px; min-width: 0; }
   .seg-group {
     display: inline-flex; background: rgba(20, 22, 29, 0.055); padding: 2px; border-radius: 8px; gap: 2px;
@@ -527,7 +529,6 @@ if (location.hash.startsWith('#nd-share=')) {
   .toc-rail.empty { display: none; }
   @container reader (min-width: 1048px) {
     .reader-grid { width: 1048px; grid-template-columns: 840px 184px; gap: 24px; }
-    .video-bar { width: 1048px; padding-right: 208px; }
     .toc-rail { display: block; }
   }
   @container reader (max-width: 620px) {
@@ -1587,7 +1588,6 @@ if (location.hash.startsWith('#nd-share=')) {
   .nd-focus .reader-card { padding: 0; border: 0; box-shadow: none; border-radius: 0; line-height: 1.84; letter-spacing: -.012em; }
   .nd-focus .reader-status { line-height: 1.65; }
   .nd-focus .toc-rail { display: none; }
-  .nd-focus .video-bar { width: min(100%,var(--reading-measure)); padding-inline: 0; }
   .nd-focus .doc-header { padding: 0; margin: 0 0 13px; border: 0; }
   .nd-focus .doc-headline { font-size: clamp(26px,2.6vw,35px); font-weight: 740; line-height: 1.32; letter-spacing: -.042em; }
   .nd-focus .doc-headline:hover,.nd-focus .doc-headline:focus { background: var(--stone); }
@@ -1859,25 +1859,29 @@ if (location.hash.startsWith('#nd-share=')) {
         <div class="split-scroll" id="splitContent"></div>
       </section>
 
-      <div class="reader-wrap" id="readerWrap" onscroll="onReaderScroll()">
+      <div class="reading-stage">
         <div class="video-bar" id="videoBar" hidden>
           <div class="video-frame" id="videoFrame">
-            <div class="video-float-bar" id="videoFloatBar" title="끌어서 옮기기">
-              <span aria-hidden="true">⋮⋮</span><span class="video-float-title">영상</span>
-              <button type="button" class="icon-btn" id="videoClose" aria-label="영상 닫기"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            <div class="video-controls">
+              <span>영상</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="videoClose" aria-label="영상 접기" aria-controls="videoFrame">
+                접기 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+              </button>
             </div>
             <iframe id="videoPlayer" title="YouTube 영상" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
               allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
           </div>
         </div>
-        <div class="reader-grid">
-          <article class="reader-card" id="readerCard">
-            <p class="reader-status" role="status">워크스페이스 불러오는 중…</p>
-          </article>
-          <aside class="toc-rail empty" id="tocRail">
-            <div class="toc-title">목차</div>
-            <div id="tocList"></div>
-          </aside>
+        <div class="reader-wrap" id="readerWrap" onscroll="onReaderScroll()">
+          <div class="reader-grid">
+            <article class="reader-card" id="readerCard">
+              <p class="reader-status" role="status">워크스페이스 불러오는 중…</p>
+            </article>
+            <aside class="toc-rail empty" id="tocRail">
+              <div class="toc-title">목차</div>
+              <div id="tocList"></div>
+            </aside>
+          </div>
         </div>
       </div>
     </div>
@@ -4497,36 +4501,11 @@ function seekVideo(sec, autoplay = true) {
   return true;
 }
 
-{
-  const frame = document.getElementById("videoFrame");
-  frame.dataset.corner = localStorage.getItem("notesDesk.videoCorner") || "br";
-  document.getElementById("videoClose").addEventListener("click", () => setVideoOpen(false));
-  const handle = document.getElementById("videoFloatBar");
-  let start = null;
-  handle.addEventListener("pointerdown", event => {
-    if (event.target.closest("button")) return;
-    const box = frame.getBoundingClientRect();
-    start = {dx: event.clientX - box.left, dy: event.clientY - box.top};
-    handle.setPointerCapture(event.pointerId);
-    frame.classList.add("dragging");
-  });
-  handle.addEventListener("pointermove", event => {
-    if (!start) return;
-    Object.assign(frame.style, {left: `${event.clientX - start.dx}px`, top: `${event.clientY - start.dy}px`, right: "auto", bottom: "auto"});
-  });
-  const drop = () => {
-    if (!start) return;
-    const box = frame.getBoundingClientRect();
-    const corner = (box.top + box.height / 2 < innerHeight / 2 ? "t" : "b") + (box.left + box.width / 2 < innerWidth / 2 ? "l" : "r");
-    start = null;
-    frame.classList.remove("dragging");
-    frame.removeAttribute("style");
-    frame.dataset.corner = corner;
-    localStorage.setItem("notesDesk.videoCorner", corner);
-  };
-  handle.addEventListener("pointerup", drop);
-  handle.addEventListener("pointercancel", drop);
-}
+document.getElementById("videoClose").addEventListener("click", () => {
+  setVideoOpen(false);
+  const toggle = document.getElementById('videoToggle');
+  if (toggle) toggle.focus({preventScroll: true});
+});
 
 function toggleNoteVideo() {
   const bar = document.getElementById('videoBar');

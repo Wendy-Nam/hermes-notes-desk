@@ -3773,7 +3773,6 @@ body:has(dialog[open]) #readProgress {
 #videoToggle:hover {background:#e8eae6}
 #videoToggle[aria-expanded=true] {background:#242822;color:white}
 #videoToggle[aria-expanded=true] svg {transform:rotate(-90deg)}
-#videoBar.open {top:0}
 @media(max-width:760px){#videoToggle {min-height:42px} .nd-focus .doc-byline:has(#videoToggle){flex-wrap:wrap;gap:4px 12px}}
 
 .saved-questions h2 span, .saved-qa-time { color:var(--soft); font-weight:400 }
