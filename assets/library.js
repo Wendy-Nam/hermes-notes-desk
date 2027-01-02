@@ -1032,31 +1032,26 @@ window.noteLibrary = (() => {
 window.noteSettings = (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const mobile = matchMedia('(max-width: 760px)');
+
   const menus = [
-    ['meetings', '회의·자료 연동', '녹음과 외부 자료 가져오기', 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'],
-    [
-      'general',
-      '노트 자동 생성',
-      '녹음 · 영상 · 문서 기본값',
-      'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6M9 16h4',
-    ],
-    ['templates', '템플릿', '양식 만들기와 복제', 'M3 4h18v16H3zM3 10h18M10 10v10'],
+    ['meetings', '서비스 연동', '회의록 · 녹음 · 외부 자료', 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5'],
+    ['general', '자동 요약', '녹음 · 영상 · 문서 기본값', 'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6M9 16h4'],
+    ['templates', '요약 템플릿', '양식 만들기와 복제', 'M3 4h18v16H3zM3 10h18M10 10v10'],
     [
       'glossary',
-      '사전·발음 교정',
+      '사전과 발음 교정',
       '용어 · 인물 · 조직 · 맥락',
       'M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
     ],
     [
       'sync',
-      '검색·동기화',
+      '검색과 동기화',
       '검색 색인 · Obsidian · 사전 학습',
       'M4 5v5h5M4 10a8 8 0 0 1 14-3M20 19v-5h-5m5 0a8 8 0 0 1-14 3',
     ],
     [
       'connections',
-      'AI 튜터·모델',
+      'AI 튜터와 모델',
       '튜터 설정 · 전사 · API 관리',
       'M10 3q1 8 8 8-7 0-8 9-1-9-8-9 7 0 8-8M18 2v6m-3-3h6M18 15v6m-3-3h6',
     ],
@@ -1075,11 +1070,16 @@ window.noteSettings = (() => {
   ];
   // task, section, aliases, optional source selector, optional inner tab
   const tasks = [
-    ['PLAUD 수집 간격·동기화', 'meetings', '플라우드 녹음 자동 수집 로그인 토큰', '#plaudCard'],
+    [
+      'PLAUD 수집 간격·동기화',
+      'meetings',
+      '플라우드 회의 연동 녹음 자동 수집 로그인 토큰',
+      '#plaudCard',
+    ],
     [
       'Google Meet 수집 경로',
       'meetings',
-      '구글 미트 드라이브 Drive Composio 회의 기간',
+      '회의 연동 구글 미트 드라이브 Drive Composio 회의 기간',
       '[data-google-meet-card]',
     ],
     ['Notion 페이지 가져오기', 'meetings', '노션 토큰', '[data-notion-settings]'],
@@ -1112,6 +1112,8 @@ window.noteSettings = (() => {
     ],
     ['고급 모델 설정', 'connections', '임베딩 OCR 비전 JEV 심층 분석 상세', '', 'advanced'],
   ];
+  const order = ['general', 'templates', 'glossary', 'meetings', 'sync', 'pair', 'connections', 'mcp'];
+  menus.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
   const titleOf = (k) => menus.find(([id]) => id === k)?.[1];
   const normalize = (t) => t.toLowerCase().replace(/[\s·/\-]/g, '');
   const icon = (path) =>
@@ -1148,7 +1150,10 @@ window.noteSettings = (() => {
   }
   function showIndex(show) {
     modal.classList.toggle('sd-index', show);
-    $('sdBack').hidden = !mobile.matches || show;
+    nav.hidden = !show;
+    content.hidden = show;
+    $('sdBack').hidden = show;
+    $('settingsTitle').textContent = show ? '설정' : titleOf(last) || '설정';
   }
   function mark(key) {
     last = key;
@@ -1175,7 +1180,11 @@ window.noteSettings = (() => {
     const token = ++ticket;
     const dest = task?.[3],
       sub = task?.[4];
-    const fromSearch = !!input.value;
+
+    const origin = input.value;
+    const offset = $('sdLinks').scrollTop;
+    searchOrigin = origin;
+    scrollOrigin = offset;
     input.value = '';
     search();
     if (sub && !reuse) {
@@ -1184,17 +1193,20 @@ window.noteSettings = (() => {
     }
     if (!reuse) await showSettingsSection(key);
     else mark(target);
-    if (token !== ticket || !modal.open || target !== last) return;
+    if (token !== ticket || !modal.open || target !== last || content.hidden) return;
+    content.querySelector('.sd-missing')?.remove();
     const find = (sel) => content.querySelector(sel);
     const tab = sub && find(`[data-glossary-tab="${sub}"],[data-ai-tab="${sub}"]`);
     if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
     const node = dest ? find(dest) : null;
     if (node?.matches('.meeting-app')) {
+      revealService(node);
       setIntegrationDetailOpen(node, true);
       if (node.id === 'plaudCard' && node.dataset.connectionState === 'disconnected')
         node.querySelector('details').open = true;
     }
     if (node?.matches('details')) node.open = true;
+    for (let el = node; el; el = el.parentElement) if (el.matches('details')) el.open = true;
     if (((dest && !node) || (sub && !tab)) && !find('#settingsRetry')) {
       find('.sd-missing')?.remove();
       const notice = document.createElement('p');
@@ -1212,16 +1224,21 @@ window.noteSettings = (() => {
         if (!focusNode.matches('button,input,summary')) focusNode.tabIndex = -1;
         focusNode.focus({ preventScroll: true });
       }
-    } else if (mobile.matches || fromSearch) content.focus({ preventScroll: true });
+    } else content.focus({ preventScroll: true });
   }
+  let searchOrigin = '',
+    scrollOrigin = 0;
   function open(section) {
+    searchOrigin = '';
+    scrollOrigin = 0;
     input.value = '';
     search();
-    if (!section && mobile.matches) {
+    if (!section) {
       showIndex(true);
+      if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
       return;
     }
-    return navigate(section || last || 'meetings', null, true);
+    return navigate(section, null, true);
   }
   function init() {
     modal = $('settingsModal');
@@ -1241,7 +1258,13 @@ window.noteSettings = (() => {
       menus
         .map(
           ([key, title, desc, path], i) =>
-            (i === 0 ? '<h3>노트 관리</h3>' : i === 5 ? '<h3>연결과 도구</h3>' : '') +
+            (i === 0
+              ? '<h3>노트</h3>'
+              : i === 3
+                ? '<h3>가져오기와 동기화</h3>'
+                : i === 6
+                  ? '<h3>AI와 도구</h3>'
+                  : '') +
             `<button type="button" data-settings="${key}">${icon(path)}<span>${title}<small>${desc}</small></span>${icon(key === 'pair' ? 'M6 18 18 6M7 6h11v11' : 'm9 5 7 7-7 7')}</button>`,
         )
         .join('') +
@@ -1276,8 +1299,14 @@ window.noteSettings = (() => {
       }
     };
     const toIndex = () => {
+      ++ticket;
       showIndex(true);
-      (home.querySelector('[aria-current=true]') || input).focus({ preventScroll: true });
+      input.value = searchOrigin;
+      search();
+      $('sdLinks').scrollTop = scrollOrigin;
+      (input.value ? input : home.querySelector('[aria-current=true]') || input).focus({
+        preventScroll: true,
+      });
     };
     back.onclick = toIndex;
     modal.addEventListener('cancel', (e) => {
@@ -1286,7 +1315,7 @@ window.noteSettings = (() => {
         input.value = '';
         search();
         input.focus();
-      } else if (mobile.matches && !back.hidden) {
+      } else if (!back.hidden) {
         e.preventDefault();
         toIndex();
       } else if (!warnIfDirty()) e.preventDefault();
@@ -1301,18 +1330,61 @@ window.noteSettings = (() => {
       // Do not retain connection forms or unsaved tokens after dismissal.
       content.replaceChildren();
     });
-    mobile.addEventListener('change', () => {
-      if (!modal.open) return;
-      if (!mobile.matches && !content.children.length) navigate(last || 'meetings');
-      else showIndex(!content.children.length);
-    });
+  }
+  function revealService(row) {
+    const list = row.closest('.meeting-apps');
+    if (!list) return;
+    if (row.dataset.connectionState === 'disconnected') list.classList.add('show-all');
+    for (const other of list.querySelectorAll(
+      '.meeting-app:has([data-integration-toggle][aria-expanded=true])',
+    )) {
+      if (row !== other) setIntegrationDetailOpen(other, false);
+    }
+    list.dispatchEvent(new Event('serviceschange'));
   }
   function integrations(panel) {
+    const grid = panel.querySelector('.meeting-apps');
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'sd-services';
+    grid.after(more);
+    const refresh = () => {
+      const count = grid.querySelectorAll('[data-connection-state=disconnected]').length;
+      const expanded = grid.classList.contains('show-all');
+      for (const row of grid.querySelectorAll('.meeting-app')) {
+        const btn = row.querySelector('[data-integration-toggle]');
+        if (btn && btn.getAttribute('aria-expanded') !== 'true')
+          btn.textContent = row.dataset.connectionState === 'disconnected' ? '연결' : '관리';
+      }
+      more.hidden = !count || count === grid.children.length;
+      grid.classList.toggle('useful-first', !more.hidden);
+      more.setAttribute('aria-expanded', String(expanded));
+      more.textContent = expanded ? '연결하지 않은 서비스 접기' : `＋ 서비스 연결하기 (${count})`;
+    };
+    more.onclick = () => {
+      grid.classList.toggle('show-all');
+      refresh();
+      if (grid.classList.contains('show-all'))
+        grid.querySelector('[data-connection-state=disconnected] [data-integration-toggle]')?.focus();
+    };
+    grid.addEventListener('serviceschange', refresh);
+    new MutationObserver(refresh).observe(grid, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ['data-connection-state'],
+    });
+    grid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-integration-toggle]');
+      if (btn && btn.getAttribute('aria-expanded') !== 'true')
+        revealService(btn.closest('.meeting-app'));
+    });
+    refresh();
     for (const toggle of panel.querySelectorAll('[data-integration-toggle]')) {
-      toggle.textContent = '관리';
+      toggle.textContent =
+        toggle.closest('.meeting-app').dataset.connectionState === 'disconnected' ? '연결' : '관리';
       toggle.setAttribute(
         'aria-label',
-        toggle.closest('article')?.querySelector('h4')?.textContent + ' 관리',
+        toggle.closest('.meeting-app')?.querySelector('h4')?.textContent + ' 연결 관리',
       );
     }
     const row = panel.querySelector('#plaudCard'),
@@ -1343,6 +1415,17 @@ window.noteSettings = (() => {
   }
   function defaults(card) {
     const save = card.querySelector('#saveWorkspaceDefaultsBtn');
+    const box = card.querySelector('.settings-defaults-box');
+    const titles = ['녹음', '기본 요약 양식'];
+    [box.querySelector('.settings-switch-row'), box.querySelector('.template-defaults-grid')].forEach(
+      (row, i) => {
+        const head = document.createElement('h4');
+        head.className = 'sd-group';
+        head.textContent = titles[i];
+        row.before(head);
+      },
+    );
+    save.textContent = '변경 사항 저장';
     const options = [...card.querySelectorAll('.template-defaults-grid>div')];
     const capture = () =>
       Array.from(card.querySelectorAll('input[type=checkbox]'), (n) => (n.checked ? '1' : '0')).join('');
@@ -1383,4 +1466,119 @@ window.noteSettings = (() => {
     btn._recordSaved?.();
   }
   return { init, open, mark, defaults, saved, integrations, plaud };
+})();
+
+// Keep the server-backed view buttons and editor. A document has a single view chooser and a quick return to its source.
+window.noteReading = (() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  let lastNote = '',
+    lastSummary = '';
+  function close() {
+    for (const [id, panel] of [
+      ['rdInfo', 'rdProperties'],
+      ['rdSwitch', 'rdChoices'],
+    ]) {
+      $(id)?.setAttribute('aria-expanded', 'false');
+      if ($(panel)) $(panel).hidden = true;
+    }
+  }
+  function toggle(btn, panel) {
+    const show = panel.hidden;
+    close();
+    closeToolsMenu();
+    if (!show) return;
+    btn.setAttribute('aria-expanded', 'true');
+    panel.hidden = false;
+    const first = panel.querySelector('.vtab.active') || panel.querySelector('button');
+    if (first) first.focus({ preventScroll: true });
+    if (panel.id === 'rdChoices' && first) $('viewTabs').scrollTop = Math.max(0, first.offsetTop - 48);
+  }
+  function date() {
+    if (!$('rdWhen')) return;
+    $('rdWhen').textContent = $('docTiming').textContent;
+    $('rdInfo').setAttribute(
+      'aria-label',
+      `노트 정보 · ${$('rdWhen').textContent} · 날짜, 분류, 시리즈 편집`,
+    );
+  }
+  function update() {
+    const box = $('viewTabs'),
+      btn = $('rdSwitch'),
+      direct = $('rdSource');
+    const keys = [...box.querySelectorAll('[data-view-key]')].map((b) => b.dataset.viewKey);
+    const current = state.activeView;
+    if (lastNote !== state.currentId) {
+      lastNote = state.currentId;
+      lastSummary = '';
+    }
+    const source = keys.find((k) => k === 'refined') || keys.find((k) => k === 'raw');
+    if (current !== source && current !== 'raw' && current !== 'refined' && keys.includes(current))
+      lastSummary = current;
+    const summary = keys.includes(lastSummary)
+      ? lastSummary
+      : keys.find((k) => k !== 'raw' && k !== 'refined') || keys.find((k) => k !== source);
+    const next = current === source ? summary : source;
+    btn.firstElementChild.textContent = current ? viewLabel(current) : '양식 선택';
+    btn.setAttribute('aria-label', `${btn.firstElementChild.textContent} · 보기 전환 및 요약 만들기`);
+    direct.hidden = !next;
+    if (next) {
+      direct.textContent = viewLabel(next);
+      direct.title = direct.textContent;
+      direct.onclick = () => selectView(next);
+    }
+  }
+  function mount(header) {
+    close();
+    closeToolsMenu();
+    date();
+    update();
+    const info = $('rdInfo'),
+      switcher = $('rdSwitch');
+    if (info) info.onclick = () => toggle(info, $('rdProperties'));
+    switcher.onclick = () => toggle(switcher, $('rdChoices'));
+    $('createBtn').onclick = () => close();
+  }
+  function annotations(card) {
+    const entry = card.querySelector('.note-annotations-entry-bar');
+    if (entry) $('itemControls').prepend(entry);
+  }
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!e.target.closest('.rd-info,#rdSwitch,#rdChoices,#viewContextMenu,#noteTimingDialog')) close();
+    },
+    true,
+  );
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (
+        e.key !== 'Escape' ||
+        document.querySelector('dialog[open]') ||
+        (typeof viewMenuTarget !== 'undefined' && viewMenuTarget)
+      )
+        return;
+      const trigger =
+        $('rdInfo')?.getAttribute('aria-expanded') === 'true'
+          ? $('rdInfo')
+          : $('rdSwitch')?.getAttribute('aria-expanded') === 'true'
+            ? $('rdSwitch')
+            : $('toolsMenu')?.classList.contains('show')
+              ? $('toolsBtn')
+              : null;
+      if (trigger) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        closeToolsMenu();
+        trigger.focus({ preventScroll: true });
+      }
+    },
+    true,
+  );
+  document.addEventListener('focusin', (e) => {
+    if (!e.target.closest('#rdChoices,#rdSwitch,.rd-info,#viewContextMenu,dialog')) close();
+  });
+  return { mount, annotations, update, close, date };
 })();
