@@ -59,25 +59,73 @@ def _apply(db, owner, body, index):
         if key and db.total_changes != before:
             db.execute('UPDATE projects SET rev=rev+1 WHERE owner=? AND key=?', (owner, key))
 
+    def parent_of(key):
+        return parents.get(key, '')
+
+    def depth(key):
+        seen = set()
+        while key:
+            if key in seen or len(seen) >= 24:
+                raise Conflict('자기 자신이나 하위 폴더로 옮길 수 없어요. 최대 24단계까지 만들 수 있어요.')
+            seen.add(key)
+            key = parent_of(key)
+        return len(seen)
+
+    def label(parent, name):
+        # Keep the original root namespace. User names cannot contain newlines.
+        return ((parent + '\n') if parent else '') + name.casefold()
+
+    def create(title, parent, ids):
+        if not isinstance(parent, str):
+            raise ValueError
+        if parent:
+            require(parent)
+        key = secrets.token_hex(12)
+        parents[key] = parent
+        depth(key)
+        db.execute('INSERT INTO projects VALUES (?,?,?,?,0)', (owner,key,title,label(parent,title)))
+        db.execute('INSERT INTO folder_parents VALUES (?,?,?)',(owner,key,parent))
+        link(key,ids,True)
+        return key
+
+    parents = dict(db.execute('SELECT project,parent FROM folder_parents WHERE owner=?',(owner,)))
     if action == 'create':
-        title = _name(body.get('name'))
         ids = _ids(body.get('ids', []), empty=True)
         check_notes(ids)
-        key = secrets.token_hex(12)
-        db.execute('INSERT INTO projects VALUES (?,?,?,?,0)', (owner, key, title, title.casefold()))
-        link(key, ids, True)
-        return key
-    if action in ('rename', 'delete'):
+        return create(_name(body.get('name')), body.get('parent',''), ids)
+    if action in ('rename', 'delete', 'move-folder'):
         key = body.get('project')
         if require(key) != body.get('rev'):
-            raise Conflict('다른 기기에서 바뀐 프로젝트예요. 새 목록을 확인한 뒤 다시 시도하세요.')
-        if action == 'rename':
-            title = _name(body.get('name'))
-            db.execute('UPDATE projects SET name=?,folded=?,rev=rev+1 WHERE owner=? AND key=?',
-                       (title, title.casefold(), owner, key))
+            raise Conflict('다른 기기에서 바뀐 폴더예요. 새로고침 후 다시 시도하세요.')
+        if action == 'delete':
+            if key in parents.values():
+                raise Conflict('하위 폴더를 먼저 다른 곳으로 옮겨 주세요.')
+            db.execute('DELETE FROM links WHERE owner=? AND project=?', (owner,key))
+            db.execute('DELETE FROM folder_parents WHERE owner=? AND project=?',(owner,key))
+            db.execute('DELETE FROM projects WHERE owner=? AND key=?', (owner,key))
         else:
-            db.execute('DELETE FROM links WHERE owner=? AND project=?', (owner, key))
-            db.execute('DELETE FROM projects WHERE owner=? AND key=?', (owner, key))
+            if action == 'move-folder':
+                parent = body.get('parent')
+                if not isinstance(parent,str):
+                    raise ValueError
+                if parent:
+                    require(parent)
+                parents[key] = parent
+                for child in parents:
+                    depth(child)
+                db.execute('INSERT OR REPLACE INTO folder_parents VALUES (?,?,?)',(owner,key,parent))
+                title = db.execute('SELECT name FROM projects WHERE owner=? AND key=?',(owner,key)).fetchone()[0]
+            else:
+                title = _name(body.get('name'))
+            db.execute('UPDATE projects SET name=?,folded=?,rev=rev+1 WHERE owner=? AND key=?',
+                       (title,label(parent_of(key),title),owner,key))
+    elif action == 'archive':
+        ids = _ids(body.get('ids'))
+        if type(body.get('on')) is not bool:
+            raise ValueError
+        if body['on']:
+            check_notes(ids)
+        link('@archive', ids, body['on'])
     elif action == 'favorite':
         ids = _ids(body.get('ids'))
         if type(body.get('on')) is not bool:
@@ -118,16 +166,22 @@ def library(state: Path, index: Path, login: str, body=None):
                       rev INTEGER, PRIMARY KEY(owner,key), UNIQUE(owner,folded))''')
         db.execute('''CREATE TABLE IF NOT EXISTS links(owner TEXT, project TEXT, note TEXT,
                       PRIMARY KEY(owner,project,note))''')
+        db.execute('CREATE TABLE IF NOT EXISTS folder_parents(owner TEXT,project TEXT,parent TEXT,PRIMARY KEY(owner,project))')
         created = _apply(db, owner, body, index) if body is not None else None
         projects = {k: {'id':k, 'name':name, 'rev':rev, 'ids':[]} for k,name,rev in db.execute(
             'SELECT key,name,rev FROM projects WHERE owner=? ORDER BY rowid',(owner,))}
-        favorites = []
+        for key,parent in db.execute('SELECT project,parent FROM folder_parents WHERE owner=?',(owner,)):
+            if key in projects and parent in projects:
+                projects[key]['parent'] = parent
+        favorites, archived_ids = [], []
         for k,note in db.execute('SELECT project,note FROM links WHERE owner=? ORDER BY rowid',(owner,)):
             if not k:
                 favorites.append(note)
+            elif k == '@archive':
+                archived_ids.append(note)
             elif k in projects:
                 projects[k]['ids'].append(note)
-        return {'ok': True, 'projects':list(projects.values()), 'favorites':favorites, 'created':created}
+        return {'ok': True, 'projects':list(projects.values()), 'favorites':favorites, 'archived':archived_ids, 'created':created}
 
 
 def handle(handler, engine, *, write=False):
@@ -139,7 +193,7 @@ def handle(handler, engine, *, write=False):
     except Conflict as e:
         return handler.send_json(409, {'ok':False,'error':str(e)})
     except sqlite3.IntegrityError:
-        return handler.send_json(409, {'ok':False,'error':'이미 같은 이름의 프로젝트가 있어요.'})
+        return handler.send_json(409, {'ok':False,'error':'같은 위치에 같은 이름의 폴더가 있어요.'})
     except (ValueError, TypeError, RecursionError):
         return handler.send_json(400, {'ok':False,'error':'프로젝트 이름 또는 선택한 노트를 확인하세요.'})
     except (OSError, sqlite3.Error):
@@ -174,3 +228,32 @@ def add_source(item, root):
         return
     if name:
         item['source_type'] = name
+
+
+def archived(state, login):
+    path = state / 'organizer.sqlite'
+    if path.is_symlink():
+        raise ValueError('분류 저장소 경로를 확인하세요.')
+    if not path.exists():
+        return set()
+    owner = hashlib.sha256(('login:'+login.casefold() if login else 'local').encode()).hexdigest()
+    with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
+        return {row[0] for row in db.execute("SELECT note FROM links WHERE owner=? AND project='@archive'", (owner,))}
+
+
+def question_ids(engine, login, ids=None, *, from_archive=False):
+    hidden = archived(engine.STATE_DIR,login)
+    if ids is not None:
+        selected = _ids(ids)
+        if any((key in hidden) != from_archive for key in selected):
+            raise Conflict('보관 상태가 바뀌었어요. 목록에서 다시 선택해 주세요.')
+        return selected
+    if from_archive:
+        raise Conflict('질문할 보관 노트를 선택하세요.')
+    if not hidden:
+        return None
+    with closing(sqlite3.connect(engine.DB_PATH.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+        visible = [key for key, in db.execute('SELECT id FROM items') if key not in hidden]
+    if not visible:  # [] or None means the entire index to the retrieval engine.
+        raise Conflict('보관함 밖에 검색할 자료가 없어요.')
+    return visible

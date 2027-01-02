@@ -896,11 +896,21 @@ class NotesHandler(BaseHTTPRequestHandler):
         history = pending["messages"]
         selected = pending["quote"]
         try:
+            hidden = notes_projects.archived(ne.STATE_DIR, self.who())
+            if session.get('item_id') in hidden:
+                raise TutorSessionError(409, '보관함에서 노트를 선택한 후 질문하세요.')
+            scope_ids = {}
+            if hidden and (mode == 'search' or session.get('scope') != 'note'):
+                try:
+                    scope_ids = {'item_ids': notes_projects.question_ids(ne, self.who())}
+                except notes_projects.Conflict as exc:
+                    raise TutorSessionError(409,str(exc)) from exc
+                history = []  # Earlier replies may quote a now archived source.
             session_kind = session.get("kind") or "tutor"
             if mode == "search":
                 if session_kind != "search":
                     raise TutorSessionError(400, "검색 세션에서만 검색할 수 있습니다.")
-                hits = _call_engine(ne.rag_search, question.strip(), category=category.strip(), top_k=8)
+                hits = _call_engine(ne.rag_search, question.strip(), category=category.strip(), top_k=8, **scope_ids)
                 result = store.complete(owner, session_id, request_id, lease, "",
                                         hits if isinstance(hits, list) else [])
             else:
@@ -918,7 +928,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                                               mode=mode, history=history, view_key=session["view_key"], cite=True, **backend)
                     else:
                         answer = _call_engine(ne.rag_ask, question.strip(), history=history, quote=selected,
-                                              category=category.strip(), **backend)
+                                              category=category.strip(), **scope_ids, **backend)
                 content = answer.get("answer") if isinstance(answer, dict) and answer.get("ok") else None
                 if not isinstance(content, str) or not content.strip():
                     raise ValueError("Empty tutor answer")
@@ -1082,6 +1092,9 @@ class NotesHandler(BaseHTTPRequestHandler):
             cat = (q.get("category") or [""])[0]
             source_category = (q.get("source_category") or [""])[0]
             items = ne.search_items(query=query, kind=kind, category=cat, limit=-1, source_category=source_category)
+            archived = notes_projects.archived(ne.STATE_DIR, self.who())
+            show_archive = q.get('archive') == ['1']
+            items = [it for it in items if (it.get('id') in archived) == show_archive]
             include_source = q.get("library") == ["1"]
             for item in items:
                 _add_audio_availability(item, item)
@@ -1494,13 +1507,19 @@ class NotesHandler(BaseHTTPRequestHandler):
             jid = start_job("rag_reindex", lambda: _call_engine(ne.build_rag_index, **payload))
             return self.send_json(202, {"ok": True, "job_id": jid})
 
+        if path in ('/api/rag/search', '/api/rag/ask'):
+            try:
+                allowed_ids = notes_projects.question_ids(ne,self.who(),body.get('item_ids'),
+                    from_archive=body.get('archive_selection') is True and path == '/api/rag/ask')
+            except ValueError as exc:
+                return self.send_json(409, {'ok':False,'error':str(exc) or '질문할 자료를 다시 선택하세요.'})
         if path == "/api/rag/search":
             payload = {
                 "query": str(body.get("query") or ""),
                 "top_k": int(body.get("top_k") or 8),
                 "kind": str(body.get("kind") or ""),
                 "category": str(body.get("category") or ""),
-                "item_ids": body.get("item_ids") or None,
+                "item_ids": allowed_ids,
             }
             hits = _call_engine(ne.rag_search, **payload)
             return self.send_json(200, {"ok": True, "hits": hits})
@@ -1511,7 +1530,7 @@ class NotesHandler(BaseHTTPRequestHandler):
                 "top_k": int(body.get("top_k") or 8),
                 "kind": str(body.get("kind") or ""),
                 "category": str(body.get("category") or ""),
-                "item_ids": body.get("item_ids") or None,
+                "item_ids": allowed_ids,
             }
             res = _call_engine(ne.rag_ask, **payload)
             return self.send_json(200, res)
@@ -1663,6 +1682,8 @@ class NotesHandler(BaseHTTPRequestHandler):
                     "mode": str(body.get("mode") or "free"),
                     "history": body.get("history") or [],
                 }
+                if item_id in notes_projects.archived(ne.STATE_DIR, self.who()):
+                    return self.send_json(409, {'ok':False,'error':'보관함에서 노트를 선택한 후 질문하세요.'})
                 res = _call_engine(ne.ask_tutor, **payload)
                 return self.send_json(200, res)
 

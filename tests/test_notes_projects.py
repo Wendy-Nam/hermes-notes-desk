@@ -22,6 +22,50 @@ class ProjectTest(unittest.TestCase):
     def call(self, user='a', **body):
         return library(self.path, self.index, user, body or None)
 
+    def test_folder_tree_moves_delete_and_cycles(self):
+        p = self.call(action='create',name='수업')['created']
+        q = self.call(action='create',name='수업',parent=p)['created']
+        c = self.call(action='create',name='요약',parent=q,ids=['2'])['created']
+        with self.assertRaises(Conflict):
+            self.call(action='move-folder',project=p,rev=0,parent=c)
+        with self.assertRaises(Conflict):
+            self.call('other',action='create',name='복사',parent=c)
+        with self.assertRaises(Conflict):
+            self.call(action='delete',project=q,rev=0)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.call(action='move-folder',project=q,rev=0,parent='')
+        self.call(action='move-folder',project=c,parent=p,rev=1)
+        with self.assertRaises(Conflict):
+            self.call(action='rename',project=c,name='수정',rev=1)
+        self.call(action='rename',project=c,name='수정',rev=2)
+        self.call(action='delete',project=q,rev=0)
+        self.assertEqual(self.call()['projects'][-1]['parent'],p)
+        self.assertEqual(self.call()['projects'][-1]['ids'],['2'])
+        self.assertEqual(self.index.read_bytes(),self.original)
+
+    def test_archives_preserve_links_and_limit_questions(self):
+        from notes_projects import question_ids, archived
+        from types import SimpleNamespace
+        e=SimpleNamespace(STATE_DIR=self.path, DB_PATH=self.index)
+        self.call(action='create',name='참조',ids=['0'])
+        self.call(action='favorite',ids=['0'],on=True)
+        self.call(action='archive',on=True,ids=['0'])
+        self.assertEqual(archived(self.path,'A'),{'0'})
+        self.assertEqual(archived(self.path,'B'),set())
+        self.assertNotIn('0',question_ids(e,'a'))
+        with self.assertRaises(Conflict): question_ids(e,'a',['0'])
+        with self.assertRaises(Conflict): question_ids(e,'a',['0','1'],from_archive=True)
+        with self.assertRaises(Conflict): question_ids(e,'a',None,from_archive=True)
+        with self.assertRaises(ValueError): question_ids(e,'a',[])
+        self.assertEqual(question_ids(e,'a',['0'],from_archive=True),['0'])
+        all_ids=[str(i)for i in range(32)]
+        self.call(action='archive',on=True,ids=all_ids)
+        with self.assertRaises(Conflict): question_ids(e,'a')
+        restored=self.call(action='archive',on=False,ids=all_ids)
+        self.assertEqual(restored['favorites'],['0'])
+        self.assertEqual(restored['projects'][0]['ids'],['0'])
+        self.assertEqual(self.index.read_bytes(),self.original)
+
     def test_separate_login_and_idempotent_favorite(self):
         self.assertEqual(self.call()['favorites'], [])
         self.assertFalse((self.path / 'organizer.sqlite').exists())

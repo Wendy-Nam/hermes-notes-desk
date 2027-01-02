@@ -1861,10 +1861,6 @@ if (location.hash.startsWith('#nd-share=')) {
 
       <div class="reader-wrap" id="readerWrap" onscroll="onReaderScroll()">
         <div class="video-bar" id="videoBar" hidden>
-          <div class="video-bar-head">
-            <button type="button" class="btn btn-sm" id="videoToggle" aria-expanded="false" aria-controls="videoFrame">영상 보기</button>
-            <span class="form-note">타임스탬프를 누르면 이 화면에서 그 시점부터 재생합니다.</span>
-          </div>
           <div class="video-frame" id="videoFrame">
             <div class="video-float-bar" id="videoFloatBar" title="끌어서 옮기기">
               <span aria-hidden="true">⋮⋮</span><span class="video-float-title">영상</span>
@@ -2257,6 +2253,10 @@ if (location.hash.startsWith('#nd-share=')) {
       </button>
       <input type="file" id="audioInput" hidden accept=".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus,.webm,.mp4"/>
     </div>
+    <section id="pastePane" hidden>
+      <div id="pasteDrafts"></div>
+      <button id="pasteMore" type="button">＋ 글 하나 더</button>
+    </section>
     <div id="ingestFileField">
       <button class="dropzone" type="button" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
@@ -2264,6 +2264,7 @@ if (location.hash.startsWith('#nd-share=')) {
         <small><span class="nd-drag-copy">여기로 끌어놓거나 </span>기기에서 선택하세요 · PDF 여러 개 가능</small>
       </button>
       <div id="ndPicked" hidden></div>
+      <button type="button" id="addMoreText" data-add-text hidden>＋ 텍스트도 추가</button>
       <div id="ndDocumentBatch" hidden>
         <label for="ndBatchMode">노트 만들기</label>
         <select id="ndBatchMode" onchange="updateBatchHint()">
@@ -2292,6 +2293,7 @@ if (location.hash.startsWith('#nd-share=')) {
     <div class="nd-intake-actions" id="intakeActions">
       <button id="resumeFiles" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6l2 2h10v12H3z"/></svg><span></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
       <button id="resumeAudio" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m5-9v14m4-16v18m5-14v10m4-6v2"/></svg><span></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+      <button type="button" data-add-text><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 12h8M8 16h5"/></svg><span id="pasteAction">텍스트 붙여넣기</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
       <button id="startLive" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 12a7 7 0 0 0 14 0m-7 7v3"/></svg><span>직접 녹음</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
       <button id="startResearch" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0zm-2 5 6 6"/></svg><span>웹에서 자료 찾기</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     </div>
@@ -3724,6 +3726,9 @@ function transformDetailBullets(markdown) {
       continue;
     }
     if (fence) { out.push(line); continue; }
+    // Some generators repeat the heading marker. Keep fenced and indented code literal.
+    const fixed = line.replace(/^( {0,3})(#{1,6})[ \t]+(?:\2[ \t]+)+(?=\S)/, '$1$2 ');
+    if (fixed !== line) { out.push(fixed); inDetails = /상세\s*정보|details/i.test(fixed); inPara = false; continue; }
     const heading = line.match(/^\s{0,3}#{1,6}\s+(.*)$/);
     if (heading) {
       inDetails = /상세\s*정보|details/i.test(heading[1]);
@@ -4116,6 +4121,9 @@ function renderDocHeaderHtml(meta) {
     <header class="doc-header${meetSource ? " with-source" : ""}">
       <textarea rows="1" class="doc-headline" id="docTitle" oninput="autoResizeTitle(this)" onchange="saveItemMeta('title',this)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" aria-label="문서 제목">${escapeHtml(visibleNoteTitle(meta) || state.currentId || "")}</textarea>
       <div class="doc-byline">
+        ${youtubeVideoId(meta) ? `<button type="button" id="videoToggle" aria-expanded="${document.getElementById('videoBar').classList.contains('open')}" aria-controls="videoFrame" onclick="toggleNoteVideo()">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M5 3.5v13L16 10Z"/></svg>
+          <span>${document.getElementById('videoBar').classList.contains('open')?'영상 접기':'영상 재생'}</span></button>` : ''}
         <div class="rd-info">
           <button type="button" id="rdInfo" aria-controls="rdProperties" aria-expanded="false" title="노트 정보 · 날짜, 분류, 시리즈 편집">
             <span class="rd-caption"><span class="rd-class" id="rdClass">${escapeHtml(noteClassLabel(meta))}</span><span>·</span><span id="rdWhen"></span></span>
@@ -4412,8 +4420,10 @@ function setVideoOpen(open) {
   const bar = document.getElementById("videoBar");
   bar.classList.toggle("open", open);
   const toggle = document.getElementById("videoToggle");
-  toggle.textContent = open ? "영상 접기" : "영상 보기";
-  toggle.setAttribute("aria-expanded", String(open));
+  if (toggle) {
+    toggle.querySelector('span').textContent = open ? '영상 접기' : '영상 재생';
+    toggle.setAttribute('aria-expanded', String(open));
+  }
   if (!open) youtubeCommand("pauseVideo");
 }
 
@@ -4475,12 +4485,12 @@ function seekVideo(sec, autoplay = true) {
   handle.addEventListener("pointercancel", drop);
 }
 
-document.getElementById("videoToggle").addEventListener("click", () => {
-  const bar = document.getElementById("videoBar");
-  if (bar.classList.contains("open")) setVideoOpen(false);
-  else if (!document.getElementById("videoPlayer").getAttribute("src")) seekVideo(0, false);
-  else setVideoOpen(true);
-});
+function toggleNoteVideo() {
+  const bar = document.getElementById('videoBar');
+  if (bar.classList.contains('open')) return setVideoOpen(false);
+  if (!document.getElementById('videoPlayer').getAttribute('src')) seekVideo(0, true);
+  else {setVideoOpen(true);youtubeCommand('playVideo');}
+}
 
 function youtubeLinkSeconds(link) {
   const id = document.getElementById("videoBar").dataset.videoId;
@@ -10492,6 +10502,38 @@ function isYoutubeIngestUrl(value) {
   catch { return false; }
 }
 
+const textDrafts = document.getElementById('pasteDrafts');
+function draftRow() {
+  const row=document.createElement('div');row.className='draft-row';
+  row.innerHTML=`<div><input type="text" maxlength="72" aria-label="글 제목" placeholder="제목 (선택)"><button type="button" aria-label="이 글 빼기">×</button></div><textarea aria-label="텍스트 붙여넣기" rows="7" placeholder="복사한 텍스트를 붙여넣거나 직접 작성하세요."></textarea>`;
+  row.querySelector('button').onclick=()=>{
+    if(row.querySelector('textarea').value.trim()&&!confirm('이 글을 선택에서 뺄까요?'))return;
+    row.remove();if(!textDrafts.children.length)draftRow();updateIngestControls();
+  };
+  textDrafts.append(row);return row.querySelector('textarea');
+}
+function filledDrafts(){return [...textDrafts.children].filter(x=>x.querySelector('textarea').value.trim())}
+function stageText(){
+  const rows=filledDrafts();if(!rows.length)return;
+  const files=rows.map((row,i)=>{
+    const text=row.querySelector('textarea').value;
+    const label=(row.querySelector('input').value.trim()||text.trim().split(/\r?\n/)[0].replace(/^#+\s*/,'').slice(0,40)||`글 ${i+1}`)
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').trim().slice(0,72)||`글 ${i+1}`;
+    return new File([text],label+'.txt',{type:'text/plain;charset=utf-8',lastModified:Date.now()+i});
+  });
+  if(files.some(f=>f.size>28*1024*1024))return toast('텍스트 한 건을 28MB 이하로 줄여주세요.');
+  if(ingestFiles.some(f=>AUDIO_FILE_RE.test(f.name)||VIDEO_FILE_RE.test(f.name)))return toast('영상이나 음성은 따로 올려 주세요.');
+  const merged=[...ingestFiles,...files];
+  setImportFiles(merged);
+  textDrafts.replaceChildren();
+  document.querySelector('#ingestModal .nd-add-body').scrollTop=0;
+}
+document.getElementById('pasteMore').onclick=()=>{draftRow().focus()};
+textDrafts.oninput=()=>updateIngestControls();
+for(const button of document.querySelectorAll('[data-add-text]'))button.onclick=()=>{
+  openIngestModal('text');(textDrafts.querySelector('textarea')||draftRow()).focus();
+};
+
 function updateIngestControls() {
   const isRecord = ingestSource === "record";
   liveRecorder?.setVisible(isRecord);
@@ -10502,6 +10544,11 @@ function updateIngestControls() {
   const processing = ["uploading", "running"].includes(recording.status);
   const url = document.getElementById("ingestUrl");
   updateIntakeHeader(home, isAudio, isRecord);
+  const writing=ingestSource==='text';
+  document.getElementById('pastePane').hidden=!writing;
+  document.getElementById('addMoreText').hidden=!isFile||!ingestFiles.length||ingestFiles.some(f=>AUDIO_FILE_RE.test(f.name)||VIDEO_FILE_RE.test(f.name));
+  document.getElementById('pasteAction').textContent=filledDrafts().length?'작성 중인 글 이어쓰기':'텍스트 붙여넣기';
+  if(writing)document.getElementById('ingestHeading').textContent='텍스트 붙여넣기';
   document.getElementById('clearIngestUrl').hidden = !url.value;
   url.disabled = !isUrl;
   document.getElementById("ndAudioBack").hidden = !isAudio || !!recording.jobId || processing;
@@ -10538,6 +10585,10 @@ function updateIngestControls() {
     submit.disabled = isUrl ? !linkValid : !ingestFile || badFile;
   }
   const close = document.getElementById('ingestClose');
+  if(writing){
+    const n=filledDrafts().length;
+    submit.textContent=n>1?`글 ${n}개 선택 목록에 추가`:'선택 목록에 추가';submit.disabled=!n;submit.hidden=false;
+  }
   close.hidden = !isAudio || !processing;
   close.textContent = '백그라운드에서 계속';
   submit.hidden = submit.hidden || (home && !linkValid) || !close.hidden;
@@ -10694,6 +10745,7 @@ document.getElementById('fileInput').addEventListener('change',e=>{
 document.getElementById('ingestForm').addEventListener('submit',e=>{
   e.preventDefault();
   if(!ingest.open || document.getElementById('ingestSubmit').disabled || document.getElementById('ingestSubmit').hidden)return;
+  if(ingestSource==='text'){stageText();return;}
   if(ingestSource==='record'){liveRecorder?.submitDraft();return;}
   if(ingestSource==='audio'){submitRecording();return;}
   if(ingestSource==='home'){submitUrlIngest();return;}

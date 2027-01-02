@@ -6,6 +6,7 @@ window.noteLibrary = (() => {
     book: 'M3 5q4-2 9 0 5-2 9 0v15q-5-2-9 0-5-2-9 0z M12 5v15',
     stack: 'M4 4v16M8 4v16M12 7v13M15 5l5 14',
     star: 'm12 3 2.9 5.8 6.4 1-4.7 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.7-4.5 6.4-1z',
+    archive: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
     inbox: 'M3 13 6 5h12l3 8v6H3z M3 13h5l1.5 2h5l1.5-2h5',
     folder: 'M3 20V5h7l2 3h9v12z',
     plus: 'M5 12h14M12 5v14',
@@ -63,92 +64,96 @@ window.noteLibrary = (() => {
     lastAnswer,
     syncing = false,
     warming = false;
-  // This opt-in lives in the private HTML only. An unconfigured library has no cross-app requests.
-  const lessonsOn = !!document.querySelector('meta[name="moa-lessons"][content="same-origin"]');
-  const requestedProject = lessonsOn ? new URLSearchParams(location.search).get('wsa') : null;
-  let lessonTree = null, smartFolders = [], courseRequest = 0, pendingScope = requestedProject;
-  if (pendingScope && /^(?:lessons|materials|(?:student|group)-[0-9-]+)$/.test(pendingScope)) scope=pendingScope;
-  let directAsk=!!requestedProject && new URLSearchParams(location.search).get('ask')==='1';
-  const opened = new Set(['lessons']);
-  const smart = () => smartFolders.find(f => f.id === scope);
-  const courseFor = id => id && lessonTree?.sessions.find(s => s.note === id);
-  const wsaURL = (sid) => '/wsa/?session=' + encodeURIComponent(sid);
-  async function fromDesk(path, data) {
-    const response = await fetch('/wsa/api/lessons/'+path, {
-      ...(data && {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),
-      cache:'no-store',redirect:'error',mode:'same-origin',credentials:'same-origin',
+  const expanded = new Set();
+  const byId = id => projects.find(p => p.id === id);
+  const children = parent => projects.filter(p => (p.parent||'')===parent);
+  function ancestors(p) {
+    const chain=[];
+    while(p && !chain.includes(p)) { chain.unshift(p); p=byId(p.parent); }
+    return chain;
+  }
+  const fullName = p => ancestors(p).map(n=>n.name).join(' / ');
+  function reveal(p) { for (const a of ancestors(p).slice(0,-1)) expanded.add(a.id); }
+  function folderRows(parent='',depth=0) {
+    if(depth>=24)return '';
+    return children(parent).map(p=>{
+      const id=p.id, nested=projects.some(x=>x.parent===id),open=expanded.has(id);
+      const arrow=nested?`<button type="button" class="ft-toggle" data-lib="fold" data-folder="${id}" aria-controls="children-${id}" aria-expanded="${open}" aria-label="${esc(p.name)} ${open?'접기':'펼치기'}">${svg('arrow')}</button>`:'<i class="ft-spacer"></i>';
+      return `<div class="ft-row" data-folder="${id}" draggable="true">${arrow}<button type="button" data-lib="scope" data-scope="${id}" title="${esc(fullName(p))}" ${scope===id?'aria-current="page"':''}>${svg('folder')}<span>${esc(p.name)}</span></button><button type="button" class="ft-options" data-lib="folderOptions" aria-label="${esc(p.name)} 폴더 메뉴">${svg('more')}</button></div>`+
+        (nested?`<div class="ft-kids" role="group" aria-label="${esc(p.name)}" id="children-${id}" ${open?'':'hidden'}>${open?folderRows(id,depth+1):''}</div>`:'');
+    }).join('');
+  }
+  function paths(exclude){
+    return projects.filter(x=>!exclude||!ancestors(x).includes(exclude)).sort((a,b)=>fullName(a).localeCompare(fullName(b),'ko'));
+  }
+  function moveFolder(p,parent){
+    if(parent===(p.parent||''))return dialog.close();
+    change({action:'move-folder',project:p.id,parent,rev:p.rev},()=>{
+      dialog.close();const moved=byId(p.id);reveal(moved);renderNav();toast('폴더를 옮겼어요.');
     });
-    const result = await response.json();
-    if(!response.ok || !result.ok)throw Error(result.error || 'WSA에 연결하지 못했어요.');
-    return result;
   }
-  async function refreshLessons() {
-    if (!lessonsOn) return;
-    const n=++courseRequest;
-    try {
-      const data=await fromDesk('map');
-      if(n!==courseRequest)return;
-      lessonTree=data;
-      smartFolders=[{id:'lessons',name:'과외 수업',ids:data.sessions.map(s=>s.note).filter(Boolean)},
-        ...data.students,...data.groups,{id:'materials',name:'강의 자료',ids:data.resources}];
-      if(pendingScope && smartFolders.some(f=>f.id===pendingScope)){
-        scope=pendingScope;
-        if(scope.includes('-'))opened.add(scope.split('-')[0]);
-        pendingScope=null;
-        clearFilters();
+  function moveNotes(ids,target,source) {
+    if(!target||target===source)return;
+    const remove=source?[source]:[];
+    change({action:'move-links',ids,add:[target],remove},()=>{
+      dialog.close();endSelect();reveal(byId(target));renderNav();draw();toast(source?'노트를 옮겼어요.':'폴더에 담았어요.');
+    });
+  }
+  function destination(p,ids=[],source='') {
+    const rows=paths(p).filter(x=>x.id!==(p?p.parent:source));
+    modal(p?'폴더 이동':source?'노트 이동':'폴더에 담기',`<label class="lb-input">이동할 위치<input type="search" placeholder="폴더 검색" autofocus></label>`+
+      (p?.parent?btn('toRoot','최상위로 이동','stack','lb-action'):'')+
+      rows.map(x=>`<button type="button" class="lb-action" data-dest="${x.id}">${svg('folder')}<span>${esc(fullName(x))}</span></button>`).join('')+
+      (!rows.length&&!p?.parent?'<p>이동할 다른 폴더가 없어요.</p>':''));
+    const list=dialog.querySelectorAll('[data-dest]');
+    dialog.querySelector('[type=search]').oninput=e=>list.forEach(b=>b.hidden=!b.innerText.toLowerCase().includes(e.target.value.trim().toLowerCase())&&!b.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase()));
+    for(const b of list)b.onclick=()=>p?moveFolder(p,b.dataset.dest):moveNotes(ids,b.dataset.dest,source);
+    const top=dialog.querySelector('[data-lib=toRoot]');if(top)top.onclick=()=>moveFolder(p,'');
+  }
+  function renameHere(p,inRail=false){
+    if(!p||busy)return;
+    const target=inRail?$(`libNav`).querySelector(`[data-scope="${p.id}"]`):$('libTitle');
+    if(!target || target.parentElement.querySelector('.ft-input'))return;
+    const input=document.createElement('input');input.className='ft-input';input.value=p.name;input.maxLength=80;input.setAttribute('aria-label','폴더 이름');
+    target.hidden=true;target.before(input);const row=target.closest('[draggable]');if(row)row.draggable=false;
+    let finished=false;
+    function end(save){
+      if(finished)return;finished=true;const name=input.value.trim();input.remove();target.hidden=false;if(row)row.draggable=true;
+      if(save&&name&&name!==p.name)change({action:'rename',project:p.id,rev:p.rev,name});
+      if(!save)target.focus();
+    }
+    input.onkeydown=e=>{e.stopPropagation();if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();end(e.key==='Enter')}};
+    input.onblur=()=>end(true);input.focus();input.select();
+  }
+  function setupTree(){
+    const nav=$('libNav');
+    $('ftChildren').oncontextmenu=e=>{const p=byId(e.target.closest('[data-child]')?.dataset.child);if(p){e.preventDefault();expanded.add(scope);renderNav();projectMenu(p,true,e)}};
+    nav.oncontextmenu=e=>{const p=byId(e.target.closest('.ft-row')?.dataset.folder);if(p){e.preventDefault();projectMenu(p,true,e)}};
+    nav.ondblclick=e=>{const p=byId(e.target.closest('[data-scope]')?.dataset.scope);if(p)renameHere(p,true)};
+    nav.onkeydown=e=>{
+      const row=e.target.closest('.ft-row'),p=byId(row?.dataset.folder);if(!p)return;
+      if(e.key==='F2'){e.preventDefault();renameHere(p,true)}
+      if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();projectMenu(p,true)}
+      if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+        e.preventDefault();const right=e.key==='ArrowRight';
+        if(right!==expanded.has(p.id)&&children(p.id).length)row.querySelector('.ft-toggle').click();
+        else nav.querySelector(`[data-scope="${right?children(p.id)[0]?.id:p.parent}"]`)?.focus();
       }
-    } catch {
-      if(n!==courseRequest)return;
-      lessonTree=null;smartFolders=[];
-    }
-    renderNav();draw();readerTools();
-  }
-  function lessonNav(link) {
-    if (!lessonsOn) return '';
-    if (!lessonTree) return pendingScope || isSchoolScope() ? btn('refreshLessons','수업 다시 연결','folder','lb-action') : '';
-    const section=(k,title,children)=>`<details class="moa-fold" data-fold="${k}" ${opened.has(k)?'open':''}><summary>${esc(title)}</summary>${children}</details>`;
-    const list=(k,l,values)=>values.length?section(k,`${l} ${values.length}`,values.map(p=>link(p.id,p.name,'folder')).join('')):'';
-    return section('lessons','과외',link('lessons','전체 수업','stack') + list('group','그룹',lessonTree.groups) + list('student','수강생',lessonTree.students) + link('materials','강의 자료','folder') + (lessonTree.sessions.some(s=>s.review) ? btn('reviewLessons',`연결 확인 ${lessonTree.sessions.filter(s=>s.review).length}`,'','lb-action') : ''));
-  }
-  function isSchoolScope(){return /^(?:lessons|materials|(?:student|group)-[0-9-]+)$/.test(scope)}
-  function lessonMenu(id) {
-    if(!lessonTree || !id)return;
-    const s=courseFor(id);
-    const targets=lessonTree.sessions;
-    const title=noteTitle(records.find(n=>n.id===id) || (current()===id && state.detail.meta));
-    modal('WSA에 연결',`<p class="moa-name">${esc(title)}</p>
-      ${s ? `<a class="moa-jump" href="${wsaURL(s.id)}" target="_blank" rel="noopener noreferrer">${esc(s.at.slice(0,10))} · 수업 기록 보기 ↗</a>` : ''}
-      <label class="lb-input">용도<select name="purpose">${s?'':'<option value="record">이 수업의 정리 노트</option>'}<option value="session">수업에 쓸 자료</option><option value="student">수강생 전용 자료</option><option value="all">공통 강의 자료</option></select></label>
-      <label class="lb-input" id="moaFilter">연결 대상<input name="find" placeholder="수업·이름·날짜 검색" autocomplete="off"></label>
-      <select id="moaDest" name="dest" aria-label="연결 대상" required></select><p class="moa-hint">원본을 옮기거나 수강생에게 보내지 않아요.</p>`, '연결', async fd=>{
-        const purpose=fd.get('purpose'), dest=Number(fd.get('dest'));
-        const submit=dialog.querySelector('[type=submit]');if(submit.disabled)return;
-        submit.disabled=true;
-        try {
-          if(purpose==='record'){
-            const result=await fromDesk(dest);
-            if(result.card.note)throw Error('이미 정리 노트가 있어요. 수업 상세에서 변경하세요.');
-            await fromDesk(dest,{revision:result.card.revision,link:id});
-          }else await fromDesk('material',{note:id,...(purpose==='all'?{}:{[purpose]:dest})});
-          if(submit.isConnected)dialog.close();
-          toast('WSA에 연결했어요.');refreshLessons();
-        }catch(e){if(submit.isConnected)$('libError').textContent=e.message;}
-        finally{submit.disabled=false;}
-      });
-    const form=dialog.querySelector('form'), select=$('moaDest');
-    function populate(){
-      const k=form.elements.purpose.value,q=form.elements.find.value.trim().toLowerCase();
-      const teaching=(k==='student'?lessonTree.roster:targets.filter(x=>k!=='record'||!x.note)).map(x=>[x.id,x.name || x.at.slice(0,16).replace('T',' ')+' · '+x.title]).filter(([,name])=>name.toLowerCase().includes(q));
-      select.hidden=select.disabled=$('moaFilter').hidden=k==='all';
-      select.replaceChildren(new Option(teaching.length?'선택하세요':'검색 결과 없음',''),...teaching.map(([id,t])=>new Option(t,id)));
-    }
-    form.elements.purpose.onchange=()=>{form.elements.find.value='';populate()};form.elements.find.oninput=populate;populate();
+    };
+    const title=$('libTitle');title.onclick=()=>renameHere(project());
+    title.onkeydown=e=>{if(['F2','Enter'].includes(e.key)&&project()){e.preventDefault();renameHere(project())}};
+    title.oncontextmenu=e=>{if(project()){e.preventDefault();projectMenu(project(),false,e)}};
   }
 
+  // Generic temporary selection. A broken or empty selection must never become a global question.
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const sharedIds = new Set((fragment.get('selection')||'').split(',').filter(id=>/^[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,179}$/.test(id)));
+  let sharedAsk = fragment.get('ask')==='1';
+  if(fragment.has('selection'))scope='selection';
   const project = () => projects.find((p) => p.id === scope);
   const scopeName = () =>
-    ({ all: '전체 노트', star: '즐겨찾기', loose: '미분류', recent: '최근 본 노트' })[scope] ||
-    smart()?.name || (isSchoolScope() ? '수업 기록' : '') || project()?.name ||
+    ({ archive:'보관함', selection:'선택한 노트', all: '전체 노트', star: '즐겨찾기', loose: '미분류', recent: '최근 본 노트' })[scope] ||
+    project()?.name ||
     '전체 노트';
   const current = () =>
     state.currentId && state.detail && !state.deletedItemIds.has(state.currentId)
@@ -166,13 +171,23 @@ window.noteLibrary = (() => {
             : '녹음');
   const category = (r) =>
     noteClassLabel(r);
-  const selectable = () => records.filter((r) => !state.deletedItemIds.has(r.id));
+  let archived=new Set();
+  const selectable = () => records.filter(r=>!state.deletedItemIds.has(r.id) && archived.has(r.id)===(scope==='archive'));
+  function archiveNotes(ids) {
+    const on=scope!=='archive';
+    change({action:'archive',ids,on},()=>{
+      dialog.close();endSelect();lastAnswer=null;
+      if(on && ids.includes(current())){lastRead=null;$('libResume').hidden=true;}
+      refresh();draw();toast(on?'보관함으로 옮겼어요.':'보관을 해제했어요.');
+    });
+  }
   function scoped() {
     const all = selectable();
-    if (scope === 'all') return all;
+    if (scope === 'selection') return all.filter(n=>sharedIds.has(n.id));
+    if (scope === 'all'||scope==='archive') return all;
     if (scope === 'star') return all.filter((r) => favorites.has(r.id));
     if (scope === 'recent') return recent.map((id) => all.find((r) => r.id === id)).filter(Boolean);
-    const keys = new Set(scope === 'loose' ? [...projects,...smartFolders].flatMap(p=>p.ids) : smart()?.ids || project()?.ids || []);
+    const keys = new Set(scope === 'loose' ? projects.flatMap((p) => p.ids) : project()?.ids || []);
     return all.filter((r) => keys.has(r.id) !== (scope === 'loose'));
   }
   function results() {
@@ -190,10 +205,12 @@ window.noteLibrary = (() => {
     return rows;
   }
   function setOrganizer(data) {
+    archived = new Set(data.archived||[]);
     projects = data.projects;
+    if(project())reveal(project());
     favorites = new Set(data.favorites);
     available = true;
-    if (!project() && !isSchoolScope() && !['all', 'loose', 'recent', 'star'].includes(scope)) {
+    if (!project() && !['selection','archive','all', 'loose', 'recent', 'star'].includes(scope)) {
       scope = 'all';
       endSelect();
     }
@@ -246,7 +263,7 @@ window.noteLibrary = (() => {
     loadError = '';
     if (!loaded) draw();
     try {
-      const data = await reqJson('/api/items?library=1');
+      const data = await reqJson('/api/items?library=1'+(scope==='archive'?'&archive=1':''));
       if (seq !== libraryRequest) return;
       records = data.items;
       loaded = true;
@@ -276,7 +293,7 @@ window.noteLibrary = (() => {
     draw();
     deferred = setTimeout(async () => {
       try {
-        const data = await reqJson('/api/items?q=' + encodeURIComponent(q));
+        const data = await reqJson('/api/items?q=' + encodeURIComponent(q)+(scope==='archive'?'&archive=1':''));
         if (seq !== searchRequest) return;
         matches = new Map(data.items.map((r) => [r.id, r]));
         loadError = '';
@@ -308,10 +325,13 @@ window.noteLibrary = (() => {
     if (loaded) loadError = '';
   }
   function visit(key) {
-    pendingScope=null;directAsk=false;
+    if(scope==='selection' && key!=='selection')history.replaceState(null,'',location.pathname+location.search);
+    if(byId(key))reveal(byId(key));
     endSelect();
     clearFilters();
+    const switched=(scope==='archive')!==(key==='archive');
     scope = key;
+    if(switched){records=[];lastAnswer=null;loaded=false;refresh();}
     sort = 'new';
     renderNav();
     resetRows();
@@ -321,22 +341,15 @@ window.noteLibrary = (() => {
     if (!box.isConnected) return;
     const link = (k, name, glyph) =>
       `<button type="button" data-lib="scope" data-scope="${esc(k)}" ${scope === k ? 'aria-current="page"' : ''}>${svg(glyph)}<span>${esc(name)}</span></button>`;
+    if($('libNav').querySelector('.ft-input'))return;
     const previousTop = $('libNav').scrollTop;
     $('libNav').innerHTML =
       link('all', '전체 노트', 'stack') +
       link('star', '즐겨찾기', 'star') +
-      link('loose', '미분류', 'inbox') + lessonNav(link) +
-      `<div class="lb-section">프로젝트${available && projects.length ? btn('new', '', 'plus', 'lb-icon', '새 프로젝트') : ''}</div>` +
-      (!available
-        ? connecting
-          ? ''
-          : btn('reload', '분류 다시 연결')
-        : projects.map((p) => link(p.id, p.name, 'folder')).join('') ||
-          btn('new', '첫 프로젝트 만들기', '', 'lb-empty-link')) +
+      link('loose', '미분류', 'inbox') + link('archive','보관함','archive') +
+      `<div class="lb-section" data-root title="폴더를 여기로 끌면 최상위로 이동해요">프로젝트${available ? btn('new', '', 'plus', 'lb-icon', '새 프로젝트') : ''}</div>` +
+      (!available ? connecting ? '' : btn('reload','분류 다시 연결') : folderRows()) +
       (recent.length ? `<div class="lb-recent">${link('recent', '최근 본 노트', 'clock')}</div>` : '');
-    $('libNav').querySelectorAll('details[data-fold]').forEach(f=>f.ontoggle=()=>{
-      if(f.isConnected){ if(f.open)opened.add(f.dataset.fold);else opened.delete(f.dataset.fold); }
-    });
     $('libNav').scrollTop = previousTop;
   }
   function resetRows() {
@@ -368,17 +381,23 @@ window.noteLibrary = (() => {
     const total = scoped().length,
       rows = results();
     $('libTitle').textContent = scopeName();
-    $('libProjectMenu').hidden = !project();
-    $('libAsk').hidden = !total || selecting || syncing || !rows.length || !!loadError;
-    if(directAsk && scope===requestedProject && smart() && !loading && loaded && !$('libAsk').hidden && !dialog.open){
-      directAsk=false;
-      queueMicrotask(()=>{ if(!box.hidden && !dialog.open && scope===requestedProject && smart())ask() });
+    $('libTitle').tabIndex = project()?0:-1;
+    $('libTitle').title=project()?'클릭해서 폴더 이름 변경':'';
+    if(sharedAsk && scope==='selection' && loaded && !loading && !loadError && rows.length && !dialog.open){
+      sharedAsk=false;queueMicrotask(()=>{if(scope==='selection' && !dialog.open && !box.hidden) ask()});
     }
-    const askTitle = smart() ? '수업에 질문' : project() && total === rows.length ? '프로젝트에 질문' : '질문';
+    const kids=project() && !selecting && !matches && !kind && !type && !provider && !audio ? children(scope) : [];
+    $('ftChildren').innerHTML=kids.map(c=>`<button type="button" data-child="${c.id}" data-lib="scope" data-scope="${c.id}">${svg('folder')}<span>${esc(c.name)}</span></button>`).join('');
+    $('ftChildren').hidden=!kids.length;
+    $('ftPath').innerHTML=project()?ancestors(project()).slice(0,-1).map(p=>`<button type="button" data-lib="scope" data-scope="${p.id}">${esc(p.name)}</button>`).join(' › '):'';
+    $('ftPath').hidden=!project()?.parent;
+    $('libProjectMenu').hidden = !project();
+    $('libAsk').hidden = scope==='archive'||!total || selecting || syncing || !rows.length || !!loadError;
+    const askTitle = project() && total === rows.length ? '프로젝트에 질문' : '질문';
     $('libAsk').innerHTML = svg('spark') + '<span>' + askTitle + '</span>';
     $('libAsk').setAttribute('aria-label', askTitle + ' · ' + rows.length + '개 노트');
     $('libAsk').title = askTitle;
-    $('libResume').hidden = !current() || selecting;
+    $('libResume').hidden = !current() || selecting || archived.has(current())!==(scope==='archive');
     $('libFilter').setAttribute(
       'aria-pressed',
       String(!!(provider || type || audio || sort !== 'new' || preview)),
@@ -413,7 +432,6 @@ window.noteLibrary = (() => {
           ? '제목순'
           : '오래된순 ↑';
     $('libFeedback').innerHTML = loadError ? esc(loadError) + btn('reload', '다시 시도') : '';
-    if (pendingScope && lessonTree && !smart()) $('libFeedback').textContent='연결된 수업 노트가 아직 없어요.';
     if (!connecting && !available && loaded && !loadError)
       $('libFeedback').innerHTML =
         '프로젝트와 즐겨찾기를 불러오지 못했어요.' + btn('reload', '다시 시도');
@@ -426,6 +444,7 @@ window.noteLibrary = (() => {
             ? '조건에 맞는 노트가 없어요.'
             : scope === 'star'
               ? '별표를 누른 노트가 여기에 모여요.'
+              : scope === 'archive' ? '직접 보관한 노트가 여기에 모여요.'
               : scope === 'loose'
                 ? '분류할 노트가 없어요.'
                 : project()
@@ -442,7 +461,7 @@ window.noteLibrary = (() => {
     $('libRows').innerHTML = rows.length
       ? rows.slice(0, visible).map(rowHtml).join('') +
         (rows.length > visible ? btn('more', '더 보기', '', 'lb-next') : '')
-      : `<div class="lb-blank">${esc(empty)}${next}</div>`;
+      : kids.length && !loadError ? '' : `<div class="lb-blank">${esc(empty)}${next}</div>`;
     $('libBatch').hidden = !selecting;
     if (selecting) {
       const n = selected.size;
@@ -453,7 +472,7 @@ window.noteLibrary = (() => {
         ) +
         `<b>${n}개 선택</b>` +
         (n
-          ? btn('organize', '담기', 'folder') +
+          ? btn('archiveSelection',scope==='archive'?'보관 해제':'보관') + (project()?btn('moveSelected','이동'):'') + btn('organize', '담기', 'folder') +
             btn('ask', '함께 질문') +
             (n > 1 ? btn('rollup', '통합 노트', '', 'lb-primary') : '')
           : '');
@@ -511,9 +530,6 @@ window.noteLibrary = (() => {
     const id = current();
     $('libBack').querySelector('span').textContent = scopeName();
     $('libBack').title = '목록으로 · ' + scopeName();
-    if(lessonsOn && !$('moaSession'))$('rdProperties')?.insertAdjacentHTML('afterbegin','<a id="moaSession" class="moa-jump" hidden target="_blank" rel="noopener noreferrer">WSA 수업 기록 ↗</a>');
-    const jump=$('moaSession');
-    if(jump){const s=courseFor(id);jump.hidden=!s;if(s)jump.href=wsaURL(s.id);else jump.removeAttribute('href');}
     $('libReaderStar').hidden = $('libReaderFolder').hidden = !id || !available;
     $('libReaderStar').setAttribute('aria-pressed', String(favorites.has(id)));
     $('libReaderFolder').title =
@@ -559,7 +575,6 @@ window.noteLibrary = (() => {
     renderNav();
     draw();
     if (!connecting) refreshProjects();
-    refreshLessons();
     refresh();
     $('libTitle').focus({ preventScroll: true });
     if (lastRead) {
@@ -570,7 +585,7 @@ window.noteLibrary = (() => {
   function start() {
     placeRail();
     readerTools();
-    refreshProjects();refreshLessons();
+    refreshProjects();
   }
   async function read(id, view) {
     if (!id || state.deletedItemIds.has(id) || state.openingItemId) return;
@@ -590,7 +605,9 @@ window.noteLibrary = (() => {
   }
   // Each dialog captures its own scope. A refresh in a second tab must not change
   // the set of notes being sent, or promote an empty selection to a global query.
+  function clearPop(){dialog.classList.remove('ft-popup'); dialog.style.removeProperty('left');dialog.style.removeProperty('top')}
   function modal(title, content, accept = '', submit, alert = false) {
+    clearPop();
     dialog.innerHTML = `<form><header><h2 id="libHeading">${esc(title)}</h2>${btn('close', '', 'close', 'lb-icon', '닫기')}</header>
       <div class="lb-body">${content}</div><p id="libError" role="alert"></p>
       ${accept ? `<footer>${btn('close', '취소')}<button class="lb-primary ${alert ? 'lb-danger' : ''}" type="submit">${esc(accept)}</button></footer>` : ''}</form>`;
@@ -604,13 +621,13 @@ window.noteLibrary = (() => {
   }
   function organize(ids) {
     if (!ids.length || !available) return toast('분류를 다시 연결해 주세요.');
-    const rows = projects.map((p) => ({ p, n: ids.filter((id) => p.ids.includes(id)).length }));
+    const rows = paths().map((p) => ({ p, n: ids.filter((id) => p.ids.includes(id)).length }));
     modal(
       ids.length === 1 ? '프로젝트에 담기' : `${ids.length}개 노트 담기`,
       rows
         .map(
           ({ p, n }) =>
-            `<label class="lb-option"><input type="checkbox" name="project" value="${p.id}" ${n === ids.length ? 'checked' : ''}><span>${esc(p.name)}</span>${n && n !== ids.length ? `<small>${n}개 포함</small>` : ''}</label>`,
+            `<label class="lb-option"><input type="checkbox" name="project" value="${p.id}" ${n === ids.length ? 'checked' : ''}><span>${esc(fullName(p))}</span>${n && n !== ids.length ? `<small>${n}개 포함</small>` : ''}</label>`,
         )
         .join('') +
         btn('newWithNotes', '새 프로젝트', 'plus', 'lb-action') +
@@ -636,22 +653,18 @@ window.noteLibrary = (() => {
     dialog.querySelectorAll('input[name=project]').forEach((c, i) => {
       c.indeterminate = !!rows[i].n && rows[i].n !== ids.length;
     });
-    if(lessonTree && ids.length===1){
-      const action=document.createElement('button');action.type='button';action.className='lb-action';action.textContent='WSA 수업·자료 연결';
-      action.onclick=()=>lessonMenu(ids[0]);dialog.querySelector('.lb-body').append(action);
-    }
     dialog.querySelector('[data-lib=newWithNotes]').onclick = () => editProject(null, ids);
   }
-  function editProject(p = null, ids = []) {
+  function editProject(p = null, ids = [], parent = '') {
     modal(
-      p ? '프로젝트 이름 변경' : '새 프로젝트',
+      p ? '프로젝트 이름 변경' : parent ? '새 하위 폴더' : '새 프로젝트',
       `<label class="lb-input">이름<input name="name" autofocus maxlength="80" required value="${esc(p?.name || '')}" placeholder="프로젝트 이름"></label>`,
       p ? '변경' : ids.length ? '만들고 담기' : '만들기',
       (data) => {
         const name = data.get('name').trim();
         if (!name) return ($('libError').textContent = '이름을 입력해 주세요.');
         change(
-          p ? { action: 'rename', name, project: p.id, rev: p.rev } : { action: 'create', name, ids },
+          p ? { action: 'rename', name, project: p.id, rev: p.rev } : { action: 'create', name, ids, parent },
           (result) => {
             dialog.close();
             if (!ids.length && !p) visit(result.created);
@@ -665,16 +678,24 @@ window.noteLibrary = (() => {
       },
     );
   }
-  function projectMenu() {
-    const p = project();
+  function projectMenu(p=project(), inRail=false, event) {
     if (!p) return;
     modal(
       p.name,
-      btn('attach', '기존 노트 담기', 'plus', 'lb-action') +
+      btn('createChild','하위 폴더 만들기','plus','lb-action')+
+      btn('attach','기존 노트 담기','folder','lb-action')+
+      btn('moveFolder','폴더 이동','','lb-action')+
         btn('rename', '이름 변경', '', 'lb-action') +
         btn('delete', '프로젝트 삭제', '', 'lb-action lb-warn'),
     );
-    dialog.querySelector('[data-lib=rename]').onclick = () => editProject(p);
+    if(event && !narrow.matches){
+      dialog.classList.add('ft-popup');
+      dialog.style.left=Math.max(8,Math.min(innerWidth-dialog.offsetWidth-8,event.clientX))+'px';
+      dialog.style.top=Math.max(8,Math.min(innerHeight-dialog.offsetHeight-8,event.clientY))+'px';
+    }
+    dialog.querySelector('[data-lib=rename]').onclick = () => {dialog.close(); renameHere(p,inRail)};
+    dialog.querySelector('[data-lib=moveFolder]').onclick=()=>destination(p);
+    dialog.querySelector('[data-lib=createChild]').onclick=()=>editProject(null,[],p.id);
     dialog.querySelector('[data-lib=attach]').onclick = () => pickExisting(p);
     dialog.querySelector('[data-lib=delete]').onclick = () =>
       modal(
@@ -723,7 +744,8 @@ window.noteLibrary = (() => {
     modal(
       noteTitle(r),
       btn('connect', '프로젝트에 담기', 'folder', 'lb-action') +
-        (lessonTree ? btn('connectLesson',courseFor(r.id)?'WSA 수업·자료':'WSA에 연결','book','lb-action') : '') +
+        btn('archiveNote',scope==='archive'?'보관 해제':'보관함으로 이동','archive','lb-action') +
+        (project()?btn('moveNote','다른 폴더로 이동','','lb-action'):'') +
         (project() ? btn('remove', '이 프로젝트에서 빼기', '', 'lb-action') : '') +
         btn(
           'favorite',
@@ -733,13 +755,14 @@ window.noteLibrary = (() => {
         ) +
         btn('deleteOriginal', '원본 노트 삭제', '', 'lb-action lb-warn'),
     );
-    if(lessonTree)dialog.querySelector('[data-lib=connectLesson]').onclick=()=>lessonMenu(r.id);
+    dialog.querySelector('[data-lib=archiveNote]').onclick=()=>archiveNotes([r.id]);
     dialog.querySelector('[data-lib=connect]').onclick = () => organize([r.id]);
     dialog.querySelector('[data-lib=favorite]').onclick = () => {
       dialog.close();
       favorite(r.id);
     };
     const p = project();
+    if(p)dialog.querySelector('[data-lib=moveNote]').onclick=()=>destination(null,[r.id],p.id);
     if (p)
       dialog.querySelector('[data-lib=remove]').onclick = () =>
         change({ action: 'move-links', ids: [r.id], remove: [p.id] }, () => dialog.close());
@@ -811,6 +834,8 @@ window.noteLibrary = (() => {
     );
   }
   function ask() {
+    const archiveSelection=scope==='archive';
+    if (archiveSelection && !selecting) return;
     const ids = selecting ? [...selected] : results().map((r) => r.id);
     if (!ids.length || syncing || loadError) return;
     const label =
@@ -820,8 +845,7 @@ window.noteLibrary = (() => {
       ' · ' +
       ids.length +
       '개';
-    const key = JSON.stringify([...ids].sort());
-    const lessonScope = smart()?.id;
+    const key = JSON.stringify([archiveSelection,...[...ids].sort()]);
     modal(
       'AI 튜터',
       `<details class="ask-scope"><summary>${esc(label)}</summary>${records
@@ -829,7 +853,7 @@ window.noteLibrary = (() => {
         .map((r) => `<p>${esc(noteTitle(r))}</p>`)
         .join('')}</details>
       <section id="libReply" aria-live="polite"></section>
-      <div id="scopePrompts" class="nd-prompts"><h3>추천 질문</h3>${(smart() ? ['지금까지 어디까지 배웠어?', '확인된 과제와 다음 시간에 다룰 내용은?', '반복해서 막힌 부분을 근거와 함께 알려줘'] : ids.length === 1
+      <div id="scopePrompts" class="nd-prompts"><h3>추천 질문</h3>${(ids.length === 1
         ? ['핵심 내용 세 가지만 알려 줘', '다음에 할 일은 뭐야?']
         : ['공통된 핵심 주제는 뭐야?', '노트마다 달라진 결정은 뭐야?', '남은 일과 담당자를 알려 줘'])
         .map(q=>`<button type="button" data-scope-prompt>${esc(q)}</button>`).join('')}</div>
@@ -845,12 +869,7 @@ window.noteLibrary = (() => {
         pane.parentNode.querySelector('#scopePrompts').hidden = true;
         pane.textContent = '선택한 노트에서 근거를 찾고 있어요…';
         try {
-          if(lessonScope){
-            const data=await fromDesk('map');
-            const live=lessonScope==='lessons'?data.sessions.map(s=>s.note).filter(Boolean):lessonScope==='materials'?data.resources:[...data.students,...data.groups].find(f=>f.id===lessonScope)?.ids||[];
-            if(!ids.every(id=>live.includes(id)))throw Error('수업 연결이 바뀌었어요. 새로고침 후 다시 시도하세요.');
-          }
-          const answer = await postJson('/api/rag/ask', { item_ids: ids, question: text });
+          const answer = await postJson('/api/rag/ask', { item_ids: ids, question: text, archive_selection:archiveSelection });
           if (!pane.isConnected || !dialog.open) return;
           lastAnswer = { key, text, answer };
           renderAnswer(pane, lastAnswer);
@@ -927,13 +946,16 @@ window.noteLibrary = (() => {
       case 'close':
         if (!busy) dialog.close();
         break;
-      case 'reviewLessons': {
-        if (!lessonTree) break;
-        modal('노트 연결 확인',`<p class="moa-hint">수업을 열어 맞는 노트를 선택하거나 연결을 해제하세요.</p>` + lessonTree.sessions.filter(s=>s.review).map(s=>`<a class="moa-jump" href="${wsaURL(s.id)}" target="_blank" rel="noopener noreferrer">${esc(s.at.slice(0,16).replace('T',' '))} · ${esc(s.title)} ↗</a>`).join(''));
-        break;
+      case 'fold': {
+        const id=trigger.dataset.folder;
+        if(expanded.has(id))expanded.delete(id);else expanded.add(id);
+        renderNav();$('libNav').querySelector(`[data-lib=fold][data-folder="${id}"]`)?.focus({preventScroll:true});break;
       }
-      case 'refreshLessons': refreshLessons();break;
+      case 'folderOptions': projectMenu(byId(trigger.closest('.ft-row').dataset.folder),true);break;
+      case 'archiveSelection':archiveNotes([...selected]);break;
+      case 'moveSelected':destination(null,[...selected],scope);break;
       case 'scope':
+        if(trigger.closest('.ft-row') && project() && scope===trigger.dataset.scope&&!box.hidden && !narrow.matches){renameHere(project(),true);break;}
         if (box.hidden) {
           openDesk();
           if (scope === trigger.dataset.scope) break;
@@ -1058,11 +1080,12 @@ window.noteLibrary = (() => {
         <header class="lb-top">${btn('expand', '', 'menu', 'lb-icon', '탐색 열기')}
           <h1 id="libTitle" tabindex="-1">전체 노트</h1>${control('libProjectMenu', 'projectMenu', '', 'more', 'lb-icon', '프로젝트 관리')}
           <span class="lb-gap"></span>${control('libAsk', 'ask', '질문', 'spark')}${btn('ingest', '추가', 'plus', 'lb-primary', '새 노트 추가')}</header>
+        <div id="ftPath" hidden></div>
         <div class="lb-search"><label>${svg('search')}<input type="search" id="libSearch" placeholder="제목이나 본문 검색" aria-label="제목이나 본문 검색"></label>${control('libFilter', 'filters', '필터', 'filter', '', '필터 및 보기')}</div>
         <div class="lb-switch"><div id="libTabs" role="group" aria-label="자료 유형"></div>${control('libChoose', 'choose', '선택')}</div>
         <div id="libFeedback" role="status"></div>
         <div class="lb-caption"><span id="libTotal" aria-live="polite"></span><div id="libTags"></div><span class="lb-gap"></span>${control('libResume', 'resume', '이어서 읽기')}${control('libOrder', 'order', '최신순 ↓')}</div>
-        <section id="libScroll" aria-label="검색 결과"><div id="libRows"></div></section>
+        <section id="libScroll" aria-label="검색 결과"><div id="ftChildren" hidden></div><div id="libRows"></div></section>
         <footer id="libBatch" hidden></footer>
       </main>`;
     dock.hidden = true;
@@ -1083,6 +1106,8 @@ window.noteLibrary = (() => {
       );
     document.documentElement.classList.add('has-library');
     for (const n of [box, dialog, strip, dock]) n.addEventListener('click', onAction);
+    dialog.addEventListener('close',()=>{if(!dialog.open)clearPop()});
+    dialog.addEventListener('click',e=>{if(e.target===dialog&&!busy)dialog.close()});
     dialog.oncancel = (e) => {
       if (busy) e.preventDefault();
     };
@@ -1092,38 +1117,42 @@ window.noteLibrary = (() => {
     };
     input.oncompositionend = search;
     narrow.addEventListener('change', () => placeRail());
-    let dragging = '';
-    box.ondragstart = (e) => {
-      const id = e.target.closest('[data-row]')?.dataset.row;
-      if (!id || selecting || !available) return;
-      dragging = id;
-      e.dataTransfer.effectAllowed = 'copy';
-      e.dataTransfer.setData('text/plain', id);
+    setupTree();
+    let dragging, hover, revealTimer;
+    const unmark=()=>{clearTimeout(revealTimer); hover?.classList.remove('is-over');hover=null};
+    box.ondragstart=e=>{
+      const folder=byId(e.target.closest('.ft-row')?.dataset.folder);
+      const note=e.target.closest('[data-row]')?.dataset.row;
+      if(!available||(!folder&&!note)||busy||selecting)return e.preventDefault();
+      dragging=folder?{folder}:{note,from:project()?.id};
+      e.dataTransfer.effectAllowed=folder||dragging.from?'copyMove':'copy';
+      e.dataTransfer.setData('text/plain',folder?.name||note);
     };
-    const dragTarget = (e) => {
-      const n = e.target.closest('[data-scope]');
-      return dragging && n && projects.some((p) => p.id === n.dataset.scope) ? n : null;
-    };
-    box.ondragover = (e) => {
-      const n = dragTarget(e);
-      if (n) {
-        e.preventDefault();
-        n.classList.add('is-over');
+    function dragTarget(e){
+      if(!dragging)return null;
+      const row=e.target.closest('.ft-row,[data-child]');
+      const folder=byId(row?.dataset.folder||row?.dataset.child);
+      if(!folder)return dragging.folder?.parent?e.target.closest('[data-root]'):null;
+      if(dragging.folder && ancestors(folder).includes(dragging.folder))return null;
+      if(dragging.from===folder.id)return null;
+      return row;
+    }
+    box.ondragover=e=>{
+      const over=dragTarget(e);
+      if(hover!==over)unmark();if(!over)return;
+      e.preventDefault();e.dataTransfer.dropEffect=dragging.folder||dragging.from&&!e.altKey?'move':'copy';
+      if(hover===over)return;
+      hover=over;hover.classList.add('is-over');
+      if(over.dataset.folder&&!expanded.has(over.dataset.folder)&&children(over.dataset.folder).length){
+        revealTimer=setTimeout(()=>{expanded.add(over.dataset.folder);renderNav();},620);
       }
     };
-    box.ondragleave = (e) => e.target.closest('[data-scope]')?.classList.remove('is-over');
-    box.ondragend = () => {
-      dragging = '';
-      box.querySelectorAll('.is-over').forEach((n) => n.classList.remove('is-over'));
-    };
-    box.ondrop = (e) => {
-      const n = dragTarget(e);
-      if (!n) return;
-      e.preventDefault();
-      change({ action: 'move-links', ids: [dragging], add: [n.dataset.scope] }, () =>
-        toast('프로젝트에 담았어요.'),
-      );
-      box.ondragend();
+    box.ondragleave=e=>{if(hover&&!hover.contains(e.relatedTarget))unmark()};
+    box.ondragend=()=>{unmark();dragging=null};
+    box.ondrop=e=>{
+      const dest=dragTarget(e),drag=dragging;box.ondragend();if(!dest)return;
+      e.preventDefault();const target=dest.dataset.folder||dest.dataset.child||'';
+      if(drag.folder)moveFolder(drag.folder,target);else moveNotes([drag.note],target,e.altKey?'':drag.from);
     };
     document.addEventListener('keydown', (e) => {
       if (box.hidden || document.querySelector('dialog[open],.modal-backdrop.show') || e.isComposing)
@@ -1151,7 +1180,7 @@ window.noteLibrary = (() => {
     let timer;
     const revisit = () => {
       clearTimeout(timer);
-      if (!document.hidden && readingLayout.active()) timer = setTimeout(()=>{refreshProjects();refreshLessons()}, 120);
+      if (!document.hidden && readingLayout.active()) timer = setTimeout(refreshProjects, 120);
     };
     window.addEventListener('focus', revisit);
     document.addEventListener('visibilitychange', revisit);
