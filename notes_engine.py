@@ -73,6 +73,7 @@ from notes_study import (
     _duration_minutes, _heuristic_source_scale, _length_guidance, _LECTURE_SECTION_CHARS,
     _DETAILED_MIN_CHARS, _lecture_glossary_hint, _lecture_source_times,
     _ground_lecture_times, _split_lecture_source,
+    _easy_sections, _easy_request_parts, _check_easy_coverage,
 )
 from notes_editing import (
     _EDIT_FILE_MAX,
@@ -3518,30 +3519,34 @@ def generate_view(
         guidance += f"\n[사용자 추가 강조 요청 (원문 근거 규칙을 넘지 않는 범위에서만 반영)]\n{extra_inst}"
 
     def draft(evidence: str, *, detect_limit: bool, section_instruction: str = "", preview: bool = True):
-        prompt = f"{user_msg}\n<source>\n{evidence}\n</source>{section_instruction or guidance}"
+        easy_parts = _easy_sections(evidence) if template_key == "easy" else []
+        source, outline = _easy_request_parts(easy_parts) if easy_parts else (evidence, "")
+        prompt = f"{user_msg}\n<source>\n{source}\n</source>{section_instruction or guidance}"
         glossary_hint = _lecture_glossary_hint(view_glossary, evidence, str(meta.get("title") or ""))
         if glossary_hint:
             prompt += glossary_hint
         if template_key == "easy":
-            # Keep the reader and voice explicit after long transcripts, including context-limit retries.
             prompt += (
-                "\n\n[쉽게 풀어 설명 · 본문만 작성]\n"
-                "이 분야를 전혀 모르는 친구한테 들려줘. 실제 상황부터 보여 주고, 용어는 뜻이 이해된 뒤에만 붙여. "
-                "누가 무엇을 했는지 눈에 보이게 써. 실험 결과와 가설, 설명용 예시는 구분해. "
-                "보고서 말투 대신 자연스러운 반말로 흥미롭게 이어 가. "
-                "원문에 반전이나 모순이 있다면 그 상황만 짧고 신랄하게 꼬집어. 사실을 지어내거나 억지로 웃기진 마. "
-                "처음 보는 약어나 어려운 말이 남았다면 일상적인 말로 바꾼 뒤 완성된 이야기만 보내."
+                "\n\n[쉽게 풀어 설명 · 전체 해설] 자료 전체를 읽지 않은 친구에게 앞·중간·뒤의 모든 주요 주제를 설명해. "
+                "하나의 일화나 웃긴 대목만 발췌하지 마. 실제 상황부터 들려주고 용어는 뜻이 이해된 뒤에만 붙여. "
+                "실험 결과와 가설, 전해 들은 이야기와 예측을 구분해. 보고서가 아닌 자연스러운 반말로 이어 가. "
+                "설명이 먼저야. 필요할 때만 상황을 신랄하게 꼬집되 억지로 웃기진 마."
+                + outline
             )
         if lecture_spellings and section_instruction:
             continuity = lecture_spellings[:201].rsplit(", ", 1)[0] if len(lecture_spellings) > 200 else lecture_spellings
             prompt += ("\n[전체 강의에서 확인되는 등록 표기]\n"
                        "같은 대상을 이 구간에서도 실제로 언급한 경우에만 표기 통일에 참고한다.\n" + continuity)
-        return chat(
+        text, used = chat(
             [{"role": "system", "content": sys_msg}, {"role": "user", "content": prompt}],
             model=model, tier=tier, max_tokens=4600 if section_instruction else max_tokens, temperature=0.2,
             **({"detect_context_limit": True} if detect_limit else {}),
             **({"on_preview": _on_preview} if preview and _on_preview is not None else {}),
         )
+
+        if easy_parts:
+            text = _check_easy_coverage(_tidy_note_times(text), easy_parts)
+        return text, used
 
     section_label = "강의 해설" if lecture else "상세 노트"
 

@@ -73,15 +73,11 @@ def _length_guidance(template_key: str, source_text: str, meta: dict[str, Any] |
         return prefix + guidance, tokens, scale
 
     if template_key == "easy":
-        # A ceiling, not a quota: repeated source material should not become repeated prose.
-        ceiling, tokens = {
-            "short": (400, 1200) if chars < 800 else (1200, 2000),
-            "medium": (2500, 3600),
-            "long": (3500, 4800),
-            "very_long": (4000, 5600),
-        }[scale]
-        guidance = (f"최대 {min(chars, ceiling):,}자. 분량을 채울 필요는 없어. "
-                    "항목을 나열하기보다 이야기의 흐름을 따라가고, 할 얘기가 끝나면 거기서 멈춰.")
+        # Easy is about prior knowledge, not brevity. Reserve room for the full arc.
+        tokens = {"short": 1200 if chars < 800 else 2000, "medium": 4200,
+                  "long": 7600, "very_long": 12000}[scale]
+        guidance = ("짧은 자료는 없는 내용을 붙이거나 같은 말을 되풀이하지 마." if chars < 1500 else
+                    "원문 처음부터 끝까지 주요 주제와 설명을 모두 살려. 복잡한 부분은 줄이지 말고 풀어서 써.")
         return prefix + guidance, tokens, scale
 
     is_deep_tpl = template_key in _DEEP_SCALE_TEMPLATES
@@ -187,3 +183,101 @@ def _split_lecture_source(source: str, section_chars: int) -> list[str]:
     if source[start:].strip():
         sections.append(source[start:])
     return sections
+
+
+def _easy_sections(source: str) -> list[str]:
+    """Give every part of a long source a place in the same model request."""
+    if len(source) <= 16000:
+        return [source]
+    count = min(12, (len(source) + 15999) // 16000)
+    # Captions can switch language (and character density) mid-talk. Use turns rather
+    # than bytes when most lines are short timestamped utterances.
+    turns = [m.start() for m in _SCRIPT_TURN_HEADER.finditer(source) if m['inline_time'] or m['speaker_time']]
+    cuts = [0]
+    for i in range(1, count):
+        target = len(source) * i // count
+        if len(turns) >= 20 * count and len(turns) * 2 >= source.count('\n'):
+            pos = turns[len(turns) * i // count]
+        else:
+            pos = target
+            for delimiter in ('\n\n', '\n', ' '):
+                end = source.find(delimiter, target, target + 800)
+                if end >= 0:
+                    pos = end + len(delimiter)
+                    break
+        cuts.append(pos)
+    cuts.append(len(source))
+    return [source[a:b] for a, b in zip(cuts, cuts[1:]) if source[a:b].strip()] or [source]
+
+
+def _easy_request_parts(sections: list[str]) -> tuple[str, str]:
+    if len(sections) == 1:
+        return sections[0], ''
+    count = len(sections)
+    marked = '\n\n'.join(f'<<<원문 구간 {i}/{count}>>>\n{part}' for i, part in enumerate(sections, 1))
+    windows = []
+    for i, part in enumerate(sections, 1):
+        times = _lecture_source_times(part)
+        if times:
+            windows.append(f"{i}번: {times[0]}~{times[-1]}")
+    instruction = (
+        f'\n[긴 자료 전체 해설 — 필수 형식] 원문은 총 {count}개 구간이야. '
+        f'첫 줄은 `## 1. 구체적인 첫 주제`처럼 쓰고 `## 2. 다음 주제`부터 `## {count}. 마지막 주제`까지 '
+        f'번호 순서대로 구간마다 정확히 하나씩 총 {count}개의 ## 소제목과 본문을 써. 별도 전체 제목은 쓰지 마. '
+        '각 번호에는 같은 번호의 원문을 읽고 그 안에서 다룬 주요 화제를 빠짐없이 설명해. '
+        '제목만 보고 주제를 짐작하지 말고 구간 안에서 이야기가 바뀌면 새 문단으로 이어 가. '
+        '각 구간은 내용이 충분하면 3~5문단(약 450~850자)으로, 배경과 어떤 일이 왜 생겼는지, 구체적 근거와 반론·남은 질문까지 풀어 줘. '
+        '다른 구간 이야기로 분량을 채우지 마. 인사나 광고뿐인 구간은 실제 내용만 짧게 밝혀. '
+        '시각이 주어진 각 구간에는 그 구간에서 근거를 직접 확인할 수 있는 시각을 [MM:SS] 또는 [HH:MM:SS]로 남겨. '
+        '구간마다 초반·중반·끝의 화제 전환과 원문 제목에 담긴 쟁점을 놓치지 않았는지 확인해. '
+        '출연자가 만약이라고 가정한 숫자를 지금의 통계처럼 쓰지 마. 어려운 소제목 대신 실제 질문을 써. '
+        '마지막 구간까지 썼는지 확인한 뒤 해설 본문만 보내.'
+    )
+    if windows:
+        instruction += "\n[번호별 원문 시각 범위] " + "; ".join(windows)
+    return marked, instruction
+
+
+def _check_easy_coverage(content: str, sections: list[str]) -> str:
+    """Reject structurally incomplete drafts before any render, file or index change."""
+    if len(sections) == 1:
+        return content
+    error = '전체 해설에 일부 구간의 내용이나 근거가 부족해서 저장하지 않았어요. 기존 노트는 그대로예요.'
+    headings = list(re.finditer(r'(?m)^##[ \t]+(\d{1,2})[.)][ \t]+\S[^\n]*', content))
+    if len(headings) != len(sections):
+        raise ValueError(error)
+    blocks, cleaned = [], []
+    for i, (heading, part) in enumerate(zip(headings, sections)):
+        if int(heading[1]) != i + 1:
+            raise ValueError(error)
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(content)
+        block = content[heading.start():end].strip()
+        times = _lecture_source_times(part)
+        if times:
+            # Match the source's exact clock spelling even when a model drops the leading zero.
+            by_clock = {tuple(map(int, t.split(':'))): t for t in times}
+            refs = set()
+
+            def clock(match):
+                key = tuple(map(int, match[1].replace(' ', '').split(':')))
+                stamp = by_clock.get(key)
+                if stamp:
+                    refs.add(stamp)
+                    return f'[{stamp}]'
+                return ''
+
+            parts = re.split(r'(?ms)(^```[^\n]*\n.*?^```[ \t]*$|^~~~[^\n]*\n.*?^~~~[ \t]*$)', block)
+            for n in range(0, len(parts), 2):
+                parts[n] = re.sub(r'\[(\d{1,2}(?:: *[0-5]\d){1,2})\]', clock, parts[n])
+            block = ''.join(parts)
+            if len(times) >= 20 and not refs:
+                raise ValueError(error)
+        body = block.partition('\n')[2]
+        prose = re.sub(r'(?m)^#+ .*|\[\[VISUAL:.*?\]\]|\[[\d: ]+\]|\s+', '', body)
+        if len(prose) < 45 or prose in blocks:
+            raise ValueError(error)
+        blocks.append(prose)
+        cleaned.append(block.strip())
+    if sum(map(len, blocks)) < 150 * len(blocks):
+        raise ValueError(error)
+    return "\n\n".join(cleaned)

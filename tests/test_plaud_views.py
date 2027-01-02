@@ -559,21 +559,64 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertEqual(detail.read_bytes(), original)
         self.assertFalse(second.joinpath("views/brief.md").exists())
 
-    def test_easy_note_is_offered_everywhere_and_stays_short_on_long_sources(self):
+    def test_easy_note_covers_the_entire_source_in_one_request(self):
         templates = engine.load_templates()
-        self.assertIn("easy", templates["transcript"])
-        self.assertIn("easy", templates["study"])
-        easy, easy_tokens, _ = engine._length_guidance("easy", "가" * 30000)
-        detailed, detailed_tokens, _ = engine._length_guidance("detailed", "가" * 30000)
-        self.assertIn("최대 4,000자", easy)
-        self.assertLess(easy_tokens, detailed_tokens)
+        self.assertEqual(templates['transcript']['easy'], templates['study']['easy'])
+        self.assertIn('전체 해설', templates['study']['easy']['prompt'])
+        guidance, tokens, _ = engine._length_guidance('easy', '가' * 150000)
+        self.assertNotIn('최대 4,000자', guidance)
+        self.assertIn('처음부터 끝까지', guidance)
+        self.assertGreater(tokens, 5600)
+        self.assertIn('짧은 자료', engine._length_guidance('easy', '메모')[0])
+        source = ''.join(f'[{i // 60:02}:{i % 60:02}] 연습용 발화 {i}입니다.\n' for i in range(2500))
+        parts = engine._easy_sections(source)
+        self.assertGreaterEqual(len(parts), 3)
+        self.assertEqual(''.join(parts), source)
+        essay = '\n\n'.join(f'## {i}. 이야기\n\n{part[:540]}' for i, part in enumerate(parts, 1))
+        folder = self.note_dir()
+        (folder / 'raw.txt').write_text(source, encoding='utf-8')
+        engine.save_meta(self.item_id, {'kind': 'study', 'title': '연습 영상'})
+        engine.index_item(self.item_id)
+        with patch.object(engine, 'llm_chat', return_value=(essay, 'fixture')) as chat:
+            engine.generate_view(self.item_id, 'easy', visual='none')
+        chat.assert_called_once()
+        prompt = chat.call_args.args[0][1]['content']
+        saved = (folder / 'views/easy.md').read_text(encoding='utf-8')
+        for i, part in enumerate(parts, 1):
+            self.assertIn(f'<<<원문 구간 {i}/{len(parts)}>>>\n{part}', prompt)
+            self.assertIn(f'## {i}. 이야기', saved)
+        self.assertEqual((folder / 'raw.txt').read_text(encoding='utf-8'), source)
 
-    def test_easy_length_has_no_minimum_or_item_count(self):
-        for chars, ceiling in ((40, 40), (799, 400), (800, 800), (5000, 2500), (15000, 3500), (30000, 4000)):
-            with self.subTest(chars=chars), patch("notes_study.choose_note_scale", side_effect=lambda _, scale, *_args: scale):
-                guidance, _, _ = engine._length_guidance("easy", "가" * chars)
-                self.assertIn(f"최대 {ceiling:,}자", guidance)
-                self.assertNotRegex(guidance, r"[0-9]~|[0-9]개|[0-9]줄")
+    def test_partial_easy_regeneration_cannot_overwrite_existing_note(self):
+        folder = self.note_dir()
+        source = '중요한 원문입니다. ' * 3100
+        (folder / 'raw.txt').write_text(source, encoding='utf-8')
+        old = folder / 'views/easy.md'
+        old.write_text('보존할 전체 해설', encoding='utf-8')
+        engine.save_meta(self.item_id, {'kind': 'study', 'title': '문서'})
+        engine.index_item(self.item_id)
+        revision = engine.view_revision(self.item_id, 'easy')
+        parts = engine._easy_sections(source)
+        single = '## 1. 한 장면\n\n' + '한 장면만 자세히 이야기했어. ' * 50
+        duplicate = '\n'.join(single.replace('1.', f'{i}.') for i in range(1, len(parts) + 1))
+        for answer in (single, duplicate, '\n'.join(f'## {i}. 제목뿐' for i in range(1, len(parts)+1))):
+            with patch.object(engine, 'llm_chat', return_value=(answer, 'fixture')) as chat:
+                with self.assertRaisesRegex(ValueError, '전체 해설'):
+                    engine.generate_view(self.item_id, 'easy', expected_revision=revision, visual='none')
+            chat.assert_called_once()
+            self.assertEqual(old.read_text(encoding='utf-8'), '보존할 전체 해설')
+            self.assertEqual(engine.view_revision(self.item_id, 'easy'), revision)
+
+    def test_easy_sections_keep_only_references_in_the_right_time_window(self):
+        parts = [''.join(f'[{n:02}:{i:02}] 수업\n' for i in range(25)) for n in range(2)]
+        essay = '## 1. 앞\n\n[0:01] [01:01]' + '앞 내용 ' * 100 + '\n## 2. 뒤\n\n[01: 03]' + '뒤 내용 ' * 100
+        result = engine._check_easy_coverage(essay, parts)
+        self.assertIn('[00:01]', result)
+        self.assertNotIn('[01:01]', result)
+        self.assertIn('[01:03]', result)
+        for bad in (essay.replace('2.', '3.'), essay.replace('[01: 03]', '[00:01]')):
+            with self.assertRaisesRegex(ValueError, '전체 해설'):
+                engine._check_easy_coverage(bad, parts)
 
     def test_easy_note_uses_examples_without_scripted_analogies(self):
         templates = engine.load_templates()
@@ -592,7 +635,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
                 self.assertIn("원문에 나온 사례를 우선", system["content"])
                 self.assertIn("비유는 기본적으로 쓰지", system["content"])
                 self.assertIn("썰 풀듯이 편한 반말", system["content"])
-                self.assertIn("이야기의 중심", system["content"])
+                self.assertIn("한 사건으로 전체를 대신하지 말고", system["content"])
                 self.assertIn("같은 장면은 한 문단", system["content"])
                 self.assertIn("한 번만 담아", system["content"])
                 self.assertIn("사실·수치·인용은 현재 원문에 있는 것만", system["content"])
@@ -622,7 +665,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
             self.assertIn("진지한 사연", system["content"])
             self.assertIn("전해 들은 일과 미래 전망", system["content"])
             for rule in ("실습 과정 위주", "실제 상황부터", "용어는 뜻이 이해된 뒤", "실험 결과와 가설",
-                         "자연스러운 반말", "상황만 짧고 신랄하게", "억지로 웃기진 마"):
+                         "자연스러운 반말", "모든 주요 주제", "억지로 웃기진 마"):
                 self.assertIn(rule, tail)
 
     def test_tutoring_title_beats_lecture_keyword(self):
