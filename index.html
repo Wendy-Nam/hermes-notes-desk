@@ -1669,8 +1669,6 @@ if (location.hash.startsWith('#nd-share=')) {
     .nd-focus .reader-wrap { padding-inline: 16px; scroll-padding-top: 100px; scrollbar-gutter: auto; }
     .nd-strip { padding-inline: 10px; gap: 0; min-height: 52px; }
     .nd-strip button { min-height: 44px; padding: 0 7px; font-size: 13px; gap: 5px; }
-    .nd-strip .nd-settings { width: 44px; }
-    .nd-strip .nd-settings span { display: none; }
     .nd-focus .settings-head { padding-inline: 12px; gap: 2px; }
     .nd-focus .settings-head h2 { font-size: 17px; }
   }
@@ -1753,10 +1751,6 @@ if (location.hash.startsWith('#nd-share=')) {
     <div class="nd-strip" id="readingStrip" hidden>
       <button type="button" id="readingContents" aria-controls="readingChapters" aria-expanded="false" hidden>목차</button>
       <span class="nd-space"></span>
-      <button type="button" class="nd-settings" onclick="openSettings()" title="설정" aria-label="설정" aria-haspopup="dialog">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m10 2-1 2.5-2 .9-2.6-.3-2 3.7L4 11v2l-1.6 2.2 2 3.7 2.6-.3 2 .9 1 2.5h4l1-2.5 2-.9 2.6.3 2-3.7L20 13v-2l1.6-2.2-2-3.7-2.6.3-2-.9L14 2Z"/></svg>
-        <span>설정</span>
-      </button>
       <nav id="readingChapters" aria-label="본문 목차" hidden></nav>
     </div>
     <!-- Frosted Single-Line Topbar -->
@@ -2367,7 +2361,7 @@ const readingLayout = (() => {
     app.classList.add('sidebar-collapsed'); // Only the pre-library note list, never the shared rail.
     closeMobileSidebar();
     strip.prepend(sidebar);
-    strip.querySelector('.nd-settings').before(tutor);
+    strip.querySelector('#readingChapters').before(tutor);
     window.noteLibrary.start();
     mount();
     updateSidebarToggle();
