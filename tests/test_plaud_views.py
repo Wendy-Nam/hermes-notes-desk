@@ -568,6 +568,25 @@ class PlaudCoreViewsTest(unittest.TestCase):
         self.assertIn("2,500~4,000자", easy)
         self.assertLess(easy_tokens, detailed_tokens)
 
+    def test_easy_note_uses_examples_without_scripted_analogies(self):
+        templates = engine.load_templates()
+        self.assertEqual(templates["study"]["easy"], templates["transcript"]["easy"])
+        source = "주문 내역에서 주문번호 중복을 제거했다. 12행 중 두 행이 중복이라 10행이 남았다."
+        for kind in ("study", "transcript"):
+            with self.subTest(kind=kind):
+                item = "easy_" + kind
+                engine.save_meta(item, {"kind": kind, "title": "중복 제거"})
+                engine.item_dir(item).joinpath("raw.txt").write_text(source, encoding="utf-8")
+                engine.index_item(item)
+                with patch.object(engine, "llm_chat", return_value=("## 주문번호 중복 제거\n\n10행이 남았다.", "fixture")) as chat:
+                    engine.generate_view(item, "easy", visual="none")
+                system, user = chat.call_args.args[0]
+                self.assertIn(source, user["content"])
+                self.assertIn("원문에 나온 사례를 우선", system["content"])
+                self.assertIn("비유는 기본적으로 쓰지 않는다", system["content"])
+                for old_rule in ("비유로 시작", "그러니까 이게 뭐냐면", "<details>", "해요체로"):
+                    self.assertNotIn(old_rule, system["content"])
+
     def test_tutoring_title_beats_lecture_keyword(self):
         for title in ("[수업] AI 자동화 과외 - 예시님", "[수업] 설치 지원", "파이썬 과외 3회차"):
             with self.subTest(title=title):
