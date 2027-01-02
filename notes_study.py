@@ -210,35 +210,95 @@ def _easy_sections(source: str) -> list[str]:
     return [source[a:b] for a, b in zip(cuts, cuts[1:]) if source[a:b].strip()] or [source]
 
 
-def _easy_request_parts(sections: list[str]) -> tuple[str, str]:
+# This example teaches a change in point of view, not just a change in verb endings.
+_EASY_VOICE = """[작성 예시 · 말투와 전개만 참고하고 소재와 문장은 본문에 넣지 마]
+## 반납은 편해졌는데, 왜 책은 안 돌아올까?
+
+도서관이 문을 닫아도 책을 반납할 수 있게 입구에 반납함을 뒀어. 야근하고 집에 가는 길에 책을 넣고 나면 빌린 사람 입장에선 할 일이 끝났지. 그런데 다음 날 아침에 그 책을 빌리러 간 사람은 여전히 빈 책장 앞에 서 있어.
+
+책이 어디 있긴, 반납함에 있지. 직원이 꺼내서 반납 처리를 하고 제자리에 꽂아야 다음 사람이 빌려 갈 수 있잖아. **책을 돌려줄 수 있는 시간은 늘었는데, 책을 다시 빌릴 수 있는 시간은 그대로였던 거야.**
+
+[원문 해설 작성]
+방송을 중계하는 문장 대신 위 글처럼 바로 상황 안에서 설명해. 제목은 입으로 할 법한 짧은 한마디. 첫 문단부터 원문에서 독자가 자기 일처럼 떠올릴 수 있는 장면이나 문제로 들어가. 장면 뒤에는 그 일의 의미를 독자가 이해할 만큼 풀어 줘. 자료에 맞는 말로 쓰고 예시 구조를 매번 반복하지 마.
+전문 용어를 몰라도 왜 그런지 따라갈 수 있어야 해. 한 문장에 낯선 개념이 몰리면 원인과 결과를 풀어 쓰고, 생각이 달라지는 곳에서 문단을 나눠. 논쟁에선 양쪽이 각각 뭘 걱정하는지 보여 줘. 앞에서 생긴 궁금증을 다음 문단이 자연스럽게 풀게 해.
+마지막 문단까지 편한 반말로. 발언을 중계하는 문장(‘~을 조명해, ~라고 진단해’), 딱딱한 기사체(‘~이다, ~한다’), 직역한 관용구, 거창한 결론은 걷어내. 한 사람이 한 말은 주장으로, ‘만약’은 가정으로 남겨. 수치를 쓰면 무엇의 수치인지와 조건을 원문에서 다시 확인해. 제목과 해설 본문만 보내."""
+
+
+def _easy_caption_source(sections: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Reflow dense, plain captions for this request only. Keep every utterance.
+
+    Each short group has a section-local citation. The original time, including
+    hour notation and leading zeros, comes from the first line in the group.
+    Don't reflow speaker turns, formatted notes or mixed sources.
+    """
+    if len(sections) < 2:
+        return sections, {}
+    packed, anchors = [], {}
+    for number, section in enumerate(sections, 1):
+        lines = [line for line in section.splitlines() if line.strip()]
+        if len(lines) < 20 or re.search(r'\[S\d+-\d+\]|```|~~~', section, re.I):
+            return sections, {}
+        groups = []
+        start = turns = 0
+        previous = -1
+        for line in lines:
+            match = re.fullmatch(rf'\[({_SCRIPT_TIME})\][ \t]*(.+)', line)
+            if not match or len(match[2]) > 400 or not match[2].strip():
+                return sections, {}
+            seconds = 0
+            for component in match[1].split(':'):
+                seconds = seconds * 60 + int(component)
+            if seconds < previous:
+                return sections, {}
+            previous = seconds
+            if not groups or seconds - start >= 20 or len(groups[-1]) >= 480 or turns >= 12:
+                start, turns = seconds, 0
+                key = f'S{number}-{len(groups) + 1}'
+                anchors[key] = match[1]
+                groups.append(f'[{key}]')
+            groups[-1] += ' ' + match[2]
+            turns += 1
+        packed.append('\n'.join(groups))
+    return packed, anchors
+
+
+def _easy_request_parts(sections: list[str]) -> tuple[str, str, dict[str, str]]:
     if len(sections) == 1:
-        return sections[0], ''
+        return sections[0], _EASY_VOICE, {}
     count = len(sections)
-    marked = '\n\n'.join(f'<<<원문 구간 {i}/{count}>>>\n{part}' for i, part in enumerate(sections, 1))
-    windows = []
-    for i, part in enumerate(sections, 1):
-        times = _lecture_source_times(part)
-        if times:
-            windows.append(f"{i}번: {times[0]}~{times[-1]}")
+    source, anchors = _easy_caption_source(sections)
+    marked = '\n\n'.join(f'<<<원문 구간 {i}/{count}>>>\n{part}' for i, part in enumerate(source, 1))
     instruction = (
-        f'\n[긴 자료 전체 해설 — 필수 형식] 원문은 총 {count}개 구간이야. '
-        f'첫 줄은 `## 1. 구체적인 첫 주제`처럼 쓰고 `## 2. 다음 주제`부터 `## {count}. 마지막 주제`까지 '
-        f'번호 순서대로 구간마다 정확히 하나씩 총 {count}개의 ## 소제목과 본문을 써. 별도 전체 제목은 쓰지 마. '
-        '각 번호에는 같은 번호의 원문을 읽고 그 안에서 다룬 주요 화제를 빠짐없이 설명해. '
-        '제목만 보고 주제를 짐작하지 말고 구간 안에서 이야기가 바뀌면 새 문단으로 이어 가. '
-        '각 구간은 내용이 충분하면 3~5문단(약 450~850자)으로, 배경과 어떤 일이 왜 생겼는지, 구체적 근거와 반론·남은 질문까지 풀어 줘. '
-        '다른 구간 이야기로 분량을 채우지 마. 인사나 광고뿐인 구간은 실제 내용만 짧게 밝혀. '
-        '시각이 주어진 각 구간에는 그 구간에서 근거를 직접 확인할 수 있는 시각을 [MM:SS] 또는 [HH:MM:SS]로 남겨. '
-        '구간마다 초반·중반·끝의 화제 전환과 원문 제목에 담긴 쟁점을 놓치지 않았는지 확인해. '
-        '출연자가 만약이라고 가정한 숫자를 지금의 통계처럼 쓰지 마. 어려운 소제목 대신 실제 질문을 써. '
-        '마지막 구간까지 썼는지 확인한 뒤 해설 본문만 보내.'
+        f'\n\n[긴 자료] 원문 {count}개 구간에 각각 같은 번호로 `## 1. 짧은 제목`부터 `## {count}. 짧은 제목`까지 써. '
+        '번호는 전체를 빠뜨리지 않기 위한 표시야. 각 구간의 제목은 그 안에서 가장 흥미로운 질문이나 장면 하나로 잡아. '
+        '여러 주제를 한 제목에 나열하지 말고, 그 구간의 다른 주요 주제도 별도 문단이나 ### 소제목으로 충분히 설명해. '
+        '자료 제목의 쟁점과 각 구간 초반·중반·끝의 주요 내용을 모두 챙겨. 인사나 광고는 짧게 넘겨. '
+        '그림 표시가 필요하면 문단 뒤 독립된 줄에만 둬.'
     )
-    if windows:
-        instruction += "\n[번호별 원문 시각 범위] " + "; ".join(windows)
-    return marked, instruction
+    if anchors:
+        instruction += (
+            '\n[근거] [S번호-번호]는 바로 뒤 자막 묶음의 출처야. 구간마다 그 구간 본문에서 설명한 대목의 '
+            '출처를 적어도 하나 그대로 복사해 문단 끝에 붙여. 대괄호 하나에 번호 하나씩, 같은 구간 번호만 써. '
+            '직접 시간을 쓰거나 번호를 계산하지 마. 앱이 재생 시각으로 바꿔 줘.'
+        )
+    else:
+        windows = []
+        for i, part in enumerate(sections, 1):
+            times = _lecture_source_times(part)
+            if times:
+                windows.append(f'{i}번: {times[0]}~{times[-1]}')
+        if windows:
+            instruction += ('\n[구간별 시각 범위] ' + '; '.join(windows) +
+                            '\n시각이 있는 구간마다 직접 근거가 있는 시각을 하나 이상 문단 끝에 그대로 남겨.')
+    return marked, _EASY_VOICE + instruction, anchors
 
 
-def _check_easy_coverage(content: str, sections: list[str]) -> str:
+def _easy_preview(text: str) -> str:
+    """Don't show temporary citation keys, including a token split by streaming."""
+    return re.sub(r'[ \t]*\[S(?:\d+(?:-\d*)?)?(?:\]|$)', '', text, flags=re.I)
+
+
+def _check_easy_coverage(content: str, sections: list[str], anchors: dict[str, str] | None = None) -> str:
     """Reject structurally incomplete drafts before any render, file or index change."""
     if len(sections) == 1:
         return content
@@ -255,23 +315,32 @@ def _check_easy_coverage(content: str, sections: list[str]) -> str:
         times = _lecture_source_times(part)
         if times:
             # Match the source's exact clock spelling even when a model drops the leading zero.
-            by_clock = {tuple(map(int, t.split(':'))): t for t in times}
+            by_clock = {} if anchors else {tuple(map(int, t.split(':'))): t for t in times}
             refs = set()
 
             def clock(match):
-                key = tuple(map(int, match[1].replace(' ', '').split(':')))
-                stamp = by_clock.get(key)
+                space, label = match.groups()
+                if anchors:
+                    key = label.upper()
+                    stamp = anchors.get(key) if key.startswith(f'S{i + 1}-') else None
+                elif ':' in label:
+                    stamp = by_clock.get(tuple(map(int, label.replace(' ', '').split(':'))))
+                else:
+                    return match[0]
                 if stamp:
                     refs.add(stamp)
-                    return f'[{stamp}]'
+                    return f'{space}[{stamp}]'
                 return ''
 
             parts = re.split(r'(?ms)(^```[^\n]*\n.*?^```[ \t]*$|^~~~[^\n]*\n.*?^~~~[ \t]*$)', block)
             for n in range(0, len(parts), 2):
-                parts[n] = re.sub(r'\[(\d{1,2}(?:: *[0-5]\d){1,2})\]', clock, parts[n])
+                parts[n] = re.sub(r'([ \t]*)\[(S\d+-\d+|\d{1,2}(?:: *\d\d){1,2})\](?!\()',
+                                  clock, parts[n], flags=re.I)
             block = ''.join(parts)
-            if len(times) >= 20 and not refs:
-                raise ValueError(error)
+            if (anchors or len(times) >= 20) and not refs:
+                raise ValueError(f'전체 해설 {i + 1}번 구간의 자막 근거를 확인하지 못해 저장하지 않았어요. 기존 노트는 그대로예요.')
+        if anchors and re.search(r'\[S\d+[-–:]', block, re.I):
+            raise ValueError(error)
         body = block.partition('\n')[2]
         prose = re.sub(r'(?m)^#+ .*|\[\[VISUAL:.*?\]\]|\[[\d: ]+\]|\s+', '', body)
         if len(prose) < 45 or prose in blocks:

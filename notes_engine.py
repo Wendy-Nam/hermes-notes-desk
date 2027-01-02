@@ -73,7 +73,7 @@ from notes_study import (
     _duration_minutes, _heuristic_source_scale, _length_guidance, _LECTURE_SECTION_CHARS,
     _DETAILED_MIN_CHARS, _lecture_glossary_hint, _lecture_source_times,
     _ground_lecture_times, _split_lecture_source,
-    _easy_sections, _easy_request_parts, _check_easy_coverage,
+    _easy_sections, _easy_request_parts, _check_easy_coverage, _easy_preview,
 )
 from notes_editing import (
     _EDIT_FILE_MAX,
@@ -3472,8 +3472,14 @@ def generate_view(
     else:
         tpl_root = yaml.safe_load((APP_DIR / "templates.yaml").read_text(encoding="utf-8")) if (APP_DIR / "templates.yaml").is_file() else {}
         read_rules = str((tpl_root or {}).get("readability_rules") or "").strip()
-        # Keep grounding shared; the easy note tells a story instead of leading with an abstract.
+        # Easy notes start with a story and may cite caption IDs instead of timestamps.
         if template_key == "easy":
+            read_rules = (
+                "사실·수치·인용은 현재 원문에 있는 것만 써. 수치의 단위, 비교 조건과 발언자를 섞지 마. "
+                "이전 회차와 개인 사전은 용어 해석에만 참고해. 결정과 제안은 구분해. "
+                "직접 인용이 아니면 따옴표로 묶지 마. 출처는 원문 표기(자막 번호, 시각 또는 쪽수) 그대로 붙여. "
+                "원문에 출처 표시가 없으면 만들지 마."
+            )
             audience = "[처음 듣는 친구에게 들려주는 이야기]\n"
             tone_rule = "- 직접 인용은 원문 그대로 두고, 해설은 친구한테 이야기하듯 반말로 써.\n"
         else:
@@ -3520,7 +3526,12 @@ def generate_view(
 
     def draft(evidence: str, *, detect_limit: bool, section_instruction: str = "", preview: bool = True):
         easy_parts = _easy_sections(evidence) if template_key == "easy" else []
-        source, outline = _easy_request_parts(easy_parts) if easy_parts else (evidence, "")
+        source, outline, anchors = _easy_request_parts(easy_parts) if easy_parts else (evidence, "", {})
+        if anchors and _on_preview is not None:
+            def preview_fn(text: str) -> None:
+                _on_preview(_easy_preview(text))
+        else:
+            preview_fn = _on_preview
         prompt = f"{user_msg}\n<source>\n{source}\n</source>{section_instruction or guidance}"
         glossary_hint = _lecture_glossary_hint(view_glossary, evidence, str(meta.get("title") or ""))
         if glossary_hint:
@@ -3530,7 +3541,7 @@ def generate_view(
                 "\n\n[쉽게 풀어 설명 · 전체 해설] 자료 전체를 읽지 않은 친구에게 앞·중간·뒤의 모든 주요 주제를 설명해. "
                 "하나의 일화나 웃긴 대목만 발췌하지 마. 실제 상황부터 들려주고 용어는 뜻이 이해된 뒤에만 붙여. "
                 "실험 결과와 가설, 전해 들은 이야기와 예측을 구분해. 보고서가 아닌 자연스러운 반말로 이어 가. "
-                "설명이 먼저야. 필요할 때만 상황을 신랄하게 꼬집되 억지로 웃기진 마."
+                "설명이 먼저야. 모순이 웃길 때만 가볍게 꼬집어. 억지로 웃기진 마.\n\n"
                 + outline
             )
         if lecture_spellings and section_instruction:
@@ -3541,11 +3552,11 @@ def generate_view(
             [{"role": "system", "content": sys_msg}, {"role": "user", "content": prompt}],
             model=model, tier=tier, max_tokens=4600 if section_instruction else max_tokens, temperature=0.2,
             **({"detect_context_limit": True} if detect_limit else {}),
-            **({"on_preview": _on_preview} if preview and _on_preview is not None else {}),
+            **({"on_preview": preview_fn} if preview and preview_fn is not None else {}),
         )
 
         if easy_parts:
-            text = _check_easy_coverage(_tidy_note_times(text), easy_parts)
+            text = _check_easy_coverage(_tidy_note_times(text), easy_parts, anchors)
         return text, used
 
     section_label = "강의 해설" if lecture else "상세 노트"
@@ -4425,6 +4436,9 @@ def _template_visual(item_id: str, view_key: str, content: str, visual: str) -> 
         # The model sometimes puts the marker inside a list item ("* [[VISUAL: …]]").
         bare = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", trimmed)
         if fence or not bare.upper().startswith("[[VISUAL:"):
+            # Inline instructions on easy headings are not requests for another image.
+            if not fence and view_key == "easy" and "[[visual:" in trimmed.lower():
+                line = re.sub(r"(?<=\S)[ \t]+\[\[VISUAL:[^\]\n]*\]\]", "", line, flags=re.I)
             lines.append(line)
             continue
         match = _VISUAL_MARKER.fullmatch(bare)

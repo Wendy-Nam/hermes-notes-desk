@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -572,19 +573,32 @@ class PlaudCoreViewsTest(unittest.TestCase):
         parts = engine._easy_sections(source)
         self.assertGreaterEqual(len(parts), 3)
         self.assertEqual(''.join(parts), source)
-        essay = '\n\n'.join(f'## {i}. 이야기\n\n{part[:540]}' for i, part in enumerate(parts, 1))
+        essay = '\n\n'.join(f'## {i}. 이야기\n\n' + f'{i}번째 내용을 풀어 보는 중이야. ' * 18 + f'[S{i}-1]'
+                            for i in range(1, len(parts) + 1))
         folder = self.note_dir()
         (folder / 'raw.txt').write_text(source, encoding='utf-8')
         engine.save_meta(self.item_id, {'kind': 'study', 'title': '연습 영상'})
         engine.index_item(self.item_id)
-        with patch.object(engine, 'llm_chat', return_value=(essay, 'fixture')) as chat:
-            engine.generate_view(self.item_id, 'easy', visual='none')
+        previews = []
+
+        def completion(messages, **kwargs):
+            kwargs['on_preview']('미리 보기 [S1-1] 중간 [S2-')
+            return essay, 'fixture'
+
+        with patch.object(engine, 'llm_chat', side_effect=completion) as chat:
+            engine.generate_view(self.item_id, 'easy', visual='none', _on_preview=previews.append)
+        self.assertEqual(previews, ['미리 보기 중간'])
         chat.assert_called_once()
+        self.assertEqual(chat.call_args.kwargs['tier'], 'detail')
         prompt = chat.call_args.args[0][1]['content']
+        self.assertIn('작성 예시', prompt.rsplit('</source>', 1)[1])
         saved = (folder / 'views/easy.md').read_text(encoding='utf-8')
         for i, part in enumerate(parts, 1):
-            self.assertIn(f'<<<원문 구간 {i}/{len(parts)}>>>\n{part}', prompt)
+            self.assertIn(f'<<<원문 구간 {i}/{len(parts)}>>>\n[S{i}-1]', prompt)
+            self.assertIn(part[:7], saved)
             self.assertIn(f'## {i}. 이야기', saved)
+        self.assertNotIn('[S', saved)
+        self.assertEqual(re.findall(r'연습용 발화 (\d+)', prompt), [str(i) for i in range(2500)])
         self.assertEqual((folder / 'raw.txt').read_text(encoding='utf-8'), source)
 
     def test_partial_easy_regeneration_cannot_overwrite_existing_note(self):
@@ -618,6 +632,80 @@ class PlaudCoreViewsTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '전체 해설'):
                 engine._check_easy_coverage(bad, parts)
 
+    def test_easy_caption_ids_keep_the_original_hour_and_cannot_cross_sections(self):
+        sections = [''.join(f'[{h:02}:00:{m:02}] 자막 {h}-{m}\n' for m in range(40)) for h in (1, 2)]
+        marked, rules, anchors = engine._easy_request_parts(sections)
+        self.assertEqual(anchors['S1-1'], '01:00:00')
+        self.assertEqual(anchors['S2-2'], '02:00:12')
+        self.assertIn('[S2-2] 자막 2-12', marked)
+        self.assertNotIn('[02:00:12]', marked)
+        self.assertIn('직접 시간을 쓰거나 번호를 계산하지 마', rules)
+        draft = ('## 1. 일어난 일\n\n' + '앞 설명 ' * 100 + '[S1-1] [S2-1] [S1-999] [71:76].'
+                 + '\n## 2. 다음 장면\n\n' + '뒤 설명 ' * 100 + '[S2-2]')
+        saved = engine._check_easy_coverage(draft, sections, anchors)
+        self.assertIn('[01:00:00].', saved)
+        self.assertIn('[02:00:12]', saved)
+        self.assertNotIn('[02:00:00]', saved)
+        self.assertNotIn('[71:76]', saved)
+        self.assertNotIn('[S', saved)
+        for ref in ('[S1-2]', '[S2-999]', '[02:00:12]', '[S2-]', ''):
+            with self.subTest(ref=ref), self.assertRaisesRegex(ValueError, '2번 구간'):
+                engine._check_easy_coverage(draft.replace('[S2-2]', ref), sections, anchors)
+
+    def test_easy_caption_packing_skips_mixed_text_and_existing_markers(self):
+        timed = ''.join(f'[00:{i:02}] 발화 {i}\n' for i in range(30))
+        for extra in ('## 원문 제목', '**발언자** [00:40]', '[00:45] [S1-3]', '[00:01] 순서 바뀜'):
+            mixed = timed + extra
+            marked, rules, anchors = engine._easy_request_parts([timed, mixed])
+            self.assertFalse(anchors)
+            self.assertIn(mixed, marked)
+            self.assertIn('구간별 시각 범위', rules)
+
+    def test_easy_style_sample_is_instruction_only_not_evidence(self):
+        source = '빗물이 한 곳에 고여서 작은 배수구를 새로 냈다. ' * 1400
+        parts = engine._easy_sections(source)
+        marked, guidance, anchors = engine._easy_request_parts(parts)
+        self.assertFalse(anchors)
+        self.assertNotIn('반납함', marked)
+        self.assertIn('반납함', guidance)
+        self.assertIn('입으로 할 법한', guidance)
+        self.assertIn('각각 뭘 걱정하는지', guidance)
+        self.assertIn('한 문장에 낯선 개념', guidance)
+        self.assertNotIn('구간별 시각 범위', guidance)
+        self.assertNotIn('450~850자', guidance)
+        short, guidance, anchors = engine._easy_request_parts(['메모'])
+        self.assertEqual(short, '메모')
+        self.assertIn('작성 예시', guidance)
+        self.assertNotIn('번호를 빠뜨리지', guidance)
+
+    def test_easy_bad_clocks_do_not_leave_gaps_before_punctuation(self):
+        parts = ['[00:01] 첫 장면', '[01:02] 다음 장면']
+        essay = ('## 1. 앞\n\n여기 있어 [00:25]. 이렇게 [01:02], 그런데 [00:01] ' + '앞 내용 ' * 100
+                 + '\n\n```\n예시 [03:03].\n```\n\n## 2. 뒤\n\n[01:02] [04:01](#link) ' + '뒤 내용 ' * 100)
+        result = engine._check_easy_coverage(essay, parts)
+        self.assertIn('여기 있어. 이렇게, 그런데 [00:01]', result)
+        self.assertIn('[04:01](#link)', result)
+        self.assertIn('예시 [03:03].', result)
+
+    def test_easy_inline_art_instructions_cannot_trigger_extra_art(self):
+        marker = '[[VISUAL: diagram | 흐름]]'
+        content = f'## 1. 주제 [01:00] {marker}\n\n원문이야.\n\n`{marker}`\n```\n표시 {marker}\n```'
+        with patch.object(engine, 'generate_diagram') as draw:
+            result, artifact, warning = engine._template_visual(self.item_id, 'easy', content, 'auto')
+            draw.assert_not_called()
+            self.assertEqual(result.splitlines()[0], '## 1. 주제 [01:00]')
+            self.assertIn('원문이야.', result)
+            self.assertIn(f'`{marker}`', result)
+            self.assertIn(f'표시 {marker}', result)
+            self.assertIsNone(artifact)
+            self.assertFalse(warning)
+            self.assertEqual(engine._template_visual(self.item_id, 'lecture', content, 'none')[0], content)
+            draw.return_value = {'ok': True, 'filename': engine._view_visual_prefix('easy') + 'example.svg', 'alt': '도식'}
+            result, artifact, _ = engine._template_visual(self.item_id, 'easy', content + '\n* ' + marker, 'auto')
+            draw.assert_called_once()
+            self.assertEqual(artifact['kind'], 'diagram')
+            self.assertIn('![도식]', result)
+
     def test_easy_note_uses_examples_without_scripted_analogies(self):
         templates = engine.load_templates()
         self.assertEqual(templates["study"]["easy"], templates["transcript"]["easy"])
@@ -633,6 +721,8 @@ class PlaudCoreViewsTest(unittest.TestCase):
                 system, user = chat.call_args.args[0]
                 self.assertIn(source, user["content"])
                 self.assertIn("원문에 나온 사례를 우선", system["content"])
+                self.assertIn("자막이 뭉개진", system["content"])
+                self.assertIn("개인 경험 하나로", system["content"])
                 self.assertIn("비유는 기본적으로 쓰지", system["content"])
                 self.assertIn("썰 풀듯이 편한 반말", system["content"])
                 self.assertIn("한 사건으로 전체를 대신하지 말고", system["content"])
@@ -665,7 +755,7 @@ class PlaudCoreViewsTest(unittest.TestCase):
             self.assertIn("진지한 사연", system["content"])
             self.assertIn("전해 들은 일과 미래 전망", system["content"])
             for rule in ("실습 과정 위주", "실제 상황부터", "용어는 뜻이 이해된 뒤", "실험 결과와 가설",
-                         "자연스러운 반말", "모든 주요 주제", "억지로 웃기진 마"):
+                         "자연스러운 반말", "모든 주요 주제", "억지로 웃기진 마", "작성 예시", "발언을 중계하는 문장"):
                 self.assertIn(rule, tail)
 
     def test_tutoring_title_beats_lecture_keyword(self):
